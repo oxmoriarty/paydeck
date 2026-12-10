@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 - Final hardening: GitHub Actions reconcile workflow, docs and acceptance checklist (branch build-paydeck)
+- New `.github/workflows/reconcile.yml`: `*/5 * * * *` schedule and `workflow_dispatch`, `permissions: {}`, 4 minute timeout, concurrency group without cancellation, one curl step, no third party actions. POSTs to the existing reconcile route with `Authorization: Bearer`, using repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`. Fails clearly on missing secrets, non https URL, no response or non 2xx. No reconciliation logic in Actions.
+- Immediate reconciliation after `/execute`, persisted retries (36 attempts) and the Vercel daily crons are unchanged.
+- New test `tests/unit/reconcile-workflow.test.ts` (adds devDependency `yaml`). actionlint 1.7.7 reported no findings.
+- Docs: DEPLOYMENT, MAINNET_ACCEPTANCE, SUPABASE_RUNBOOK (migration list through `20261226000000`), SECURITY, AUTH_WALLET, TESTING, DECISIONS, TASKS, HANDOFF (acceptance checklist sections A to D), README.
+
 ## 2026-12-26 - Final hardening: real PostgreSQL concurrency suite and race fixes (branch build-paydeck)
 - New suite `tests/pg-concurrency` runs the real migrations (including a stub of the Supabase `auth` schema and roles) on a real multi connection PostgreSQL. Each scenario uses independent connections and real concurrent transactions released together through a barrier. No PGlite. Run it with `npm run pg:test` (starts an embedded PostgreSQL, runs `npm run test:pg`, stops it) or point `PG_TEST_URL` at your own throwaway server and run `npm run test:pg`. It refuses to run unless the host is localhost and the database name contains `test`. Without `PG_TEST_URL`, `npm test` reports these tests as skipped. Only the guard unit test (10 tests) runs by default.
 - Scenarios (spec section 8): 1 concurrent settlement of one invoice, 2 same transaction signature twice, 3 submission versus reconciliation, 4 two writers on one invoice, 5 admin release versus reconciliation, 6 concurrent wallet replacement and recovery on one account, 7 two accounts registering the same wallet. Latest local result: 37 passed (27 concurrency scenarios plus the 10 guard tests), stable over repeated runs.

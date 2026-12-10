@@ -108,7 +108,7 @@ In flight payments and refunds are also reconciled on demand: the checkout and r
 
 No cost scheduling options for Vercel, from most to least preferred:
 1. **Vercel Cron on Hobby.** `vercel.json` defines `0 4 * * *`. Vercel docs (checked 2026-12-10, https://vercel.com/docs/cron-jobs/usage-and-pricing) say Hobby cron jobs can run once per day at most, with timing precision of about an hour, and that a more frequent expression fails the deployment. Vercel sends `CRON_SECRET` as `Authorization: Bearer`. The route accepts `GET` for this. Limitation: a stuck payment can wait up to a day for the sweep.
-2. **GitHub Actions schedule (free for public repositories, limits apply on private ones).** Create a workflow with `on: schedule: - cron: "*/10 * * * *"` and a step `curl -fsS -X POST -H "Authorization: Bearer ${{ secrets.RECONCILE_SECRET }}" "${{ secrets.APP_URL }}/api/internal/payments/reconcile"`. Scheduled runs can be delayed or skipped under load and GitHub disables schedules on inactive repositories after 60 days. Not added to the repository because it needs two repository secrets first.
+2. **GitHub Actions schedule (committed, needs two repository secrets).** `.github/workflows/reconcile.yml` runs every five minutes and on manual dispatch. See "GitHub Actions reconcile workflow" below. Scheduled runs can be delayed or skipped, and GitHub disables them after 60 days without repository activity on public repositories.
 3. **An external free cron service** (any service that can send a POST with a bearer header). Check its terms and that no card is required.
 4. **Supabase `pg_cron` with `pg_net`** calling the same route. Needs the extensions enabled and stores the secret in the database. Not configured.
 
@@ -119,11 +119,38 @@ Hobby limit: `vercel.json` keeps the single daily cron `0 4 * * *`. Do not add a
 
 Free external scheduler, verified from official pages on 2026-12-10 (terms can change, recheck before relying on them):
 - **cron-job.org** ([features](https://cron-job.org/en/), [API limits](https://docs.cron-job.org/rest-api.html)). The site states: jobs run up to once per minute, custom HTTP method, headers and body, execution history, failure notifications, "absolutely free and financed entirely by voluntary donations". No payment method is mentioned or requested for the free service (an account with an email address is required). It has no dedicated secret store: the bearer token sits in the job's custom header inside your account, so enable multi-factor authentication on the account and rotate `RECONCILE_SECRET` if the account is ever exposed. Suggested job: `POST https://<app>/api/internal/payments/reconcile`, header `Authorization: Bearer <RECONCILE_SECRET>`, every 5 minutes. Not configured by this repository.
-- **GitHub Actions schedule** ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). Shortest interval is 5 minutes, runs can be delayed or dropped under load (avoid minute 0), only the default branch runs, public repositories disable schedules after 60 days without repository activity. Standard runners are free in public repositories. Private repositories draw on the plan's included compute (GitHub Free: $12 per month) and usage is blocked when it runs out without a payment method. The secret goes in repository secrets, which is a real secret store. No workflow file is committed, because it needs the repository secrets `RECONCILE_SECRET` and `APP_URL` first. Workflow body: `curl -fsS -X POST -H "Authorization: Bearer $RECONCILE_SECRET" "$APP_URL/api/internal/payments/reconcile"` with the secret passed through `env:`.
+- **GitHub Actions schedule** ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). Shortest interval is 5 minutes, runs can be delayed or dropped under load (avoid minute 0), only the default branch runs, public repositories disable schedules after 60 days without repository activity. Standard runners are free in public repositories. Private repositories draw on the plan's included compute (GitHub Free: $12 per month) and usage is blocked when it runs out without a payment method. The secret goes in repository secrets, which is a real secret store. The workflow is committed as `.github/workflows/reconcile.yml` and needs only the repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`.
 
-No scheduler is configured today. Until the user configures one, retries run through the immediate attempt, opportunistic processing on backend activity, manual re-check and the daily cron. This is documented, not hidden: payments are never marked Paid without verification, and unresolved ones end in Requires Review.
+The GitHub Actions workflow is committed, but it does nothing useful until the user adds the two repository secrets and a deployment exists. Until then retries run through the immediate attempt, opportunistic processing on backend activity, manual re-check and the daily Vercel cron. This is documented, not hidden: payments are never marked Paid without verification, and unresolved ones end in Requires Review.
 
-Pick one, then record which in HANDOFF.md. Until one is working, rely on the user triggered checks and on the daily cron.
+cron-job.org remains a valid alternative to the workflow. Record in HANDOFF.md which scheduler you actually run.
+
+### GitHub Actions reconcile workflow (final hardening, FEAT-007)
+Reconciliation hierarchy (user spec sections 9 and 12):
+1. Immediate reconciliation when Jupiter `/execute` returns a signature. This is the primary path. It is not changed, delayed or disabled by anything below.
+2. Persisted retries with capped backoff (`min(30 * 2^(n-1), 3600)` seconds, 36 attempts, about 29 hours, then Requires Review).
+3. GitHub Actions backup, every five minutes (`.github/workflows/reconcile.yml`).
+4. Vercel daily cron backup (`vercel.json`, `0 4 * * *`, plus `30 4 * * *` for wallet recovery completion). Both stay unchanged because Hobby allows at most one run per day per cron.
+
+Workflow facts: triggers `schedule` (`*/5 * * * *`) and `workflow_dispatch`. `permissions: {}`. `timeout-minutes: 4`. Concurrency group `paydeck-reconcile` with `cancel-in-progress: false`, so runs queue instead of overlapping or killing a sweep. One shell step, no third party actions, no checkout. It sends `POST` with `Authorization: Bearer <RECONCILE_SECRET>` to `PAYDECK_RECONCILE_URL`. The header is passed to `curl` through a config on stdin, so the secret is never in the URL, query or process arguments. It fails with a clear message when a secret is missing, when the URL is not https, when no response arrives (`--max-time 60`, two retries) or when the status is not 2xx. It prints only the HTTP status and the response size, never the secret or the body. The workflow has no reconciliation logic. It only calls the existing route.
+
+Why overlap is safe: the route claims due payments with an atomic SQL claim and a lease, so Actions runs, the daily Vercel cron, the opportunistic status poll and the immediate attempt can run at the same moment without settling a payment twice. Tested in `tests/integration/reconcile-retries.test.ts` ("duplicate concurrent scheduler runs claim a payment once and settle once") and the real PostgreSQL suite.
+
+Add the secrets (the user does only this, the workflow file is already in the repository): GitHub repository, Settings, Secrets and variables, Actions, New repository secret.
+- `PAYDECK_RECONCILE_URL`: full URL, for example `https://<your-domain>/api/internal/payments/reconcile`.
+- `RECONCILE_SECRET`: the same value as the app's `RECONCILE_SECRET` environment variable (at least 24 characters).
+Scheduled workflows run only from the default branch, so the workflow must be merged into it.
+
+Manual run: Actions tab, "Reconcile payments", "Run workflow". Logs: open the run, then the "Call reconcile endpoint" step. A healthy run shows `HTTP status: 200`.
+
+Troubleshooting:
+- "secrets must both be set": add the missing secret (a secret defined only in an Environment or in Dependabot secrets is not visible here).
+- HTTP 403: `RECONCILE_SECRET` differs from the deployment's value, or the deployment has no secret of 24 or more characters.
+- HTTP 503: payments are not configured on the deployment (see `npm run config:check`).
+- HTTP 401, 404 or an HTML body behind a redirect: wrong URL, or Vercel deployment protection is blocking the request.
+- No runs appear: scheduled runs may be delayed or skipped under load. Public repositories get scheduled workflows disabled after 60 days without repository activity, re-enable them in the Actions tab. Forks do not run schedules until enabled.
+- Cost: free standard runners in public repositories. A private repository uses plan minutes (GitHub Free includes a monthly allowance). Every five minutes is about 8,640 short runs per month, each billed at one minute minimum, so check the allowance before using it on a private repository.
+- Visibility: workflow logs of a public repository are public. The logs contain only the status and a byte count.
 
 ### Operations
 - Logs: one JSON line per event (`event`, `at`, `level`, redacted fields). Useful events to alert on in Vercel logs: `payment_db_error`, `market_data_failure`, `refund_verification_mismatch`, `reconcile_failed`, `refund_reconcile_failed`, `reconcile_sweep_failure`, `payment_order_failure`, `payment_execute_failure`, `refund_create_failure`, `refund_verify_failure`.

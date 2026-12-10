@@ -1,0 +1,52 @@
+name: Reconcile payments
+
+# Backup trigger for payment reconciliation (spec sections 9 and 12). The primary path is the
+# immediate check after Jupiter /execute returns a signature. This workflow only calls the existing
+# authenticated endpoint. It holds no reconciliation logic. GitHub may delay or skip scheduled runs,
+# and disables them after 60 days without repository activity on public repositories.
+# Required repository secrets: PAYDECK_RECONCILE_URL (full URL of the reconcile endpoint) and
+# RECONCILE_SECRET (sent only in the Authorization header).
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: paydeck-reconcile
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Call reconcile endpoint
+        env:
+          PAYDECK_RECONCILE_URL: ${{ secrets.PAYDECK_RECONCILE_URL }}
+          RECONCILE_SECRET: ${{ secrets.RECONCILE_SECRET }}
+        run: |
+          set -u
+          if [ -z "${PAYDECK_RECONCILE_URL:-}" ] || [ -z "${RECONCILE_SECRET:-}" ]; then
+            echo "::error::Repository secrets PAYDECK_RECONCILE_URL and RECONCILE_SECRET must both be set."
+            exit 1
+          fi
+          case "$PAYDECK_RECONCILE_URL" in
+            https://*) ;;
+            *) echo "::error::PAYDECK_RECONCILE_URL must start with https://"; exit 1 ;;
+          esac
+          body="$(mktemp)"
+          # The header goes through a curl config on stdin so the secret is not in the process list or the URL.
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "$RECONCILE_SECRET" | curl --silent --show-error \
+            --config - --request POST --max-time 60 --retry 2 --retry-delay 5 \
+            --output "$body" --write-out '%{http_code}' "$PAYDECK_RECONCILE_URL")" || {
+            echo "::error::Request failed before an HTTP response was received."
+            exit 1
+          }
+          echo "HTTP status: $status"
+          case "$status" in
+            2??) echo "Reconcile sweep completed ($(wc -c < "$body" | tr -d ' ') bytes in response)." ;;
+            *) echo "::error::Reconcile endpoint returned HTTP $status."; exit 1 ;;
+          esac

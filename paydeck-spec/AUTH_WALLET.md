@@ -108,3 +108,6 @@ Configure Supabase custom SMTP with Gmail credentials stored in provider setting
 
 ### Effect on invoices, requests and payments
 An invoice or payment request records its settlement wallet when it becomes payable and keeps it. After a replacement or recovery, pending invoices and requests still pay the original wallet and verification compares chain data with that recipient. New invoices, new requests and username payments resolve to the new verified wallet. Payments already started keep their recipient. The recipient of a pending document cannot be edited by users, admins or the service role.
+
+## Reconciliation and wallet changes
+A wallet replacement or recovery never changes the recipient of a payment that already started, so the scheduled reconcile sweep (GitHub Actions every five minutes, Vercel daily) verifies against the stored recipient snapshot. The daily Vercel cron `30 4 * * *` completes recovery requests whose 48 hour cooldown has passed. Recovery notices need the SMTP configuration described in SUPABASE_RUNBOOK.md. SMTP delivery and the Supabase OTP email were never tested against a real mail account.

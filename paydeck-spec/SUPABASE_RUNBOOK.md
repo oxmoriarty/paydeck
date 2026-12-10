@@ -26,7 +26,12 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 8 | `20261218000000_phase6_token_requests.sql` |
 | 9 | `20261219000000_phase6_wallet_replacement.sql` |
 | 10 | `20261220000000_phase6_admin_review.sql` |
-| 11 | `20261221000000_phase6_review_followups.sql` (latest) |
+| 11 | `20261221000000_phase6_review_followups.sql` |
+| 12 | `20261222000000_final_hardening_failed_invoice_release.sql` |
+| 13 | `20261223000000_final_hardening_wallet_recovery.sql` |
+| 14 | `20261224000000_final_hardening_recipient_snapshot.sql` |
+| 15 | `20261225000000_final_hardening_admin_rate_limit.sql` |
+| 16 | `20261226000000_final_hardening_concurrency_fixes.sql` (latest) |
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 
@@ -84,3 +89,6 @@ In HANDOFF.md, under "Hosted Supabase test results", record for each step above:
 Migration `20261226000000_final_hardening_concurrency_fixes.sql` follows `20261225000000`. It changes three functions (`admin_release_failed_invoice`, `replace_wallet`, `complete_wallet_recovery`) without changing their signatures or grants. Apply it with the other migrations in filename order.
 
 Before relying on a new migration set, run `npm run pg:test` on a workstation or CI runner. It applies all migrations to a throwaway local PostgreSQL and runs the concurrency scenarios. It never connects to hosted Supabase and refuses any database that is not on localhost with `test` in its name. Do not point `PG_TEST_URL` at a hosted project. See TESTING.md.
+
+## 10. Scheduler secrets
+The GitHub Actions reconcile workflow needs the repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET` (see DEPLOYMENT.md). They are not Supabase settings. Wallet recovery notices need working SMTP (Gmail SMTP in section 6 for Supabase Auth mail, and the `SMTP_*` variables for the security notifier). Without SMTP the recovery request is stored but delivery is reported as not configured.

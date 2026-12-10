@@ -443,3 +443,34 @@ Fixed: admin Verified failed holds the invoice (second step `admin_release_held_
 6. Follow MAINNET_ACCEPTANCE.md by hand with small amounts. Fill in the wallet table (Phantom and Solflare first) and the scenario table. Record signatures.
 7. Review each failure as a defect. Do not mark any checklist item above as Completed and tested for hosted, live, wallet or Mainnet claims until the evidence is written here.
 
+
+## Final hardening acceptance checklist (Kiro, 2026-12-26)
+
+Nothing external was run. No item in B, C or D is complete.
+
+### A. Implemented and tested locally
+- Verified failed invoice release (admin only, audit, atomic SQL, rejected when no chain proof). PGlite and real PostgreSQL tests.
+- Two signature wallet replacement and 48 hour lost wallet recovery with merchant admin review, session revocation (stub table only), recipient snapshot on invoices and requests.
+- Admin API rate limiting (shared Postgres counters, fixed 60 second windows, fail closed, trusted IP). Limits: fixed window bursts, one extra database round trip per request, IP trust depends on Vercel headers or `ADMIN_TRUSTED_PROXY_HOPS`.
+- Verifier fix for missing token balance lists. Jupiter fixtures: 9 real public historical transactions (not Paydeck acceptance evidence, `paydeck-acceptance` is empty) plus synthetic coverage.
+- Real PostgreSQL concurrency suite (`npm run pg:test`): 37 passed, 2 real races fixed in migration `20261226000000`.
+- Reconcile workflow file, its YAML test, actionlint clean, overlap idempotency tests.
+- typecheck, lint, unit and PGlite integration tests, build.
+
+### B. Implemented but awaiting external testing
+- Hosted Supabase: migrations through `20261226000000`, RLS, Auth, session revocation on real `auth.sessions`, OTP email template.
+- CoinGecko live data and non-USDC requests. Jupiter order and execute. RPC primary and fallback, including version 1 transaction handling.
+- Gmail SMTP and the `SMTP_*` security notifier. Wallet signing and refund signing for Phantom, Solflare, Jupiter Wallet, Backpack, Trust Wallet.
+- The GitHub Actions workflow on GitHub (never run), and the Vercel crons (never deployed).
+
+### C. Blocked by missing infrastructure or credentials
+- `COINGECKO_API_KEY`, `SOLANA_RPC_URL`, funded wallets, hosted Supabase keys, SMTP account, a deployment and a pushed default branch with the workflow. See the live check table above.
+- Real Paydeck Mainnet fixtures (`tests/fixtures/jupiter-mainnet/paydeck-acceptance`).
+
+### D. Requires user action
+1. Add GitHub repository secrets `PAYDECK_RECONCILE_URL` (full reconcile URL) and `RECONCILE_SECRET` (same value as the deployment). The workflow file already exists, do not create it.
+2. Verify the scheduled workflow runs: run it manually once, then confirm scheduled runs appear and show HTTP 200. Re-enable it if GitHub disables it after 60 inactive days (public repository).
+3. Configure hosted Supabase and integrations, and apply all migrations through `20261226000000` in order.
+4. Run controlled low value Mainnet acceptance tests (MAINNET_ACCEPTANCE.md).
+5. Test the target wallets, including refund signing and submission.
+6. Verify the full payment lifecycle and reconciliation (immediate, retry, scheduled) on the deployment.

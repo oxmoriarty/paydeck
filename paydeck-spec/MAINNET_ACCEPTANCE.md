@@ -70,6 +70,9 @@ Repeat for Phantom and Solflare (mandatory), then Jupiter Wallet, Backpack and T
 
 1. Call `POST /api/internal/payments/reconcile` with `Authorization: Bearer <RECONCILE_SECRET>` from your own terminal. Expected: 200 with counts. Without the header or with a wrong value: 403. Do not paste the secret into chat or logs.
 
+2. After adding `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET` as GitHub repository secrets, run the "Reconcile payments" workflow with "Run workflow" and expect a green run with `HTTP status: 200`. Then wait for two scheduled runs (about ten minutes, they can be late) and record their run URLs. Status: Not tested.
+3. Confirm the primary path: a payment is verified by the immediate attempt right after `/execute`, before any scheduled run. The schedulers are only backups.
+
 ## J. Admin Review
 
 1. If a payment lands in Requires Review, sign in as an admin and open `/admin/review`. Use Verified successful or Verified failed only (both re-run verification). Confirm an audit row appears.

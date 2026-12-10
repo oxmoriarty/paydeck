@@ -205,3 +205,8 @@ The first run on a real server failed three tests and exposed two real defects, 
 - Local PostgreSQL 19 beta from an npm package, not hosted Supabase. Supabase specific behavior (PostgREST, real `auth` schema, pooler, replication) is stubbed or absent.
 - Statement level timing differs from production latency. The barrier makes overlap likely, not guaranteed, except in the forced deadlock case. Repeated rounds raise the odds of catching a rare interleaving.
 - Application code that sits above the SQL functions (retry, RPC error mapping) is not covered here.
+
+## Reconcile workflow test (FEAT-007, 2026-12-26)
+`tests/unit/reconcile-workflow.test.ts` parses `.github/workflows/reconcile.yml` with the `yaml` package and asserts: five minute schedule and `workflow_dispatch`, empty permissions, a job timeout of at most 10 minutes, a concurrency group without cancel in progress, no `uses:` (no third party actions), POST with the secret only in the `Authorization` header, no secret in a URL, query or echo, only the two documented secrets, failure on missing secrets and non 2xx, and unchanged `vercel.json` crons. Overlap safety of the sweep itself is covered by `tests/integration/reconcile-retries.test.ts` and `npm run pg:test`.
+
+`actionlint` 1.7.7 (downloaded from its GitHub release) reported no findings on the workflow. It is not a repository dependency. The workflow was never run on GitHub: that needs the secrets and a pushed default branch (Not tested).

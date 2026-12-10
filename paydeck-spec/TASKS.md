@@ -52,3 +52,15 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | Refund wallet compatibility | Completed (FEAT-008) | `src/lib/wallet/refund-capability.ts`, refund panel, `tests/unit/refund-capability.test.ts`, matrix in AUTH_WALLET.md. No wallet tested. Sign only wallets refused (D-11). |
 | Immediate and scheduled reconciliation with persisted retries | Completed (FEAT-003) | Migration `20261216000000`, `retry-policy.ts`, `runReconcileAttempt` in `service.ts`, `tests/integration/reconcile-retries.test.ts`. No external scheduler configured. |
 | Config and live verification docs (FEAT-009) | Completed | `npm run config:check`, SUPABASE_RUNBOOK.md, MAINNET_ACCEPTANCE.md, final review in SECURITY.md, 20 item checklist in HANDOFF.md. All live, hosted Supabase, wallet and Mainnet checks remain blocked or untested. |
+
+## Final hardening (Kiro, branch build-paydeck)
+
+| Task | Status | Notes |
+|---|---|---|
+| FEAT-001 Baseline and Postgres probe | Completed | Real PostgreSQL 19 runnable through embedded npm binaries. |
+| FEAT-002 Verified failed invoice release | Completed | Migration `20261222000000`, admin API and UI action. PGlite and real PostgreSQL tests. |
+| FEAT-003 Wallet replacement (two signatures) and 48 hour recovery | Completed | Migration `20261223000000`. SMTP delivery untested. |
+| FEAT-004 Admin API rate limiting | Completed | Migration `20261225000000`, fixed windows, fail closed. Limits in SECURITY.md. |
+| FEAT-005 Jupiter fixtures and verifier fix | Completed | 9 public historical transactions plus synthetic coverage. Not Paydeck acceptance evidence. |
+| FEAT-006 Real PostgreSQL concurrency suite | Completed | 37 tests, 2 races fixed in `20261226000000`. Local only. |
+| FEAT-007 GitHub Actions reconcile workflow, docs, checklist | Completed locally | Workflow committed and linted. Never run on GitHub. User must add secrets (checklist D). |

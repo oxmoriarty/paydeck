@@ -38,6 +38,8 @@ This document records approved decisions and gates that remain to be verified.
 | Token-2022 | Extension detection and compatibility verification |
 | Agent workflow | Kiro build; Antigravity verify/fix; Codex UI polish; Kiro + Antigravity final regression |
 
+**Final hardening (2026-12-26): GitHub Actions backup committed.** Hierarchy: 1 immediate reconciliation after `/execute` returns a signature (primary, unchanged), 2 persisted retries (36 attempts, about 29 hours, then Requires Review), 3 GitHub Actions every five minutes (`.github/workflows/reconcile.yml`), 4 Vercel daily cron (kept, Hobby allows nothing faster, and it costs nothing). Actions was chosen over cron-job.org because it needs no extra account and has a real secret store. Trade-offs: best effort schedule, 60 day inactivity disable on public repositories, plan minutes on private ones, and write access to the repository can read the secrets through a modified workflow. The workflow calls the existing authenticated route and holds no reconciliation logic. The user only adds `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`.
+
 ## Decisions requiring implementation-time verification
 
 These are explicit gates, not permission to guess.
