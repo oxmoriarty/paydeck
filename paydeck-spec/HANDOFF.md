@@ -474,3 +474,6 @@ Nothing external was run. No item in B, C or D is complete.
 4. Run controlled low value Mainnet acceptance tests (MAINNET_ACCEPTANCE.md).
 5. Test the target wallets, including refund signing and submission.
 6. Verify the full payment lifecycle and reconciliation (immediate, retry, scheduled) on the deployment.
+
+### Merchant recovery review UI
+`/admin/review` includes the merchant recovery queue (`src/features/admin/recovery-review.tsx`). Server contract unchanged; see API_CONTRACTS.md.

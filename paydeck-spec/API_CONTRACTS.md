@@ -140,6 +140,12 @@ Payment, Jupiter request id and router, sanitized execute evidence, settlement e
 ### `POST /api/admin/review/:reference/decision`
 Body `{ action, explanation, evidenceRefs }` (strict schema; action is `verified_successful`, `verified_failed`, `unresolved` or `potentially_suspicious`). Same origin required. Returns `{ ok, resultingStatus, verification, decisionId }`. 409 `not_in_review` when the payment is not in Requires Review. A status field in the body is rejected (400). The route cannot set Paid.
 
+### `GET /api/admin/wallet-recovery`
+Admin only (`guardAdminRoute`, read limits). Returns `{ requests: [...] }`: pending merchant recovery requests awaiting review, each with `id`, `user_id`, `username`, `business_name`, `old_address`, `new_address`, `requested_at`, `completes_at`, `merchant_review_state`. No email, proof signature, proof message or token is returned.
+
+### `POST /api/admin/wallet-recovery/:id/decision`
+Admin only (modify limits, same origin). Body `{ decision: "approved"|"rejected", explanation (10..2000), evidenceRefs (1..10) }`. 200 `{ ok, decision }`. 409 `{ error: "own_request"|"not_reviewable"|"not_found"|..., message }` when the state changed, the caller is the requester, or the request is not a pending merchant review. Approval never moves a wallet and never shortens the 48 hour cooldown. Rejection closes the request. Every decision is written to `wallet_recovery_decisions` (append only) and `audit_events`. The dashboard at `/admin/review` uses both routes.
+
 ## API-wide requirements
 
 - Validate all request bodies with schemas.

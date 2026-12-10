@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, PageShell } from "@/components/ui";
+import { RecoveryReview } from "@/features/admin/recovery-review";
 import { ACTION_LABEL } from "@/lib/admin/review";
 import { usdc } from "@/lib/format/usdc";
 import { adminReviewStore, requireAdminPage } from "@/server/admin";
@@ -57,6 +58,9 @@ export default async function AdminReviewPage() {
             ))}
           </ul>
         )}
+      </Card>
+      <Card>
+        <RecoveryReview adminId={admin.id} />
       </Card>
     </PageShell>
   );

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 - Merchant recovery review in the Admin Review dashboard
+- `/admin/review` now lists pending merchant wallet recovery requests (`src/features/admin/recovery-review.tsx`) with approve and reject, explicit confirmation, required reason and evidence, duplicate submit prevention, and loading, empty, error, success and 409 stale state messages. Own requests show no actions.
+- No server or SQL changes: existing routes and `review_wallet_recovery` already enforce admin authorization, rate limits, self review block, pending only, row lock and audit. Completion still only runs through `complete_wallet_recovery`.
+
 ## 2026-12-27 - Final hardening: review fixes (branch build-paydeck)
 - Migration `20261227000000`: index on `rate_limit_counters(window_start)`, `consume_rate_limit_window` cleanup now deletes at most 100 expired rows per call through that index, and an explicit `service_role` grant on `admin_release_failed_invoice`.
 - `guardWalletChange` uses `trustedClientIp`. New per account limit on `/api/wallet/recovery/email-code` (3 per 10 minutes).
