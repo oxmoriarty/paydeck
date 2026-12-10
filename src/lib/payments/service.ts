@@ -1,0 +1,477 @@
+import { createHash, randomBytes } from "node:crypto";
+import { JupiterError, type ExecuteOutcome, type JupiterClient } from "../jupiter/client";
+import { evaluateEligibility, REASON_TEXT, type RejectionCode } from "../market/eligibility";
+import type { MarketService } from "../market/service";
+import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../solana/mint-policy";
+import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
+import { RpcError, type SolanaRpc } from "../solana/rpc";
+import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } from "../solana/transaction";
+import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
+import { ORDER_REJECTION_TEXT, validateOrder } from "./order";
+import { buildQuote, type QuoteBreakdown } from "./quote";
+import { StoreError, type PaymentStore } from "./store";
+import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
+
+export interface PaymentDeps {
+  store: PaymentStore;
+  jupiter: Pick<JupiterClient, "getOrder" | "execute">;
+  rpc: SolanaRpc;
+  market: Pick<MarketService, "checkEligibility">;
+  config: {
+    usdcMint: string;
+    usdcTokenProgram: string;
+    /** Product cap on how long an order may wait for a signature. Not a Jupiter lifetime. */
+    orderExpirySeconds: number;
+  };
+  now?: () => number;
+}
+
+export type Failure = { ok: false; status: number; error: string; message: string; reasons?: { code: string; message: string }[] };
+const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"]): Failure => ({ ok: false, status, error, message, reasons });
+
+/** Client safe projection. Never includes the order transaction, evidence or internal ids. */
+export interface PaymentView {
+  reference: string;
+  status: PaymentStatus;
+  verification: PaymentRow["verification_status"];
+  inputMint: string;
+  inputAmountBaseUnits: string | null;
+  signature: string | null;
+  /** Actual USDC received, only present after finalized backend verification. */
+  receivedUsdcBaseUnits: string | null;
+  submittedAt: string | null;
+  finalizedAt: string | null;
+  failure: string | null;
+  orderExpiresAt: string | null;
+}
+
+export function toView(p: PaymentRow): PaymentView {
+  return {
+    reference: p.reference,
+    status: p.payment_status,
+    verification: p.verification_status,
+    inputMint: p.input_mint,
+    inputAmountBaseUnits: p.input_amount_base_units,
+    signature: p.transaction_signature,
+    receivedUsdcBaseUnits: p.verification_status === "verified" ? p.output_usdc_value : null,
+    submittedAt: p.submitted_at,
+    finalizedAt: p.finalized_at,
+    failure: failureText(p.failure_code),
+    orderExpiresAt: p.order_expires_at,
+  };
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const nowOf = (d: PaymentDeps) => (d.now ? d.now() : Date.now());
+export const newReference = () => `pay_${randomBytes(18).toString("base64url")}`;
+
+// ---------------------------------------------------------------------------
+// Order creation
+// ---------------------------------------------------------------------------
+
+export interface CreateOrderInput {
+  payer: { userId: string; wallet: string };
+  /** Resolved server side from the verified wallet table. Never taken from the client. */
+  recipient: { userId: string; wallet: string };
+  inputMint: string;
+  inputAmountBaseUnits: bigint;
+  idempotencyKey: string;
+}
+
+export interface OrderCreated {
+  ok: true;
+  replayed: boolean;
+  payment: PaymentView;
+  /** Base64 unsigned transaction. Present only while the order is still awaiting signature. */
+  transaction: string | null;
+  requestId: string | null;
+  quote: QuoteBreakdown | null;
+}
+
+export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
+  const { store, config } = deps;
+  if (input.recipient.wallet === input.payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
+  if (input.inputMint === config.usdcMint) return fail(422, "unsupported_token", "Paying with USDC is not supported yet.");
+
+  const scope = `payment-order:${input.payer.userId}`;
+  const hash = sha256(JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString()]));
+  const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
+  if (!claim.created) {
+    if (claim.requestHash !== hash) return fail(422, "idempotency_conflict", "This key was already used for a different request.");
+    if (!claim.responseReference) return fail(409, "in_progress", "This request is already being processed.");
+    const existing = await store.get(claim.responseReference);
+    if (!existing || existing.payer_user_id !== input.payer.userId) return fail(404, "not_found", "Payment not found.");
+    const live = existing.payment_status === "awaiting_signature" && existing.order_transaction && !isExpired(deps, existing);
+    return {
+      ok: true,
+      replayed: true,
+      payment: toView(existing),
+      transaction: live ? existing.order_transaction : null,
+      requestId: live ? existing.jupiter_request_id : null,
+      quote: live ? (existing.quote as QuoteBreakdown) : null,
+    };
+  }
+
+  const release = async () => {
+    await store.releaseIdempotency(scope, input.idempotencyKey);
+  };
+  try {
+    const result = await buildOrder(deps, input);
+    if (!result.ok) {
+      await release();
+      return result;
+    }
+    await store.completeIdempotency(scope, input.idempotencyKey, result.payment.reference);
+    return result;
+  } catch (e) {
+    await release();
+    throw e;
+  }
+}
+
+function isExpired(deps: PaymentDeps, p: PaymentRow): boolean {
+  return p.order_expires_at !== null && Date.parse(p.order_expires_at) <= nowOf(deps);
+}
+
+async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
+  const { jupiter, rpc, store, config } = deps;
+  const amount = input.inputAmountBaseUnits.toString();
+
+  // 1. Market and mint gate at payment size (CoinGecko plus RPC mint inspection). No route yet.
+  let gate;
+  try {
+    gate = await deps.market.checkEligibility(input.inputMint, input.inputAmountBaseUnits);
+  } catch {
+    return fail(503, "market_unavailable", "Token data is unavailable right now. Try again shortly.");
+  }
+  const rejected = (reasons: RejectionCode[]) =>
+    fail(422, "token_ineligible", "This token cannot be used for this payment.", reasons.map((code) => ({ code, message: REASON_TEXT[code] })));
+  if (gate.result.status === "rejected") return rejected(gate.result.reasons);
+  const program = gate.inspection?.program;
+  const inputProgram = program === "token" ? TOKEN_PROGRAM : program === "token-2022" ? TOKEN_2022_PROGRAM : null;
+  if (!inputProgram) return rejected(["MINT_CHECK_UNAVAILABLE"]);
+
+  // 2. Recipient USDC account and rent, read from chain.
+  let ata: string;
+  let ataExists: boolean;
+  let rent: bigint;
+  try {
+    ata = await deriveAta(input.recipient.wallet, config.usdcTokenProgram, config.usdcMint);
+    [ataExists, rent] = await Promise.all([rpc.accountExists(ata), rpc.getMinimumBalanceForRentExemption(SPL_TOKEN_ACCOUNT_SIZE)]);
+  } catch (e) {
+    if (e instanceof RpcError) return fail(503, "chain_unavailable", "The network is busy. Try again shortly.");
+    throw e;
+  }
+
+  // 3. Jupiter order with the server resolved receiver.
+  let order;
+  try {
+    order = await jupiter.getOrder({
+      inputMint: input.inputMint,
+      outputMint: config.usdcMint,
+      amount,
+      taker: input.payer.wallet,
+      receiver: input.recipient.wallet,
+    });
+  } catch (e) {
+    if (e instanceof JupiterError) {
+      if (e.code === "rate_limited") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
+      return fail(503, "route_unavailable", "A quote is unavailable right now. Try again shortly.");
+    }
+    throw e;
+  }
+  const valid = await validateOrder(order, {
+    inputMint: input.inputMint,
+    outputMint: config.usdcMint,
+    amount,
+    taker: input.payer.wallet,
+    recipientWallet: input.recipient.wallet,
+    usdcTokenProgram: config.usdcTokenProgram,
+  });
+  if (!valid.ok) return fail(422, `order_${valid.reason}`, ORDER_REJECTION_TEXT[valid.reason]);
+
+  // 4. Route aware eligibility using the real order's price impact (reuses the gate's market data).
+  const withRoute = evaluateEligibility({
+    market: gate.market,
+    mint: gate.inspection,
+    now: nowOf(deps),
+    amountBaseUnits: input.inputAmountBaseUnits,
+    route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6) },
+  });
+  if (withRoute.status === "rejected") return rejected(withRoute.reasons);
+
+  // 5. Persist. Expiry is the earlier of Jupiter's RFQ expiry and the product cap.
+  const cap = nowOf(deps) + config.orderExpirySeconds * 1000;
+  const expiresAt = new Date(valid.expireAtMs === null ? cap : Math.min(cap, valid.expireAtMs));
+  const quote = buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent });
+  const payment = await store.createPayment({
+    reference: newReference(),
+    payer_user_id: input.payer.userId,
+    payer_wallet_address: input.payer.wallet,
+    recipient_user_id: input.recipient.userId,
+    recipient_wallet_address: input.recipient.wallet,
+    input_mint: input.inputMint,
+    input_token_program: inputProgram,
+    input_amount_base_units: amount,
+    output_mint: config.usdcMint,
+    output_token_program: config.usdcTokenProgram,
+    jupiter_request_id: order.requestId,
+    jupiter_router: order.router,
+    recent_blockhash: valid.tx.recentBlockhash,
+    last_valid_block_height: valid.lastValidBlockHeight,
+    order_expires_at: expiresAt.toISOString(),
+    order_transaction: order.transaction as string,
+    quote,
+  });
+  return { ok: true, replayed: false, payment: toView(payment), transaction: order.transaction as string, requestId: order.requestId, quote };
+}
+
+// ---------------------------------------------------------------------------
+// Execute
+// ---------------------------------------------------------------------------
+
+/** Codes where Jupiter did not send the transaction. Everything else is reconciled on chain. */
+const NOT_SENT_CODES = new Set([-1, -2, -3, -1002, -1003, -2002]);
+
+function sanitizeEvidence(outcome: ExecuteOutcome): Record<string, unknown> {
+  if (outcome.kind === "rejected") return { kind: "rejected", code: outcome.code, error: outcome.error?.slice(0, 200) ?? null };
+  const r = outcome.response;
+  return {
+    kind: outcome.kind,
+    status: r.status,
+    code: r.code,
+    signature: r.signature ?? null,
+    slot: r.slot ?? null,
+    totalInputAmount: r.totalInputAmount ?? null,
+    totalOutputAmount: r.totalOutputAmount ?? null,
+    inputAmountResult: r.inputAmountResult ?? null,
+    outputAmountResult: r.outputAmountResult ?? null,
+    error: r.error?.slice(0, 200) ?? null,
+  };
+}
+
+export interface ExecuteInput {
+  userId: string;
+  reference: string;
+  requestId: string;
+  /** Base64 signed transaction. Used for validation and forwarding only, never stored. */
+  signedTransaction: string;
+  idempotencyKey: string;
+}
+
+export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Promise<{ ok: true; payment: PaymentView } | Failure> {
+  const { store, jupiter } = deps;
+  const payment = await store.get(input.reference);
+  if (!payment || payment.payer_user_id !== input.userId) return fail(404, "not_found", "Payment not found.");
+
+  const scope = `payment-execute:${input.reference}`;
+  const hash = sha256(JSON.stringify([input.requestId, sha256(input.signedTransaction)]));
+  const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
+  if (!claim.created) {
+    if (claim.requestHash !== hash) return fail(422, "idempotency_conflict", "This key was already used for a different request.");
+    return { ok: true, payment: toView((await store.get(input.reference)) ?? payment) };
+  }
+  const release = () => store.releaseIdempotency(scope, input.idempotencyKey);
+
+  if (payment.payment_status !== "awaiting_signature") {
+    await release();
+    return fail(409, "not_awaiting_signature", "This payment is no longer waiting for a signature.");
+  }
+  if (!payment.jupiter_request_id || payment.jupiter_request_id !== input.requestId || !payment.order_transaction) {
+    await release();
+    return fail(422, "order_binding", "This transaction does not belong to the order.");
+  }
+  if (isExpired(deps, payment)) {
+    await store.transition(payment.reference, ["awaiting_signature"], "expired", "order_expired", { failureCode: "order_expired" });
+    await release();
+    return fail(410, "order_expired", "The order expired. Start again for a fresh quote.");
+  }
+
+  // The signed transaction must be exactly the transaction the server ordered, signed by the payer.
+  let signature: string | null;
+  try {
+    const signed = parseTransaction(input.signedTransaction);
+    const ordered = parseTransaction(payment.order_transaction);
+    if (!sameBytes(signed.messageBytes, ordered.messageBytes) || !signedBy(signed, payment.payer_wallet_address)) {
+      await release();
+      return fail(422, "order_binding", "This transaction does not belong to the order.");
+    }
+    signature = knownSignature(signed);
+  } catch (e) {
+    await release();
+    if (e instanceof TxParseError) return fail(400, "invalid_transaction", "The signed transaction is not valid.");
+    throw e;
+  }
+
+  // Record the submission (and signature when known) before talking to Jupiter, so a timeout can be reconciled.
+  let submitted;
+  try {
+    submitted = await store.recordSubmission(payment.reference, signature, { router: payment.jupiter_router });
+  } catch (e) {
+    await release();
+    if (e instanceof StoreError && e.code === "unique_violation") return fail(409, "signature_in_use", "This transaction was already used.");
+    throw e;
+  }
+  if (!submitted || !submitted.applied) return { ok: true, payment: toView(submitted?.payment ?? payment) };
+  await store.completeIdempotency(scope, input.idempotencyKey, payment.reference);
+
+  let outcome: ExecuteOutcome | null = null;
+  try {
+    outcome = await jupiter.execute({ signedTransaction: input.signedTransaction, requestId: input.requestId });
+  } catch (e) {
+    if (!(e instanceof JupiterError)) throw e;
+  }
+
+  const ref = payment.reference;
+  if (!outcome) {
+    await store.transition(ref, ["submitted"], "confirming", "execute_ambiguous", { failureCode: "execute_ambiguous" });
+  } else if (outcome.kind === "rejected" || (outcome.kind === "failed" && NOT_SENT_CODES.has(outcome.response.code))) {
+    await store.transition(ref, ["submitted"], "failed", "execute_rejected", {
+      failureCode: "jupiter_rejected",
+      evidence: sanitizeEvidence(outcome),
+    });
+  } else {
+    const reported = outcome.response.signature;
+    if (reported && signature && reported !== signature) {
+      await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", {
+        failureCode: "verification_signature_mismatch",
+        evidence: sanitizeEvidence(outcome),
+      });
+    } else {
+      if (reported && !signature) {
+        try {
+          await store.attachSignature(ref, reported, { source: "execute" });
+        } catch (e) {
+          if (!(e instanceof StoreError && e.code === "unique_violation")) throw e;
+          await store.transition(ref, ["submitted"], "requires_review", "signature_conflict", { failureCode: "verification_signature_conflict" });
+          return { ok: true, payment: toView((await store.get(ref)) ?? payment) };
+        }
+      }
+      // Jupiter's word is evidence only. Settlement happens in reconcile after finalized verification.
+      await store.transition(ref, ["submitted"], "confirming", outcome.kind === "success" ? "execute_success" : "execute_failed_ambiguous", {
+        evidence: sanitizeEvidence(outcome),
+        failureCode: outcome.kind === "success" ? undefined : "execute_ambiguous",
+      });
+    }
+  }
+  const settled = await reconcilePayment(deps, ref);
+  return settled.ok ? { ok: true, payment: settled.payment } : { ok: true, payment: toView(payment) };
+}
+
+// ---------------------------------------------------------------------------
+// Reconciliation and independent verification
+// ---------------------------------------------------------------------------
+
+export type ReconcileResult = { ok: true; payment: PaymentView; settled?: boolean; verificationUnavailable?: boolean } | Failure;
+
+/** Safe to call repeatedly. Reads chain state and applies at most one state change per call. */
+export async function reconcilePayment(deps: PaymentDeps, reference: string): Promise<ReconcileResult> {
+  const { store, rpc, config } = deps;
+  const p = await store.get(reference);
+  if (!p) return fail(404, "not_found", "Payment not found.");
+  const view = async () => toView((await store.get(reference)) ?? p);
+
+  if (p.payment_status === "initiated" || p.payment_status === "awaiting_signature") {
+    if (isExpired(deps, p)) {
+      await store.transition(reference, ["initiated", "awaiting_signature"], "expired", "order_expired", { failureCode: "order_expired" });
+    }
+    return { ok: true, payment: await view() };
+  }
+  if (!IN_FLIGHT_STATUSES.includes(p.payment_status)) return { ok: true, payment: toView(p) };
+
+  try {
+    let signature = p.transaction_signature;
+    if (!signature && p.recent_blockhash) {
+      signature = await locateSignatureByBlockhash(rpc, p.payer_wallet_address, p.recent_blockhash);
+      if (signature) {
+        try {
+          await store.attachSignature(reference, signature, { source: "chain_lookup" });
+        } catch (e) {
+          if (e instanceof StoreError && e.code === "unique_violation") {
+            await markReview(deps, p, "verification_signature_conflict");
+            return { ok: true, payment: await view() };
+          }
+          throw e;
+        }
+      }
+    }
+
+    if (!signature) {
+      if (p.recent_blockhash && !(await rpc.isBlockhashValid(p.recent_blockhash))) {
+        // Re-check after the validity read so a transaction that landed just before expiry is not missed.
+        const late = await locateSignatureByBlockhash(rpc, p.payer_wallet_address, p.recent_blockhash);
+        if (!late) await store.transition(reference, ["submitted", "confirming", "requires_review"], "failed", "not_landed", { failureCode: "not_landed" });
+      } else if (p.payment_status === "submitted") {
+        await store.transition(reference, ["submitted"], "confirming", "awaiting_chain", {});
+      }
+      return { ok: true, payment: await view() };
+    }
+
+    const expectation: VerificationExpectation = {
+      signature,
+      payerWallet: p.payer_wallet_address,
+      recipientWallet: p.recipient_wallet_address,
+      usdcMint: config.usdcMint,
+      usdcTokenProgram: config.usdcTokenProgram,
+      inputMint: p.input_mint,
+      inputAmountBaseUnits: BigInt(p.input_amount_base_units ?? "0"),
+      recentBlockhash: p.recent_blockhash,
+    };
+    let result = await verifyFinalizedPayment(rpc, expectation);
+
+    if (result.kind === "not_found" && p.recent_blockhash && !(await rpc.isBlockhashValid(p.recent_blockhash))) {
+      result = await verifyFinalizedPayment(rpc, expectation);
+      if (result.kind === "not_found") {
+        await store.transition(reference, ["submitted", "confirming", "requires_review"], "failed", "not_landed", { failureCode: "not_landed" });
+        return { ok: true, payment: await view() };
+      }
+    }
+
+    switch (result.kind) {
+      case "verified": {
+        const s = await store.settle(reference, result.actualUsdcBaseUnits, {
+          signature,
+          input_spent: result.inputSpentBaseUnits?.toString() ?? null,
+        });
+        return { ok: true, payment: await view(), settled: s?.outcome === "settled" || s?.outcome === "already_settled" };
+      }
+      case "failed_onchain":
+        await store.transition(reference, ["submitted", "confirming", "requires_review"], "failed", "onchain_failure", { failureCode: "onchain_failure" });
+        break;
+      case "mismatch":
+        await markReview(deps, p, `verification_${result.reason}`, true);
+        break;
+      case "pending":
+      case "not_found":
+        if (p.payment_status === "submitted") await store.transition(reference, ["submitted"], "confirming", "awaiting_finality", {});
+        break;
+    }
+    return { ok: true, payment: await view() };
+  } catch (e) {
+    if (e instanceof RpcError) return { ok: true, payment: await view(), verificationUnavailable: true };
+    throw e;
+  }
+}
+
+async function markReview(deps: PaymentDeps, p: PaymentRow, code: string, mismatch = false) {
+  if (p.payment_status === "requires_review" && p.failure_code === code) return;
+  await deps.store.transition(p.reference, ["submitted", "confirming", "requires_review"], "requires_review", "needs_review", {
+    failureCode: code,
+    verification: mismatch ? "mismatch" : undefined,
+  });
+}
+
+/** Reconciles stale payments. Used by the protected sweep endpoint and by any scheduler the operator configures. */
+export async function reconcileStale(deps: PaymentDeps, opts: { idleSeconds: number; limit: number }) {
+  const rows = await deps.store.listReconcilable(opts.idleSeconds, opts.limit);
+  let processed = 0;
+  for (const r of rows) {
+    try {
+      await reconcilePayment(deps, r.reference);
+      processed += 1;
+    } catch {
+      console.error("reconcile_failed", { reference: r.reference });
+    }
+  }
+  return { found: rows.length, processed };
+}

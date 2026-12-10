@@ -1,0 +1,91 @@
+import type { OrderResponse } from "../jupiter/types";
+
+export interface QuoteBreakdown {
+  /** Always true. Every figure is an estimate until the transaction is finalized. */
+  estimate: true;
+  router: string;
+  inputMint: string;
+  inputAmountBaseUnits: string;
+  expectedOutputUsdcBaseUnits: string;
+  minimumOutputUsdcBaseUnits: string | null;
+  slippageBps: number | null;
+  /** Absolute percent, decimal string. Distinct from slippage and from market price deviation. */
+  priceImpactPct: string | null;
+  fee: {
+    totalBps: number | null;
+    mint: string | null;
+    platformBps: number | null;
+    platformAmountBaseUnits: string | null;
+    /** The fee may be denominated in a mint other than the input token. */
+    note: string;
+  };
+  network: {
+    signatureFeeLamports: number;
+    prioritizationFeeLamports: number;
+    paidBySender: boolean;
+  };
+  ata: {
+    recipientUsdcAccountExists: boolean;
+    /** From the RPC `getMinimumBalanceForRentExemption`. Never hardcoded. */
+    rentLamports: string;
+    jupiterEstimateLamports: number | null;
+    senderPays: boolean;
+  };
+  totalSenderCost: { inputMint: string; inputAmountBaseUnits: string; solLamports: string };
+}
+
+export interface QuoteContext {
+  taker: string;
+  ataExists: boolean;
+  rentExemptLamports: bigint;
+}
+
+function paidBySender(payer: string | null | undefined, taker: string): boolean {
+  // Unknown payer is treated as the sender so the estimate never understates the cost.
+  return payer === null || payer === undefined || payer === taker;
+}
+
+export function buildQuote(order: OrderResponse, ctx: QuoteContext): QuoteBreakdown {
+  const sigLamports = order.signatureFeeLamports ?? 0;
+  const prioLamports = order.prioritizationFeeLamports ?? 0;
+  const networkSender = paidBySender(order.signatureFeePayer, ctx.taker);
+  const prioSender = paidBySender(order.prioritizationFeePayer, ctx.taker);
+  const rentSender = paidBySender(order.rentFeePayer, ctx.taker);
+
+  let rent = 0n;
+  if (!ctx.ataExists) rent = ctx.rentExemptLamports;
+  if (order.rentFeeLamports && BigInt(order.rentFeeLamports) > rent) rent = BigInt(order.rentFeeLamports);
+
+  const sol =
+    (networkSender ? BigInt(sigLamports) : 0n) + (prioSender ? BigInt(prioLamports) : 0n) + (rentSender ? rent : 0n);
+
+  const impact = order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6);
+  return {
+    estimate: true,
+    router: order.router,
+    inputMint: order.inputMint,
+    inputAmountBaseUnits: order.inAmount,
+    expectedOutputUsdcBaseUnits: order.outAmount,
+    minimumOutputUsdcBaseUnits: order.otherAmountThreshold ?? null,
+    slippageBps: order.slippageBps ?? null,
+    priceImpactPct: impact,
+    fee: {
+      totalBps: order.feeBps ?? null,
+      mint: order.feeMint ?? order.platformFee?.feeMint ?? null,
+      platformBps: order.platformFee?.feeBps ?? null,
+      platformAmountBaseUnits: order.platformFee?.amount ?? null,
+      note:
+        order.feeMint && order.feeMint !== order.inputMint
+          ? "The swap fee is collected in a different token than the one you pay with."
+          : "The swap fee is included in the quote.",
+    },
+    network: { signatureFeeLamports: sigLamports, prioritizationFeeLamports: prioLamports, paidBySender: networkSender && prioSender },
+    ata: {
+      recipientUsdcAccountExists: ctx.ataExists,
+      rentLamports: rent.toString(),
+      jupiterEstimateLamports: order.rentFeeLamports ?? null,
+      senderPays: rentSender,
+    },
+    totalSenderCost: { inputMint: order.inputMint, inputAmountBaseUnits: order.inAmount, solLamports: sol.toString() },
+  };
+}

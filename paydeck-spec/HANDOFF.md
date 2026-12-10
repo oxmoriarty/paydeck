@@ -54,6 +54,77 @@ For each handoff, record:
 - Known limitations:
 - Decisions required:
 
+### Kiro, Phase 3 (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Stage: Phase 3. Branch `build-paydeck`, local commit, not pushed.
+
+**Completed in code (all tested with fixtures and doubles, none on Mainnet):** Jupiter V2 `/order` and `/execute` adapter, receiver flow, quote and fee breakdown, ATA existence and rent lookup, payment state machine with idempotency (SQL functions plus guards), independent finalized RPC verification, reconciliation and recovery, Wallet Standard `solana:signTransaction` signing, pay UI at `/app/pay`, and eligibility that returns `eligible` from a Jupiter route check.
+
+**NOT done: the Mainnet proof.** No Jupiter key, RPC provider, or funded wallet exists. No transaction was built for a real wallet, signed, executed, or verified on Mainnet. The Phase 3 gate ("successful controlled Mainnet payment verified independently end to end") is NOT met. Do not claim live payment support.
+
+**Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (221 tests), `npm run build`. All passed. Fixtures: `tests/fixtures/jupiter.ts` and `tests/fixtures/solana.ts` are labelled as hand built from documented shapes. The only real provider response used as a shape reference was one keyless quote-only `GET /order` (no taker, no transaction) on 2026-12-10.
+
+**Jupiter docs verification (read 2026-12-10)**
+- https://dev.jup.ag/docs/swap/order-and-execute.md (guide), https://developers.jup.ag/docs/api-reference/swap/order.md and https://developers.jup.ag/docs/api-reference/swap/execute.md (OpenAPI), https://developers.jup.ag/docs/portal/rate-limits.md. Base URL `https://api.jup.ag/swap/v2`.
+- `/order` required query: `inputMint`, `outputMint`, `amount`, `taker` (without `taker` the response has `transaction: null`). `receiver` must differ from `taker`, is a wallet address, sends non-SOL output to the receiver's ATA and adds a create-ATA instruction if it is not initialised, and disables the Dflow and OKX routers (Metis and JupiterZ remain). `swapMode` supports only `ExactIn`. Response fields used: `requestId`, `router`, `inAmount`, `outAmount`, `otherAmountThreshold`, `slippageBps`, `priceImpact` (percentage points), `feeBps`, `feeMint`, `platformFee`, `signatureFeeLamports` and payer, `prioritizationFeeLamports` and payer, `rentFeeLamports` and payer, `transaction`, `transactionVersion`, `lastValidBlockHeight` (string), `expireAt` (RFQ), `errorCode`, `errorMessage`.
+- `/execute` body: `signedTransaction` (base64), `requestId`, optional `lastValidBlockHeight`. Response: `status` Success or Failed, `signature`, `slot`, `code`, `error`, `totalInputAmount`, `totalOutputAmount`, `inputAmountResult`, `outputAmountResult`. 400 returns `{error, code}`.
+- Limits: keyless 0.5 rps (30 per minute), free key 1 rps, 60 second sliding window, per organisation. `/execute` has its own bucket (keyless 20, free 50, paid 100 rps). 429 responses carry `x-ratelimit-reset` (unix seconds). The adapter honors it, with at most 2 retries.
+- Observed keyless: `GET /order?inputMint=SOL&outputMint=USDC&amount=100000000` without a key or taker returned HTTP 200 with a quote (router `jupiterz`, `transaction: null`). Keyless orders with a taker and keyless `/execute` were NOT tested.
+
+**Spec versus docs: conflicts and gaps (documented, not silently resolved)**
+1. The guide examples always send `x-api-key` and throw if it is missing, while the rate-limit page lists a keyless tier. The adapter sends the key only when `JUPITER_API_KEY` is set and defaults the base URL to the documented one. Keyless behavior for taker orders and `/execute` is unverified.
+2. JUPITER_INTEGRATION.md assumes the transaction signature is known when the payer signs. When the fee payer is not the taker (RFQ market maker pays fees, Jupiter gasless sponsorship, integrator `payer`), the payer's signature is not `signatures[0]`, so the transaction id exists only after Jupiter co-signs. Deviation: `transaction_signature` is nullable at submission, attached from the `/execute` response, or recovered on chain by matching the order blockhash against the payer's recent finalized transactions (`locateSignatureByBlockhash`, at most 10 lookups).
+3. JupiterZ `errorCode` 2 means "Missing associated token account", while the `receiver` doc says an ATA creation instruction is added. Whether each router creates the recipient ATA is unverified. The adapter maps it to a user safe rejection (`recipient_ata_missing`) and shows rent from `getMinimumBalanceForRentExemption` (165 byte token account) or Jupiter's `rentFeeLamports`, whichever is larger. Verify per router on Mainnet.
+4. `expireAt` format is not specified. It is parsed with `Date.parse`, and an unparseable value rejects the order. The effective expiry is the earlier of `expireAt` and `PAYMENT_ORDER_EXPIRY_SECONDS` (default 60, a Paydeck product cap, not a Jupiter lifetime). Chain truth is the order's blockhash via `isBlockhashValid`.
+5. The docs say `platformFee.amount` exists, but the real quote-only response had only `feeBps` and `feeMint`. `amount` is optional in the schema.
+6. `priceImpactPct` is deprecated. The adapter uses `priceImpact` (percentage points) as an absolute value against the 0.5% and 1% thresholds.
+7. Transaction v1 needs `maxSupportedTransactionVersion=1`. The adapter does not request it and rejects v1.
+8. Docs recommend partial signing because JupiterZ adds a market maker signature in `/execute`. Wallet Standard `solana:signTransaction` returning a partially signed two-signer transaction on Phantom and Solflare is unverified.
+
+**Design decisions**
+- Order binding: `/api/payments/execute` requires the signed transaction message bytes to equal the stored order message exactly, signed by the payer's stored wallet, with the stored `requestId`. This blocks client side substitution. Risk: if a wallet rewrites the message (for example by adding guard instructions), execution is refused and no funds move. If the Mainnet test shows this, relax only with a reviewed check, not by dropping it.
+- Order validation before signing: input and output mints and amount equal the request, `swapMode` ExactIn, taker is a required signer, `outAmount` positive, threshold not above output, recipient's derived USDC ATA appears in the static account keys (fail closed if an ATA is only in a lookup table).
+- Verification (`src/lib/solana/verify-payment.ts`): finalized commitment only, error free, payer signed, order blockhash matches, destination is the derived ATA of the server stored recipient with the configured USDC mint, owner and token program, received amount is post minus pre token balance, input spend is checked against the order. Jupiter's reported amounts are never used for settlement.
+- Settlement is a single SQL function (`settle_payment`) with row locks. DB constraints make `confirmed` impossible without `verified`, `finalized_at`, a signature and a positive amount. Invoice `paid` or `underpaid` is only reachable through a confirmed verified payment. A second payment for a consumed invoice becomes `requires_review` with the verified transfer recorded.
+- Ambiguous `/execute` outcomes (timeout, 5xx, malformed, Failed with a landing code) move to `confirming` and are reconciled from chain. Only pre-send rejection codes (-1, -2, -3, -1002, -1003, -2002, and HTTP 400) fail immediately. A payment becomes `failed` for "not landed" only after the order blockhash is invalid at finalized commitment and a repeat lookup still finds nothing.
+- Status vocabulary: payments `initiated, awaiting_signature, submitted, confirming, confirmed, failed, expired, requires_review`; verification `unverified, verified, mismatch`; invoices `draft, open, processing, paid, underpaid, expired, cancelled`. Defined in migration `20261212000000_payments_phase3.sql`.
+- Eligibility: `POST /api/tokens/eligibility` calls Jupiter quote-only after the CoinGecko and mint gates pass, and returns `eligible`, `eligible_with_warning` or `rejected`. If Jupiter is unavailable it returns 503 (fails closed). `GET /api/tokens` list screening still returns `pending_route` because no amount exists at list level. Jupiter supplies no market data anywhere.
+- Throttling is per process (minimum 2 s between `/order` calls keyless, 1 s with a key). Serverless instances do not share it, so 429 handling is the real control. A shared limiter is future work.
+
+**Reconciliation and scheduling**
+- Client polling: the pay UI calls `POST /api/payments/:reference/reconcile` every 3 seconds for up to 3 minutes.
+- Sweep: `POST /api/internal/payments/reconcile` with `Authorization: Bearer $RECONCILE_SECRET` (24+ characters) reconciles payments idle 30 s or more and expired unsigned orders (limit 25). There is NO built in scheduler. The operator must call it from an external scheduler (for example a free cron service or Vercel Cron if the plan allows). Until then, background processing does not exist and stale payments are only reconciled when a participant reconciles them. Do not describe it as automatic.
+
+**Issues and risks**
+- A client that broadcasts a signed transaction itself (not through `/execute`) is not tracked. The payment would be `expired` while funds moved.
+- `payer` (integrator gasless) is not used. Automatic Jupiter sponsorship for low-SOL takers may still change the fee payer.
+- PGlite serializes statements, so the concurrent settlement tests prove row lock logic and outcomes, not true parallel Postgres contention. Re-run `tests/integration/payments-db.test.ts` ideas against hosted Supabase.
+- New migration is not applied to a live Supabase project.
+- D-03 SDK choice is still open. `@solana/addresses` is used only to derive ATAs. Wallet matrix (five wallets, desktop and mobile) is untested.
+- USDC input payments (a direct transfer) are rejected as unsupported. Jupiter cannot swap USDC to USDC.
+- Refunds, invoices, guest checkout and payment requests are Phase 4 and 5.
+
+**User needed steps before the Mainnet proof**
+1. Choose a no card RPC provider (D-02) and set `SOLANA_RPC_URL`. Set `SOLANA_USDC_MINT` and `SOLANA_USDC_TOKEN_PROGRAM` (values in `.env.example`). Optionally set `JUPITER_API_KEY` (free key at https://portal.jup.ag if available without a card), `PAYMENT_ORDER_EXPIRY_SECONDS`, and `RECONCILE_SECRET`.
+2. Apply `supabase/migrations/20261212000000_payments_phase3.sql` after the foundation migration. Provide the CoinGecko key (D-01) so the market gate can pass.
+3. Create two test accounts, each with its own verified wallet (Phantom for one run, Solflare for another run). Fund the payer with about 0.05 SOL and a small amount of a Phase 2 eligible token (or SOL itself as the input token). Use an amount under 1 USD.
+4. Run the Mainnet test procedure below and record it under "Mainnet evidence record".
+
+**Mainnet test procedure (pending user action, run once per wallet type, desktop first)**
+1. Sign in as the payer, open `/app/pay`, select SOL (or an eligible token), enter an amount worth under 1 USD, enter the recipient username, connect the payer's verified wallet, press "Get quote".
+2. Before signing, record: expected USDC, minimum after slippage, price impact, fee, route, whether the recipient USDC account exists, and the SOL cost shown. Check the recipient ATA on a block explorer first so the "exists" or "new, rent" label can be compared.
+3. Press "Sign and pay" and approve in the wallet. Record whether the wallet accepted the transaction unchanged (the server refuses it with `order_binding` if the wallet rewrote the message).
+4. Watch the status move to `confirming` and then `confirmed`. The UI must show "confirmed" only after finalization.
+5. Independently on a block explorer, confirm: signature, finalized, USDC received by the recipient's ATA, amount, payer SOL and token change, and whether an ATA was created and who paid its rent. Compare with the Paydeck-reported received amount (it must equal the on-chain post minus pre balance).
+6. Repeat once with a recipient who has no USDC ATA (ATA creation and rent behavior), once for an RFQ route if the router is `jupiterz` (co-signed transaction, signature recovery), and once where you let the quote expire before signing (expect `order_expired`).
+7. Negative checks: submit the same request twice quickly (one transaction only), reload during `confirming` (status survives), disconnect the network after signing and press "Check status" (no second payment is possible).
+8. Record everything under the Mainnet evidence record. Any divergence between Paydeck's verified amount and the explorer is a release blocker.
+
+### Next checkpoint
+- Exact next task: Phase 4 (username payments and requests, QR, invoices, guest checkout), after the Mainnet proof or with the proof explicitly deferred by the user.
+- Preconditions: Mainnet proof recorded for Phantom and Solflare, D-02, D-01, D-06 decisions.
+- Stop conditions: any Paydeck versus explorer amount mismatch, a wallet rejecting the unchanged order transaction, Jupiter receiver flow not behaving as documented.
+
 ### Kiro, Phase 2 (2026-12-10 UTC)
 
 - Agent: Kiro (implementation sub-agent). Stage: Phase 2. Branch `build-paydeck`, local commit, not pushed.
@@ -102,6 +173,8 @@ For each controlled test, record:
 - issues.
 
 Do not include seed phrases, private keys, SMTP credentials, API keys, session tokens, or unnecessary personal information.
+
+**Status (2026-12-10): no Mainnet evidence exists.** The Phase 3 controlled payment with Phantom and with Solflare is a pending user action. The exact procedure is in the Phase 3 handoff entry ("Mainnet test procedure").
 
 ## Change coordination
 

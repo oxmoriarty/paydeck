@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-10 - Phase 3 Jupiter execution and independent verification (branch build-paydeck)
+- Added Jupiter Swap API V2 adapter (`src/lib/jupiter/`): Zod validated `/order` and `/execute`, per process throttle, 429 backoff using `x-ratelimit-reset`, no retry of ambiguous `/execute`, keyless or keyed.
+- Added the receiver flow: `POST /api/payments/order` resolves payer and recipient wallets server side, validates the order, checks the recipient USDC ATA and rent from RPC, and returns a fee and cost breakdown.
+- Added payment lifecycle in SQL (`supabase/migrations/20261212000000_payments_phase3.sql`): status checks, transition guard, confirmed-requires-verification constraint, idempotency functions, unique signature binding, atomic `settle_payment`, invoice Paid and Underpaid guards.
+- Added `POST /api/payments/execute` with exact order binding, `GET /api/payments/:reference`, `POST /api/payments/:reference/reconcile`, and a protected stale sweep at `/api/internal/payments/reconcile`.
+- Added independent finalized-commitment verification (`src/lib/solana/verify-payment.ts`) and blockhash based recovery for unknown or ambiguous submissions.
+- Added Wallet Standard `solana:signTransaction` support and the pay page at `/app/pay`.
+- `POST /api/tokens/eligibility` now returns `eligible` from a Jupiter quote-only route check and fails closed when Jupiter is unavailable.
+- Added `@solana/addresses` (ATA derivation only). Tests use labelled fixtures. No Mainnet proof was performed (see HANDOFF.md).
+
 ## 2026-12-10 - Phase 2 CoinGecko data and token eligibility (branch build-paydeck)
 - Added typed CoinGecko adapter (`src/lib/market/coingecko-client.ts`): Zod validated responses, bounded retries with jitter, Retry-After handling, plan restriction and auth error mapping, key sent only in a header.
 - Added per-mint snapshots with a deterministic single pool rule, TTL caches, the 2 and 5 minute freshness policy, and no fallback provider (`src/lib/market/`).

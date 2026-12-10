@@ -32,6 +32,9 @@ export const POLICIES = {
   usernameAvailability: { name: "username-availability", windowSeconds: 60, max: 30 },
   tokenList: { name: "token-list", windowSeconds: 60, max: 30 },
   tokenEligibility: { name: "token-eligibility", windowSeconds: 60, max: 20 },
+  paymentOrder: { name: "payment-order", windowSeconds: 60, max: 10 },
+  paymentExecute: { name: "payment-execute", windowSeconds: 60, max: 10 },
+  paymentReconcile: { name: "payment-reconcile", windowSeconds: 60, max: 30 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

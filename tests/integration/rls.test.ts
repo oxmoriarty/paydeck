@@ -54,11 +54,11 @@ beforeAll(async () => {
     service,
     `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address,
        invoice_id, input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status)
-     values ('pay_ref_1', $1, 'payerwallet', $2, 'recipientwallet', $3, 'in', 'tp', 'out', 'tp', 'processing', 'pending') returning id`,
+     values ('pay_ref_1', $1, 'payerwallet', $2, 'recipientwallet', $3, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
     [ALICE, MERCH, invoiceId],
   );
   paymentId = pay[0].id;
-  await as(db, service, "insert into payment_events (payment_id, event_type, to_status) values ($1, 'created', 'processing')", [paymentId]);
+  await as(db, service, "insert into payment_events (payment_id, event_type, to_status) values ($1, 'created', 'awaiting_signature')", [paymentId]);
 });
 
 describe("RLS is enabled on every public table", () => {
@@ -172,13 +172,16 @@ describe("invoices", () => {
     await expectDenied(as(db, service, `insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code, settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, expires_at) values ('inv_y', $1, 'x', 1, 'USD', 1, 2, now())`, [MERCH]));
   });
   it("lets only one payment consume an invoice", async () => {
+    // Settlement is only reachable through a verified, confirmed payment (see payments-db.test.ts).
+    await as(db, service, "update payments set transaction_signature = 'sig1', payment_status = 'submitted' where id = $1", [paymentId]);
+    await as(db, service, "update payments set payment_status = 'confirmed', verification_status = 'verified', finalized_at = now(), output_usdc_value = 1000000 where id = $1", [paymentId]);
     await as(db, service, "update invoices set consumed_by_payment_id = $2, status = 'paid' where id = $1", [invoiceId, paymentId]);
     const second = await as<{ id: string }>(
       db,
       service,
       `insert into payments (reference, payer_wallet_address, recipient_wallet_address, invoice_id, input_mint, input_token_program,
          output_mint, output_token_program, payment_status, verification_status)
-       values ('pay_ref_2', 'guestwallet', 'recipientwallet', $1, 'in', 'tp', 'out', 'tp', 'processing', 'pending') returning id`,
+       values ('pay_ref_2', 'guestwallet', 'recipientwallet', $1, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
       [invoiceId],
     );
     const other = await as<{ id: string }>(
@@ -216,7 +219,6 @@ describe("payments and payment_events", () => {
     await expectDenied(as(db, service, "delete from payment_events"));
   });
   it("rejects a duplicate transaction signature", async () => {
-    await as(db, service, "update payments set transaction_signature = 'sig1' where reference = 'pay_ref_1'");
     await expectDenied(as(db, service, "update payments set transaction_signature = 'sig1' where reference = 'pay_ref_2'"));
   });
 });

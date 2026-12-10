@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { LogoutButton } from "@/features/auth/logout-button";
@@ -25,7 +26,10 @@ export default async function AppHome() {
           <dt className="text-muted">Verified wallet</dt>
           <dd className="tabular-nums">{short}</dd>
         </dl>
-        <p className="text-sm text-muted">Payments, requests and invoices are not available yet.</p>
+        <p className="text-sm text-muted">Requests and invoices are not available yet.</p>
+        <Link href="/app/pay" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">
+          Pay a username
+        </Link>
         <LogoutButton />
       </Card>
     </PageShell>

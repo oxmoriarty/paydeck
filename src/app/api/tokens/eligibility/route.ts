@@ -2,12 +2,15 @@ import { z } from "zod";
 import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
-import { REASON_TEXT } from "@/lib/market/eligibility";
+import { JupiterError } from "@/lib/jupiter/client";
+import { checkRoute } from "@/lib/jupiter/route";
+import { evaluateEligibility, REASON_TEXT } from "@/lib/market/eligibility";
 import { formatDecimal } from "@/lib/market/decimal";
 import { MINT_PATTERN } from "@/lib/market/service";
 import { adminClient } from "@/lib/supabase/admin";
 import { marketService } from "@/server/market";
 import { marketFailure } from "@/server/market/http";
+import { jupiterClient, usdcMint } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 
@@ -17,8 +20,10 @@ const bodySchema = z.object({
 });
 
 /**
- * Re-checks one token at the intended payment size. Route feasibility comes from Jupiter in
- * Phase 3, so a market and mint pass returns `pending_route`, never `eligible`.
+ * Re-checks one token at the intended payment size. Market data is CoinGecko, mint state is RPC,
+ * and Jupiter is used only to establish that an executable route to USDC exists. A token that passes
+ * the market and mint gates but has no route is rejected. If Jupiter is unavailable the check fails
+ * closed with 503 instead of reporting `eligible`.
  */
 export async function POST(request: Request) {
   const env = serverEnv();
@@ -31,7 +36,21 @@ export async function POST(request: Request) {
   if (!parsed.success) return errors.badRequest();
 
   try {
-    const { market, result } = await marketService().checkEligibility(parsed.data.mint, BigInt(parsed.data.amountBaseUnits));
+    const amountBaseUnits = BigInt(parsed.data.amountBaseUnits);
+    const { market, inspection, result: gate } = await marketService().checkEligibility(parsed.data.mint, amountBaseUnits);
+    let result = gate;
+    if (gate.status !== "rejected") {
+      const outputMint = usdcMint();
+      if (!outputMint) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
+      try {
+        const route = await checkRoute(jupiterClient(), { inputMint: parsed.data.mint, outputMint, amountBaseUnits });
+        result = evaluateEligibility({ market, mint: inspection, now: Date.now(), amountBaseUnits, route });
+      } catch (e) {
+        if (!(e instanceof JupiterError)) throw e;
+        console.error("route_check_failure", { code: e.code });
+        return json({ error: "route_unavailable", message: "Route checks are unavailable right now. Try again shortly." }, 503);
+      }
+    }
 
     if (market && market.priceUsd !== null && market.liquidityUsd !== null && market.volume24hUsd !== null) {
       const { error } = await adminClient()

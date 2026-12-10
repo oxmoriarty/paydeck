@@ -2,7 +2,7 @@
 
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
-import type { SolanaSignMessageFeature } from "@solana/wallet-standard-features";
+import type { SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
 import bs58 from "bs58";
 
 export type SolanaWallet = Wallet;
@@ -40,4 +40,27 @@ export async function signChallengeMessage(wallet: SolanaWallet, account: Wallet
   if (!feature) throw new Error("Wallet cannot sign messages");
   const [result] = await feature.signMessage({ account, message: new TextEncoder().encode(message) });
   return bs58.encode(result.signature);
+}
+
+function supportsTransactionSigning(w: Wallet): boolean {
+  return "standard:connect" in w.features && "solana:signTransaction" in w.features;
+}
+
+/** Wallets that can connect and sign transactions (needed to pay). Detection is not proof of compatibility. */
+export function listPayingWallets(): SolanaWallet[] {
+  return getWallets().get().filter(supportsTransactionSigning);
+}
+
+/**
+ * Asks the wallet to sign (not send) the server built transaction. The signed bytes go back to the
+ * backend, which forwards them to Jupiter /execute. Uses the Wallet Standard `solana:signTransaction` feature.
+ */
+export async function signOrderTransaction(wallet: SolanaWallet, account: WalletAccount, transactionBase64: string): Promise<string> {
+  const feature = (wallet.features as Partial<SolanaSignTransactionFeature>)["solana:signTransaction"];
+  if (!feature) throw new Error("Wallet cannot sign transactions");
+  const bytes = Uint8Array.from(atob(transactionBase64), (c) => c.charCodeAt(0));
+  const [result] = await feature.signTransaction({ account, transaction: bytes, chain: "solana:mainnet" });
+  let binary = "";
+  for (const b of result.signedTransaction) binary += String.fromCharCode(b);
+  return btoa(binary);
 }

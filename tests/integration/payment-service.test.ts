@@ -1,0 +1,461 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { PGlite } from "@electric-sql/pglite";
+import bs58 from "bs58";
+import { JupiterError, type ExecuteOutcome } from "@/lib/jupiter/client";
+import { MarketService } from "@/lib/market/service";
+import { createOrder, executePayment, reconcilePayment, reconcileStale, type PaymentDeps } from "@/lib/payments/service";
+import { PaymentStore } from "@/lib/payments/store";
+import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc } from "@/lib/solana/rpc";
+import { parseTransaction } from "@/lib/solana/transaction";
+import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
+import { orderFixture, WSOL } from "../fixtures/jupiter";
+import { addr, BLOCKHASH, buildTx, finalizedTx, GAS_PAYER, PAYER, RECIPIENT, sigOf, TOKEN_PROGRAM, USDC } from "../fixtures/solana";
+import { createDb } from "./db-harness";
+import { IDS, pgliteRpc, seedUsers } from "./payments-harness";
+
+/** Test doubles for Jupiter and Solana RPC. Nothing here talks to a network. */
+class FakeRpc implements SolanaRpc {
+  statuses = new Map<string, SignatureStatus>();
+  txs = new Map<string, ParsedTx>();
+  recent: string[] = [];
+  blockhashValid = true;
+  ataExists = false;
+  down = false;
+  private check() {
+    if (this.down) throw new RpcError("unavailable");
+  }
+  async getSignatureStatus(s: string) {
+    this.check();
+    return this.statuses.get(s) ?? null;
+  }
+  async getFinalizedTransaction(s: string) {
+    this.check();
+    return this.txs.get(s) ?? null;
+  }
+  async isBlockhashValid() {
+    this.check();
+    return this.blockhashValid;
+  }
+  async getRecentSignatures() {
+    this.check();
+    return this.recent;
+  }
+  async accountExists() {
+    this.check();
+    return this.ataExists;
+  }
+  async getMinimumBalanceForRentExemption() {
+    this.check();
+    return 2_039_280n;
+  }
+  finalize(sig: string, tx: ParsedTx) {
+    this.statuses.set(sig, { confirmationStatus: "finalized", err: null });
+    this.txs.set(sig, tx);
+  }
+}
+
+let db: PGlite;
+let store: PaymentStore;
+let rpc: FakeRpc;
+let order: ReturnType<typeof vi.fn>;
+let execute: ReturnType<typeof vi.fn>;
+let deps: PaymentDeps;
+let keyN = 0;
+const key = () => `idem-key-${++keyN}-abcdefgh`;
+
+const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
+  expect(r.ok, JSON.stringify(r)).toBe(true);
+  return r as Extract<T, { ok: true }>;
+};
+
+function market(over: { liquidity?: string } = {}) {
+  return new MarketService({
+    client: {
+      tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL, reserve: over.liquidity })], [token(WSOL)]),
+      topSolanaPools: async () => poolsResponse([]),
+      exchangeRates: async () => ({ data: { rates: {} } }) as never,
+    },
+    fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
+  });
+}
+
+beforeAll(async () => {
+  db = await createDb();
+  store = new PaymentStore(pgliteRpc(db));
+  await seedUsers(db, { payer: PAYER, recipient: RECIPIENT, other: addr(60) });
+});
+
+function fresh(marketSvc: MarketService = market()) {
+  sigCounter += 1;
+  walletSig = new Uint8Array(64).fill(sigCounter);
+  SIG = bs58.encode(walletSig);
+  rpc = new FakeRpc();
+  order = vi.fn(async (p: { inputMint: string; amount: string; taker?: string }) => orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker }));
+  execute = vi.fn();
+  deps = {
+    store,
+    rpc,
+    jupiter: { getOrder: order as never, execute: execute as never },
+    market: marketSvc,
+    config: { usdcMint: USDC, usdcTokenProgram: TOKEN_PROGRAM, orderExpirySeconds: 60 },
+  };
+}
+
+const orderInput = (over: Partial<Parameters<typeof createOrder>[1]> = {}) => ({
+  payer: { userId: IDS.payer, wallet: PAYER },
+  recipient: { userId: IDS.recipient, wallet: RECIPIENT },
+  inputMint: WSOL,
+  inputAmountBaseUnits: 100_000_000n,
+  idempotencyKey: key(),
+  ...over,
+});
+
+/** Simulates the wallet: fills the payer's signature slot of the ordered transaction. */
+function sign(tx: string, sig: Uint8Array, slot = 0): string {
+  const bytes = Buffer.from(tx, "base64");
+  bytes.set(sig, 1 + 64 * slot);
+  return bytes.toString("base64");
+}
+// A new signature per test: signatures are unique across payments in the shared test database.
+let sigCounter = 0;
+let walletSig = new Uint8Array(64);
+let SIG = "";
+
+async function placed(over: Partial<Parameters<typeof createOrder>[1]> = {}) {
+  const r = ok(await createOrder(deps, orderInput(over)));
+  return { ref: r.payment.reference, tx: r.transaction as string, requestId: r.requestId as string, result: r };
+}
+
+const execInput = (p: { ref: string; tx: string; requestId: string }, over: Record<string, unknown> = {}) => ({
+  userId: IDS.payer,
+  reference: p.ref,
+  requestId: p.requestId,
+  signedTransaction: sign(p.tx, walletSig),
+  idempotencyKey: key(),
+  ...over,
+});
+
+const success = (signature = SIG): ExecuteOutcome => ({ kind: "success", response: { status: "Success", code: 0, signature, totalOutputAmount: "5000000" } });
+
+describe("createOrder", () => {
+  it("resolves receiver and taker server side, returns a fee breakdown and stores an awaiting_signature payment", async () => {
+    fresh();
+    const p = await placed();
+    expect(order).toHaveBeenCalledWith({ inputMint: WSOL, outputMint: USDC, amount: "100000000", taker: PAYER, receiver: RECIPIENT });
+    expect(p.result.payment).toMatchObject({ status: "awaiting_signature", verification: "unverified", receivedUsdcBaseUnits: null });
+    expect(p.result.quote?.ata).toMatchObject({ recipientUsdcAccountExists: false, rentLamports: "2039280" });
+    const row = await store.get(p.ref);
+    expect(row).toMatchObject({ recipient_wallet_address: RECIPIENT, payer_wallet_address: PAYER, output_mint: USDC, jupiter_router: "metis" });
+  });
+
+  it("replays the same idempotency key without calling Jupiter again", async () => {
+    fresh();
+    const input = orderInput();
+    const a = ok(await createOrder(deps, input));
+    const b = ok(await createOrder(deps, input));
+    expect(b.replayed).toBe(true);
+    expect(b.payment.reference).toBe(a.payment.reference);
+    expect(b.transaction).toBe(a.transaction);
+    expect(order).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a reused key with different parameters", async () => {
+    fresh();
+    const input = orderInput();
+    ok(await createOrder(deps, input));
+    const r = await createOrder(deps, { ...input, inputAmountBaseUnits: 5n });
+    expect(r).toMatchObject({ ok: false, status: 422, error: "idempotency_conflict" });
+  });
+
+  it("rejects self payment and USDC input before any provider call", async () => {
+    fresh();
+    expect(await createOrder(deps, orderInput({ recipient: { userId: IDS.payer, wallet: PAYER } }))).toMatchObject({ ok: false, error: "self_payment" });
+    expect(await createOrder(deps, orderInput({ inputMint: USDC }))).toMatchObject({ ok: false, error: "unsupported_token" });
+    expect(order).not.toHaveBeenCalled();
+  });
+
+  it("rejects an ineligible token without asking Jupiter for a transaction", async () => {
+    fresh(market({ liquidity: "10" }));
+    const r = await createOrder(deps, orderInput());
+    expect(r).toMatchObject({ ok: false, status: 422, error: "token_ineligible" });
+    expect(order).not.toHaveBeenCalled();
+  });
+
+  it("releases the key when Jupiter fails so the client can retry with it", async () => {
+    fresh();
+    const input = orderInput();
+    order.mockRejectedValueOnce(new JupiterError("rate_limited", 429));
+    expect(await createOrder(deps, input)).toMatchObject({ ok: false, status: 503, error: "busy" });
+    ok(await createOrder(deps, input));
+  });
+
+  it("rejects an order that does not match the request, and one whose price impact is too high", async () => {
+    fresh();
+    order.mockResolvedValueOnce(await orderFixture({ outputMint: addr(70) }));
+    expect(await createOrder(deps, orderInput())).toMatchObject({ ok: false, error: "order_order_mismatch" });
+    order.mockResolvedValueOnce(await orderFixture({ priceImpact: -3 }));
+    const r = await createOrder(deps, orderInput());
+    expect(r).toMatchObject({ ok: false, error: "token_ineligible" });
+  });
+
+  it("fails closed when the chain is unavailable", async () => {
+    fresh();
+    rpc.down = true;
+    expect(await createOrder(deps, orderInput())).toMatchObject({ ok: false, status: 503, error: "chain_unavailable" });
+  });
+});
+
+describe("executePayment and independent verification", () => {
+  it("settles only after a finalized, matching on-chain transaction (happy path)", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce(success());
+    const input = execInput(p);
+    const r = ok(await executePayment(deps, input));
+    // Jupiter said Success, but nothing is finalized on chain yet.
+    expect(r.payment.status).toBe("confirming");
+    expect(r.payment.verification).toBe("unverified");
+    expect(r.payment.receivedUsdcBaseUnits).toBeNull();
+    expect(execute).toHaveBeenCalledWith({ signedTransaction: input.signedTransaction, requestId: p.requestId });
+
+    // Seen at confirmed only: still not final.
+    rpc.statuses.set(SIG, { confirmationStatus: "confirmed", err: null });
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirming");
+
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "5991920" }));
+    const done = ok(await reconcilePayment(deps, p.ref));
+    expect(done.payment).toMatchObject({ status: "confirmed", verification: "verified", receivedUsdcBaseUnits: "5991920", signature: SIG });
+    expect(done.payment).not.toHaveProperty("order_transaction");
+    // reconcile is idempotent
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirmed");
+  });
+
+  it("uses on-chain amounts, ignoring what Jupiter reported", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG, totalOutputAmount: "999999999" } });
+    await executePayment(deps, execInput(p));
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "123" }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.receivedUsdcBaseUnits).toBe("123");
+  });
+
+  it("never marks Paid when Jupiter claims success but the chain shows a different recipient", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce(success());
+    await executePayment(deps, execInput(p));
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, recipient: GAS_PAYER }));
+    const r = ok(await reconcilePayment(deps, p.ref));
+    expect(r.payment).toMatchObject({ status: "requires_review", verification: "mismatch", receivedUsdcBaseUnits: null });
+    expect(r.payment.failure).toContain("did not match");
+    // stays in review on repeat, no duplicate events
+    await reconcilePayment(deps, p.ref);
+    const events = await db.query<{ n: string }>("select count(*)::text as n from payment_events e join payments p on p.id = e.payment_id where p.reference = $1 and e.event_type = 'needs_review'", [p.ref]);
+    expect(events.rows[0].n).toBe("1");
+  });
+
+  it("marks failed when the finalized transaction errored on chain", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce({ kind: "failed", response: { status: "Failed", code: -1000, signature: SIG } });
+    expect(ok(await executePayment(deps, execInput(p))).payment.status).toBe("confirming");
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, err: { InstructionError: [1, "Custom"] } }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("failed");
+  });
+
+  it("treats a Jupiter timeout as ambiguous, never as failure, and recovers by reading the chain", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockRejectedValueOnce(new JupiterError("timeout"));
+    const r = ok(await executePayment(deps, execInput(p)));
+    expect(r.payment.status).toBe("confirming");
+    expect(r.payment.failure).toContain("Do not pay again");
+
+    // Not visible yet and the blockhash is still valid: keep waiting.
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirming");
+    // The transaction lands.
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirmed");
+  });
+
+  it("fails an unlanded transaction only after its blockhash is no longer valid", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockRejectedValueOnce(new JupiterError("network"));
+    await executePayment(deps, execInput(p));
+    rpc.blockhashValid = false;
+    expect(ok(await reconcilePayment(deps, p.ref)).payment).toMatchObject({ status: "failed" });
+    expect((await store.get(p.ref))?.failure_code).toBe("not_landed");
+  });
+
+  it("does not fail a transaction that landed just before its blockhash expired", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockRejectedValueOnce(new JupiterError("timeout"));
+    await executePayment(deps, execInput(p));
+    rpc.blockhashValid = false;
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirmed");
+  });
+
+  it("recovers a co-signed (gasless/RFQ) payment whose signature was unknown, by blockhash lookup", async () => {
+    fresh();
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) => orderFixture({ gasless: true, router: "jupiterz", inputMint: p.inputMint, inAmount: p.amount, taker: p.taker }));
+    const p = await placed();
+    execute.mockRejectedValueOnce(new JupiterError("timeout"));
+    // Taker signs slot 1, the fee payer slot is filled by Jupiter later.
+    const input = execInput(p, { signedTransaction: sign(p.tx, walletSig, 1) });
+    expect(ok(await executePayment(deps, input)).payment).toMatchObject({ status: "confirming", signature: null });
+
+    const real = bs58.encode(new Uint8Array(64).fill(100 + sigCounter));
+    rpc.recent = [real];
+    rpc.finalize(real, await finalizedTx({ signature: real }));
+    const done = ok(await reconcilePayment(deps, p.ref));
+    expect(done.payment).toMatchObject({ status: "confirmed", signature: real });
+  });
+
+  it("attaches the signature Jupiter returns when it was not known before execute", async () => {
+    fresh();
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) => orderFixture({ gasless: true, inputMint: p.inputMint, inAmount: p.amount, taker: p.taker }));
+    const p = await placed();
+    const feePayerSig = bs58.encode(new Uint8Array(64).fill(100 + sigCounter));
+    execute.mockResolvedValueOnce(success(feePayerSig));
+    const r = ok(await executePayment(deps, execInput(p, { signedTransaction: sign(p.tx, walletSig, 1) })));
+    expect(r.payment.signature).toBe(feePayerSig);
+    rpc.finalize(feePayerSig, await finalizedTx({ signature: feePayerSig }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirmed");
+  });
+
+  it("sends a signature that differs from the signed transaction to review", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce(success(sigOf(250)));
+    expect(ok(await executePayment(deps, execInput(p))).payment.status).toBe("requires_review");
+  });
+
+  it("fails immediately when Jupiter rejects without sending", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce({ kind: "rejected", code: -2, error: "bad tx" });
+    expect(ok(await executePayment(deps, execInput(p))).payment).toMatchObject({ status: "failed" });
+    // the same order cannot be paid again
+    execute.mockClear();
+    expect(await executePayment(deps, execInput(p))).toMatchObject({ ok: false, status: 409 });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("a duplicate execute with the same idempotency key does not call Jupiter twice", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValue(success());
+    const input = execInput(p);
+    await executePayment(deps, input);
+    ok(await executePayment(deps, input));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(await executePayment(deps, { ...input, requestId: "other" })).toMatchObject({ ok: false, error: "idempotency_conflict" });
+  });
+
+  it("a second execute with a new key for an in-flight payment is refused", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValue(success());
+    await executePayment(deps, execInput(p));
+    expect(await executePayment(deps, execInput(p))).toMatchObject({ ok: false, status: 409, error: "not_awaiting_signature" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent executes with different keys reach Jupiter once", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValue(success());
+    await Promise.all([1, 2, 3].map(() => executePayment(deps, execInput(p))));
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("order binding (never trust the client transaction)", () => {
+  it("rejects a transaction whose message differs from the ordered one", async () => {
+    fresh();
+    const p = await placed();
+    const tampered = buildTx({ keys: [PAYER, addr(80)], sigs: [walletSig], blockhash: BLOCKHASH });
+    expect(await executePayment(deps, execInput(p, { signedTransaction: tampered }))).toMatchObject({ ok: false, status: 422, error: "order_binding" });
+    expect(execute).not.toHaveBeenCalled();
+    expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
+  });
+
+  it("rejects an unsigned transaction, a wrong request id and a stranger", async () => {
+    fresh();
+    const p = await placed();
+    expect(await executePayment(deps, execInput(p, { signedTransaction: p.tx }))).toMatchObject({ ok: false, error: "order_binding" });
+    expect(await executePayment(deps, execInput(p, { requestId: "someone-elses" }))).toMatchObject({ ok: false, error: "order_binding" });
+    expect(await executePayment(deps, execInput(p, { userId: IDS.other }))).toMatchObject({ ok: false, status: 404 });
+    expect(await executePayment(deps, execInput(p, { signedTransaction: "!!" }))).toMatchObject({ ok: false, status: 400 });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("expires an order that was not signed in time and refuses to execute it", async () => {
+    fresh();
+    const p = await placed();
+    let t = Date.now();
+    const late: PaymentDeps = { ...deps, now: () => (t += 3_600_000) };
+    expect(await executePayment(late, execInput(p))).toMatchObject({ ok: false, status: 410, error: "order_expired" });
+    expect((await store.get(p.ref))?.payment_status).toBe("expired");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects a signature already used by another payment", async () => {
+    fresh();
+    const a = await placed();
+    execute.mockResolvedValue(success());
+    await executePayment(deps, execInput(a));
+    const b = await placed();
+    const r = await executePayment(deps, execInput(b));
+    expect(r).toMatchObject({ ok: false, status: 409, error: "signature_in_use" });
+    expect((await store.get(b.ref))?.payment_status).toBe("awaiting_signature");
+  });
+});
+
+describe("reconciliation", () => {
+  it("reports unavailable verification without changing state when RPC is down", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockResolvedValueOnce(success());
+    await executePayment(deps, execInput(p));
+    rpc.down = true;
+    const r = ok(await reconcilePayment(deps, p.ref));
+    expect(r.verificationUnavailable).toBe(true);
+    expect(r.payment.status).toBe("confirming");
+  });
+
+  it("expires unsigned orders and ignores terminal payments", async () => {
+    fresh();
+    const p = await placed();
+    let t = Date.now();
+    const late: PaymentDeps = { ...deps, now: () => (t += 3_600_000) };
+    expect(ok(await reconcilePayment(late, p.ref)).payment.status).toBe("expired");
+    expect(ok(await reconcilePayment(late, p.ref)).payment.status).toBe("expired");
+    expect(await reconcilePayment(deps, "pay_missing")).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("the stale sweep settles payments that finalized while nobody was polling", async () => {
+    fresh();
+    const p = await placed();
+    execute.mockRejectedValueOnce(new JupiterError("timeout"));
+    await executePayment(deps, execInput(p));
+    await db.exec("alter table payments disable trigger payments_updated_at");
+    await db.query("update payments set updated_at = now() - interval '10 minutes' where reference = $1", [p.ref]);
+    await db.exec("alter table payments enable trigger payments_updated_at");
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG }));
+    const sweep = await reconcileStale(deps, { idleSeconds: 30, limit: 50 });
+    expect(sweep.processed).toBeGreaterThanOrEqual(1);
+    expect((await store.get(p.ref))?.payment_status).toBe("confirmed");
+  });
+});
+
+describe("parse helper sanity", () => {
+  it("the signing helper only fills the signature slot", async () => {
+    const o = await orderFixture();
+    const signed = sign(o.transaction as string, walletSig);
+    expect(Buffer.from(parseTransaction(signed).messageBytes).equals(Buffer.from(parseTransaction(o.transaction as string).messageBytes))).toBe(true);
+  });
+});

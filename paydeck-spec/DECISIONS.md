@@ -58,6 +58,8 @@ Choose the current maintained Solana Kit/Wallet Standard integration after verif
 ### D-04 — Jupiter receiver flow
 Verify the current `/order` request/response and `/execute` schemas. Confirm `receiver` behavior and associated token account handling with current official docs and a low-value Mainnet transaction. Do not assume an untested field or flow.
 
+**Status (2026-12-10): docs verified, Mainnet transaction pending.** Schemas and `receiver` semantics were read from the official Jupiter docs (URLs and conflicts in HANDOFF.md, Phase 3). The low-value Mainnet transaction was not performed because no key, RPC or funded wallet exists. Open: per-router ATA creation (JupiterZ error code 2 suggests it may not create one), co-signed transaction signing with Phantom and Solflare, keyless taker orders. Approval owner: user.
+
 ### D-05 — USDC mint
 **Status (2026-12-10): verified.** Mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` is listed for Solana on Circle's official USDC contract address page (https://developers.circle.com/stablecoins/usdc-contract-addresses). A Solana mainnet `getAccountInfo` call (jsonParsed) on the public RPC returned owner `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` (the classic SPL Token program, not Token-2022), `decimals` 6, type `mint`. Both values are set in `.env.example`. Mint and program are public, not secrets. Approval owner: user (confirm).
 

@@ -7,6 +7,7 @@ type TokenRow = {
   mint: string;
   symbol: string | null;
   name: string | null;
+  decimals: number | null;
   priceUsd: string | null;
   status: "eligible" | "eligible_with_warning" | "pending_route" | "rejected";
   reasons: { code: string; message: string }[];
@@ -20,7 +21,7 @@ type Payload = {
 };
 
 /** Lists CoinGecko sourced tokens. Rejected tokens are shown disabled with a short reason. */
-export function TokenSelector({ onSelect }: { onSelect?: (mint: string) => void }) {
+export function TokenSelector({ onSelect }: { onSelect?: (token: { mint: string; symbol: string | null; decimals: number | null }) => void }) {
   const [data, setData] = useState<Payload | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -55,7 +56,7 @@ export function TokenSelector({ onSelect }: { onSelect?: (mint: string) => void 
                 disabled={disabled}
                 onClick={() => {
                   setSelected(t.mint);
-                  onSelect?.(t.mint);
+                  onSelect?.({ mint: t.mint, symbol: t.symbol, decimals: t.decimals });
                 }}
                 className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:bg-surface"
                 aria-pressed={selected === t.mint}

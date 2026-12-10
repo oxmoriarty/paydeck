@@ -1,0 +1,120 @@
+import type { PaymentRow, PaymentStatus, VerificationStatus } from "./types";
+
+/** Calls a SQL function with named `p_*` arguments. Supabase RPC in production, PGlite in tests. */
+export type DbRpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
+
+export class StoreError extends Error {
+  constructor(public code: "unique_violation" | "db_error") {
+    super(code);
+  }
+}
+
+export interface Applied {
+  applied: boolean;
+  payment: PaymentRow;
+}
+
+export interface SettleResult {
+  outcome: "settled" | "already_settled" | "invoice_conflict" | "not_settleable";
+  payment: PaymentRow;
+  invoice_status: string | null;
+}
+
+export interface NewPayment {
+  reference: string;
+  payer_user_id: string | null;
+  payer_wallet_address: string;
+  recipient_user_id: string | null;
+  recipient_wallet_address: string;
+  invoice_id?: string | null;
+  input_mint: string;
+  input_token_program: string;
+  input_amount_base_units: string;
+  output_mint: string;
+  output_token_program: string;
+  jupiter_request_id: string;
+  jupiter_router: string;
+  recent_blockhash: string;
+  last_valid_block_height: string | null;
+  order_expires_at: string;
+  order_transaction: string;
+  quote: unknown;
+}
+
+/** Thin typed wrapper over the payment SQL functions. All state rules live in SQL. */
+export class PaymentStore {
+  constructor(private rpc: DbRpc) {}
+
+  async claimIdempotency(scope: string, key: string, hash: string) {
+    const r = (await this.rpc("claim_idempotency", { p_scope: scope, p_key: key, p_hash: hash })) as {
+      created: boolean;
+      request_hash: string;
+      response_reference: string | null;
+    };
+    return { created: r.created, requestHash: r.request_hash, responseReference: r.response_reference };
+  }
+
+  async completeIdempotency(scope: string, key: string, reference: string) {
+    await this.rpc("complete_idempotency", { p_scope: scope, p_key: key, p_reference: reference });
+  }
+
+  async releaseIdempotency(scope: string, key: string) {
+    await this.rpc("release_idempotency", { p_scope: scope, p_key: key });
+  }
+
+  async createPayment(input: NewPayment): Promise<PaymentRow> {
+    return (await this.rpc("create_payment", { p: input })) as PaymentRow;
+  }
+
+  async get(reference: string): Promise<PaymentRow | null> {
+    return ((await this.rpc("get_payment", { p_reference: reference })) as PaymentRow | null) ?? null;
+  }
+
+  async transition(
+    reference: string,
+    from: PaymentStatus[],
+    to: PaymentStatus,
+    event: string,
+    opts: {
+      meta?: Record<string, unknown>;
+      failureCode?: string;
+      verification?: VerificationStatus;
+      evidence?: Record<string, unknown>;
+    } = {},
+  ): Promise<Applied | null> {
+    return (await this.rpc("transition_payment", {
+      p_reference: reference,
+      p_from: from,
+      p_to: to,
+      p_event: event,
+      p_meta: opts.meta ?? {},
+      p_failure_code: opts.failureCode ?? null,
+      p_failure_safe: null,
+      p_verification: opts.verification ?? null,
+      p_evidence: opts.evidence ?? null,
+    })) as Applied | null;
+  }
+
+  async recordSubmission(reference: string, signature: string | null, meta: Record<string, unknown> = {}): Promise<Applied | null> {
+    return (await this.rpc("record_submission", { p_reference: reference, p_signature: signature, p_meta: meta })) as Applied | null;
+  }
+
+  async attachSignature(reference: string, signature: string, meta: Record<string, unknown> = {}): Promise<Applied | null> {
+    return (await this.rpc("attach_signature", { p_reference: reference, p_signature: signature, p_meta: meta })) as Applied | null;
+  }
+
+  async settle(reference: string, actualUsdc: bigint, meta: Record<string, unknown> = {}): Promise<SettleResult | null> {
+    return (await this.rpc("settle_payment", {
+      p_reference: reference,
+      p_actual_usdc: actualUsdc.toString(),
+      p_meta: meta,
+    })) as SettleResult | null;
+  }
+
+  async listReconcilable(idleSeconds: number, limit: number) {
+    return (await this.rpc("list_reconcilable_payments", { p_idle_seconds: idleSeconds, p_limit: limit })) as {
+      reference: string;
+      payment_status: PaymentStatus;
+    }[];
+  }
+}
