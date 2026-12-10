@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28 - Migration identifier and ordering audit
+- Audited all 18 migrations: unique 14 digit versions and names, strictly ascending, Supabase CLI compatible, no forward dependencies, no overloaded functions. No correction needed and no migration changed. Future dated versions are valid; new migrations need a hand chosen version above `20261228000000`.
+- Full set applied to clean PGlite (`npm test`: 757 passed) and real PostgreSQL (`npm run pg:test`: 44 passed). New `tests/unit/migration-identifiers.test.ts`.
+- Hosted Supabase application is still outstanding. Audit in DATABASE.md; stale migration count there fixed.
+
 ## 2026-12-28 - Recovery completion, sweep route and merchant admin route tests
 - New `tests/integration/recovery-hardening.test.ts` (real migrations on PGlite, real route handlers, deterministic clocks): recovery completion cases (cooldown boundary, eligible completion, cancelled, completed, rejected, invalid or missing replacement wallet, invalid transitions, other account sessions kept, terminal state, audit rows, rollback after a database failure), the internal sweep route (auth, eligibility matrix, merchant review gating, repeated and overlapping sweeps, partial failures, safe bodies) and the merchant admin routes (authorization, self review, validation, duplicate and overlapping decisions, stale decision after cancellation).
 - `tests/pg-concurrency/wallets.test.ts` gains 7 tests on independent connections: overlapping sweeps, session revocation scope, admin rejection versus completion, approval versus cancellation, three admins deciding, self review while racing, and full rollback on a failure at the end of completion. `npm run pg:test`: 44 passed.

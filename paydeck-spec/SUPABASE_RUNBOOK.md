@@ -39,6 +39,8 @@ The list must match `ls supabase/migrations`. If a newer file exists, apply it t
 
 Check after applying: `select proname from pg_proc where proname in ('settle_payment','claim_payment_reconcile','replace_wallet','publish_invoice','admin_reopen_for_verification');` returns five rows. Every table in `public` shows `rowsecurity = true` in `pg_tables`.
 
+Identifiers were audited (unique, strictly ascending, CLI compatible, no correction needed); see DATABASE.md, Migration audit. New migrations must be hand named with a version above `20261228000000`, because `supabase migration new` would stamp an earlier real date and `db push` rejects that without `--include-all`.
+
 Caveat: the migrations were run only on PGlite (embedded Postgres), never on hosted Supabase. A syntax or extension difference may appear. Report any error verbatim in HANDOFF.md.
 
 ## 3. RLS checks (hosted)
