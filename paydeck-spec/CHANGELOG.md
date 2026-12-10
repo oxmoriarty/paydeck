@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-28 - Recovery completion, sweep route and merchant admin route tests
+- New `tests/integration/recovery-hardening.test.ts` (real migrations on PGlite, real route handlers, deterministic clocks): recovery completion cases (cooldown boundary, eligible completion, cancelled, completed, rejected, invalid or missing replacement wallet, invalid transitions, other account sessions kept, terminal state, audit rows, rollback after a database failure), the internal sweep route (auth, eligibility matrix, merchant review gating, repeated and overlapping sweeps, partial failures, safe bodies) and the merchant admin routes (authorization, self review, validation, duplicate and overlapping decisions, stale decision after cancellation).
+- `tests/pg-concurrency/wallets.test.ts` gains 7 tests on independent connections: overlapping sweeps, session revocation scope, admin rejection versus completion, approval versus cancellation, three admins deciding, self review while racing, and full rollback on a failure at the end of completion. `npm run pg:test`: 44 passed.
+- Fix (`sweepDueRecoveries`): an error on one request (for example a database error) aborted the whole sweep with a 500, so a request that always fails and has the earliest due time starved every later one. Each request is now handled separately, a failure is logged as `wallet_recovery_complete_failed`, counted under `skipped`, left as the rolled back transaction left it and retried by the next sweep. A failure to read the due list still returns 500.
+- Hosted Supabase session invalidation is NOT verified. The tests prove that `complete_wallet_recovery` deletes the account's rows from `auth.sessions` when that table exists, using a stand in table.
+
 ## 2026-12-28 - Recovery history for admins
 - Migration `20261228000000`: read only `admin_wallet_recovery_history(p_admin, p_limit)` (service role, `assert_payment_admin`). Returns up to 100 (default 30) recent merchant recovery requests, newest first, with a derived `state`: `pending_review`, `awaiting_cooldown`, `rejected`, `completed`, `cancelled`. No email, proof, token or rejection reason is returned. Decision functions and the pending queue are unchanged.
 - `GET /api/admin/wallet-recovery` keeps `requests` (pending queue) and adds `history`.

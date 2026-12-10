@@ -1,4 +1,5 @@
 import type { DbRpc } from "@/lib/payments/store";
+import { logError } from "@/lib/log";
 import type { NotifyStatus } from "@/lib/notify/security-email";
 import { buildSiwsMessage, verifySiwsSignature, type SiwsPurpose } from "@/lib/solana/siws";
 import { verifyChallenge, type ChallengeRepo, type ChallengeRow, type SiwsConfig } from "@/server/services/wallet-challenge";
@@ -188,8 +189,14 @@ export async function sweepDueRecoveries(deps: RecoveryDeps, a: { now?: Date; li
   const ids = ((await deps.rpc("due_wallet_recoveries", { p_limit: a.limit ?? 50, ...iso(a.now) })) as string[] | null) ?? [];
   let completed = 0;
   for (const id of ids) {
-    const r = await completeRecovery(deps, { requestId: id, ipHash: "scheduled", now: a.now });
-    if (r.ok) completed += 1;
+    // A database or notification failure on one request must not stop the others. The failed request
+    // stays as the transaction left it and is retried by the next sweep. Failures count as skipped.
+    try {
+      const r = await completeRecovery(deps, { requestId: id, ipHash: "scheduled", now: a.now });
+      if (r.ok) completed += 1;
+    } catch {
+      logError("wallet_recovery_complete_failed");
+    }
   }
   return { completed, skipped: ids.length - completed };
 }

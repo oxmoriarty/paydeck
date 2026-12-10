@@ -206,6 +206,25 @@ The first run on a real server failed three tests and exposed two real defects, 
 - Statement level timing differs from production latency. The barrier makes overlap likely, not guaranteed, except in the forced deadlock case. Repeated rounds raise the odds of catching a rare interleaving.
 - Application code that sits above the SQL functions (retry, RPC error mapping) is not covered here.
 
+## Recovery completion, sweep and merchant admin tests (2026-12-28)
+
+Files: `tests/integration/recovery-hardening.test.ts` (PGlite with the real migrations, real route handlers, SQL called through the same service functions the routes use), `tests/integration/wallet-change.test.ts` (earlier flow tests), `tests/pg-concurrency/wallets.test.ts` (real PostgreSQL, independent connections).
+
+Time: requests are created with an injected `now` and completed with an injected `now`, or created at an offset from the real clock (for example 49 hours ago) when the route uses the database clock. No test waits.
+
+| Area | Where |
+| --- | --- |
+| Cooldown (1 ms early fails, exactly 48 h completes), eligible completion, cancelled, completed twice, rejected (admin and wallet unavailable), invalid or missing replacement wallet, invalid state transitions, terminal state, wallet and verified time, audit rows, rollback after a database failure | `recovery-hardening.test.ts` "recovery completion" |
+| Sweep route: missing or wrong credentials (403), no strong secret configured, reconcile and cron secrets on POST and GET, empty, one, several, cancelled, completed and not yet due ignored, merchant awaiting approval, approved merchant inside the cooldown, approved merchant after the cooldown, repeated sweeps, overlapping sweeps, one failing request among others, 500 body without internals | "internal sweep route" |
+| Merchant admin routes: 404 for anonymous and non admin, list, approve, reject, self review (409), missing reason or evidence (400), duplicate and opposite decisions (409), overlapping decisions, decision after the merchant cancelled, merchant recovery blocked until approval | "merchant recovery admin routes" |
+| Competing completions and decisions on separate connections: overlapping sweeps, rejection versus completion, approval versus cancellation, three admins, self review race, rollback of the whole completion on a late failure, session revocation scope | `tests/pg-concurrency/wallets.test.ts` "recovery hardening" |
+
+Session revocation: `complete_wallet_recovery` runs `delete from auth.sessions where user_id = ...` when `auth.sessions` exists. The tests create a stand in `auth.sessions` table and show that all sessions of the recovering account are deleted in the same transaction as the wallet change, that sessions of other accounts remain, and that nothing is deleted when completion fails or is refused. **Hosted Supabase session invalidation is NOT verified.** Whether the deleted sessions stop working for access tokens that are still valid until expiry, and whether refresh tokens are rejected, can only be checked against a real Supabase project and has not been done. Treat that as an open item for staging.
+
+Limits: PGlite runs one connection, so the "overlapping" tests there only show that serialized duplicates are harmless. Lock behavior is proven by the PostgreSQL suite. The routes call the service with a mocked session and the PGlite database. No hosted Supabase, SMTP or browser was used.
+
+Defect found by these tests: one failing request aborted the whole sweep (see CHANGELOG 2026-12-28). Fixed in `sweepDueRecoveries`.
+
 ## Reconcile workflow test (FEAT-007, 2026-12-26)
 `tests/unit/reconcile-workflow.test.ts` parses `.github/workflows/reconcile.yml` with the `yaml` package and asserts: five minute schedule and `workflow_dispatch`, empty permissions, a job timeout of at most 10 minutes, a concurrency group without cancel in progress, no `uses:` (no third party actions), POST with the secret only in the `Authorization` header, no secret in a URL, query or echo, only the two documented secrets, failure on missing secrets and non 2xx, and unchanged `vercel.json` crons. Overlap safety of the sweep itself is covered by `tests/integration/reconcile-retries.test.ts` and `npm run pg:test`.
 

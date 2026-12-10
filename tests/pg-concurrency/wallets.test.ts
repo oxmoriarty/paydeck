@@ -270,6 +270,140 @@ describe.skipIf(!pgUrlConfigured)("real PostgreSQL concurrency: wallets", () => 
     });
   });
 
+  describe("recovery hardening: competing completions and competing admin decisions", () => {
+    const reviewCall = (admin: string, id: string, decision: string) =>
+      fn("review_wallet_recovery", { p_admin: admin, p_request_id: id, p_decision: decision, p_explanation: "Reviewed the evidence in full.", p_evidence: JSON.stringify(["ticket:1"]) });
+    const reviewAudits = (id: string) =>
+      count(env.pool, "select 1 from audit_events where event_type like 'wallet_recovery_review_%' and metadata->>'request_id' = $1", [id]);
+
+    it("overlapping sweeps: each completes every due request in its own transaction, each wallet changes once", async () => {
+      for (let i = 0; i < 4; i++) {
+        const users = await Promise.all([seedAccount(env.pool), seedAccount(env.pool), seedAccount(env.pool)]);
+        const targets = users.map(() => randomAddress());
+        const ids: string[] = [];
+        for (let j = 0; j < users.length; j++) {
+          await env.pool.query("insert into auth.sessions (user_id) values ($1), ($1)", [users[j].id]);
+          ids.push(await dueRecovery(users[j], targets[j]));
+        }
+        const sweep = async (c: import("pg").Client) => {
+          const out: string[] = [];
+          for (const id of ids) out.push((await c.query("select public.complete_wallet_recovery(p_request_id := $1) as r", [id])).rows[0].r.status);
+          return out;
+        };
+        const res = await race(env, [sweep, sweep, sweep]);
+        expect(res.every((r) => r.ok)).toBe(true);
+        const all = res.flatMap((r) => (r.ok ? (r.value as string[]) : []));
+        expect(all.filter((s) => s === "completed")).toHaveLength(users.length);
+        expect(all.filter((s) => s === "not_pending")).toHaveLength(users.length * 2);
+        for (let j = 0; j < users.length; j++) {
+          expect(await walletOf(users[j].id)).toBe(targets[j]);
+          expect(await audits(users[j].id, "wallet_recovery_completed")).toBe(1);
+          expect(await audits(users[j].id, "wallet_recovery_approved")).toBe(1);
+          expect(await count(env.pool, "select 1 from auth.sessions where user_id = $1", [users[j].id])).toBe(0);
+        }
+      }
+    });
+
+    it("session revocation only touches the account that recovered", async () => {
+      const a = await seedAccount(env.pool);
+      const b = await seedAccount(env.pool);
+      await env.pool.query("insert into auth.sessions (user_id) values ($1), ($1), ($2), ($2)", [a.id, b.id]);
+      const id = await dueRecovery(a, randomAddress());
+      okAll(await race(env, [fn("complete_wallet_recovery", { p_request_id: id })]));
+      expect(await count(env.pool, "select 1 from auth.sessions where user_id = $1", [a.id])).toBe(0);
+      expect(await count(env.pool, "select 1 from auth.sessions where user_id = $1", [b.id])).toBe(2);
+    });
+
+    it("admin rejection versus completion: the request ends rejected or the review blocks completion, never a moved wallet after rejection", async () => {
+      const admin = await seedAdmin(env.pool);
+      for (let i = 0; i < ROUNDS; i++) {
+        const merchant = await seedAccount(env.pool, "merchant");
+        const to = randomAddress();
+        const id = await dueRecovery(merchant, to);
+        const [rev, comp] = okAll(await race(env, [reviewCall(admin, id, "rejected"), fn("complete_wallet_recovery", { p_request_id: id })]));
+        // Completion needs an approved review, so it can never win against a request still in review.
+        expect(rev.status).toBe("rejected");
+        expect(["review_required", "not_pending"]).toContain(comp.status);
+        expect(await walletOf(merchant.id)).toBe(merchant.wallet);
+        expect(await count(env.pool, "select 1 from wallet_recovery_requests where id = $1 and status = 'rejected' and rejected_reason = 'admin_rejected'", [id])).toBe(1);
+        expect(await audits(merchant.id, "wallet_recovery_completed")).toBe(0);
+        expect(await reviewAudits(id)).toBe(1);
+      }
+    });
+
+    it("admin approval versus cancellation by the merchant: one terminal outcome, one consistent record set", async () => {
+      const admin = await seedAdmin(env.pool);
+      for (let i = 0; i < ROUNDS; i++) {
+        const merchant = await seedAccount(env.pool, "merchant");
+        const id = await dueRecovery(merchant, randomAddress());
+        const [rev, cancel] = okAll(await race(env, [reviewCall(admin, id, "approved"), fn("cancel_wallet_recovery", { p_user_id: merchant.id, p_request_id: id })]));
+        const row = (await env.pool.query("select status, merchant_review_state from wallet_recovery_requests where id = $1", [id])).rows[0];
+        if (row.status === "cancelled") {
+          expect(cancel.status).toBe("cancelled");
+          // Either the approval landed first and was then cancelled, or it was refused.
+          expect(["approved", "not_reviewable"]).toContain(rev.status);
+        } else {
+          expect(rev.status).toBe("approved");
+          expect(cancel.status).toBe("not_pending");
+        }
+        expect(await walletOf(merchant.id)).toBe(merchant.wallet);
+        expect(await reviewAudits(id)).toBe(rev.status === "approved" ? 1 : 0);
+        expect(await count(env.pool, "select 1 from wallet_recovery_decisions where request_id = $1", [id])).toBe(rev.status === "approved" ? 1 : 0);
+      }
+    });
+
+    it("three admins deciding one request: one decision, one decision record, one audit row", async () => {
+      const admins = [await seedAdmin(env.pool), await seedAdmin(env.pool), await seedAdmin(env.pool)];
+      for (let i = 0; i < ROUNDS; i++) {
+        const merchant = await seedAccount(env.pool, "merchant");
+        const id = await dueRecovery(merchant, randomAddress());
+        const res = okAll(await race(env, admins.map((a, k) => reviewCall(a, id, k % 2 ? "rejected" : "approved"))));
+        expect(res.filter((r) => r.status === "not_reviewable")).toHaveLength(2);
+        expect(await count(env.pool, "select 1 from wallet_recovery_decisions where request_id = $1", [id])).toBe(1);
+        expect(await reviewAudits(id)).toBe(1);
+      }
+    });
+
+    it("an admin cannot decide their own request even when racing another admin", async () => {
+      const own = await seedAdmin(env.pool);
+      const other = await seedAdmin(env.pool);
+      const ownAccount: Account = { id: own, wallet: randomAddress(), username: `u${tag()}` };
+      await env.pool.query("insert into profiles (id, username, username_normalized, account_type) values ($1, $2, $2, 'merchant') on conflict (id) do update set account_type = 'merchant'", [own, ownAccount.username]);
+      await env.pool.query("insert into wallets (user_id, address, verified_at) values ($1, $2, now())", [own, ownAccount.wallet]);
+      const id = await dueRecovery(ownAccount, randomAddress());
+      const res = okAll(await race(env, [reviewCall(own, id, "approved"), reviewCall(other, id, "rejected")]));
+      expect(res.map((r) => r.status).sort()).toEqual(["own_request", "rejected"]);
+      expect(await count(env.pool, "select 1 from wallet_recovery_decisions where request_id = $1 and admin_user_id = $2", [id, own])).toBe(0);
+    });
+
+    it("a failure at the end of completion rolls back wallet, request state, session deletion and audit rows together", async () => {
+      const user = await seedAccount(env.pool);
+      const to = randomAddress();
+      await env.pool.query("insert into auth.sessions (user_id) values ($1), ($1)", [user.id]);
+      const id = await dueRecovery(user, to);
+      await env.pool.query(`create or replace function test_fail_audit() returns trigger language plpgsql as $$
+        begin
+          if new.event_type = 'wallet_recovery_completed' and new.actor_user_id = '${user.id}'::uuid then raise exception 'injected failure'; end if;
+          return new;
+        end $$`);
+      await env.pool.query("create trigger test_fail_audit before insert on audit_events for each row execute function test_fail_audit()");
+      try {
+        const [res] = await race(env, [fn("complete_wallet_recovery", { p_request_id: id })]);
+        expect(res.ok).toBe(false);
+        expect(await walletOf(user.id)).toBe(user.wallet);
+        expect(await count(env.pool, "select 1 from wallet_recovery_requests where id = $1 and status = 'pending' and completed_at is null", [id])).toBe(1);
+        expect(await count(env.pool, "select 1 from auth.sessions where user_id = $1", [user.id])).toBe(2);
+        expect(await audits(user.id, "wallet_recovery_approved")).toBe(0);
+        expect(await audits(user.id, "wallet_recovery_completed")).toBe(0);
+      } finally {
+        await env.pool.query("drop trigger test_fail_audit on audit_events");
+      }
+      const [again] = okAll(await race(env, [fn("complete_wallet_recovery", { p_request_id: id })]));
+      expect(again.status).toBe("completed");
+      expect(await walletOf(user.id)).toBe(to);
+    });
+  });
+
   it("every wallet row belongs to one account and every account has at most one wallet", async () => {
     expect(await count(env.pool, "select address from wallets group by address having count(*) > 1")).toBe(0);
     expect(await count(env.pool, "select user_id from wallets group by user_id having count(*) > 1")).toBe(0);
