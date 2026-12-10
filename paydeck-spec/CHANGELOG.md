@@ -1,5 +1,207 @@
 # Changelog
 
+## 2026-12-28 - Review fixes: sweep failures, history coupling, UI tests
+- Sweep: `sweepDueRecoveries` now returns `failed` (requests that threw). The internal route returns HTTP 500 with the counts when `failed > 0`, so the five minute `recovery` job fails instead of staying green. Other requests are still completed and failed ones are retried. Response shape is now `{ completed, skipped, failed }`. Tests updated, plus a total failure test.
+- `GET /api/admin/wallet-recovery`: a failing or missing history function no longer fails the pending queue. It returns `history: []`, `history_available: false` and logs `admin_wallet_recovery_history_failed`. The UI shows a notice instead of an empty history. Unit test added.
+- UI: decision validation, request and response mapping moved into `src/features/admin/recovery-decision.ts` (behavior unchanged) so it can be tested without a DOM (no new dependencies). New `tests/unit/recovery-review-ui.test.ts` covers the own request lock, validation, 409, 429, 404, 5xx and network handling, the request body, and history states.
+- Not changed, by decision: no CI workflow for `npm run pg:test` (needs an embedded PostgreSQL download that cannot be verified here; manual run recorded in TESTING.md, 44 passed). The overlapping sweep pg test keeps calling the SQL function to target idempotency, now stated in a comment. `PAYDECK_RECOVERY_URL` stays optional with a warning annotation, documented in DEPLOYMENT.md.
+- Verification: typecheck, lint, `npm test` (764 passed, 34 skipped), `npm run build`, `npm run pg:test` (44 passed). No double submit or interactive component test exists (no DOM environment); the in flight guard remains untested.
+
+## 2026-12-28 - Scheduler coordination verification
+- Reviewed immediate reconcile, persisted backoff, 5 minute GitHub Actions and daily Vercel jobs for reconcile and recovery. Jobs are independent, sweeps are idempotent (atomic SQL claim, `complete_wallet_recovery` re-checks), curl POST retry is safe, exit codes and logs are correct. Repeated and manual runs are safe. No backoff, rate limit, payment or recovery logic changed.
+- Workflow: a missing `PAYDECK_RECOVERY_URL` now emits a `::warning::` annotation instead of a notice. Test updated. Architecture documented in DEPLOYMENT.md, HANDOFF.md, DECISIONS.md (D-16), TESTING.md.
+
+## 2026-12-28 - Migration identifier and ordering audit
+- Audited all 18 migrations: unique 14 digit versions and names, strictly ascending, Supabase CLI compatible, no forward dependencies, no overloaded functions. No correction needed and no migration changed. Future dated versions are valid; new migrations need a hand chosen version above `20261228000000`.
+- Full set applied to clean PGlite (`npm test`: 757 passed) and real PostgreSQL (`npm run pg:test`: 44 passed). New `tests/unit/migration-identifiers.test.ts`.
+- Hosted Supabase application is still outstanding. Audit in DATABASE.md; stale migration count there fixed.
+
+## 2026-12-28 - Recovery completion, sweep route and merchant admin route tests
+- New `tests/integration/recovery-hardening.test.ts` (real migrations on PGlite, real route handlers, deterministic clocks): recovery completion cases (cooldown boundary, eligible completion, cancelled, completed, rejected, invalid or missing replacement wallet, invalid transitions, other account sessions kept, terminal state, audit rows, rollback after a database failure), the internal sweep route (auth, eligibility matrix, merchant review gating, repeated and overlapping sweeps, partial failures, safe bodies) and the merchant admin routes (authorization, self review, validation, duplicate and overlapping decisions, stale decision after cancellation).
+- `tests/pg-concurrency/wallets.test.ts` gains 7 tests on independent connections: overlapping sweeps, session revocation scope, admin rejection versus completion, approval versus cancellation, three admins deciding, self review while racing, and full rollback on a failure at the end of completion. `npm run pg:test`: 44 passed.
+- Fix (`sweepDueRecoveries`): an error on one request (for example a database error) aborted the whole sweep with a 500, so a request that always fails and has the earliest due time starved every later one. Each request is now handled separately, a failure is logged as `wallet_recovery_complete_failed`, counted under `skipped`, left as the rolled back transaction left it and retried by the next sweep. A failure to read the due list still returns 500.
+- Hosted Supabase session invalidation is NOT verified. The tests prove that `complete_wallet_recovery` deletes the account's rows from `auth.sessions` when that table exists, using a stand in table.
+
+## 2026-12-28 - Recovery history for admins
+- Migration `20261228000000`: read only `admin_wallet_recovery_history(p_admin, p_limit)` (service role, `assert_payment_admin`). Returns up to 100 (default 30) recent merchant recovery requests, newest first, with a derived `state`: `pending_review`, `awaiting_cooldown`, `rejected`, `completed`, `cancelled`. No email, proof, token or rejection reason is returned. Decision functions and the pending queue are unchanged.
+- `GET /api/admin/wallet-recovery` keeps `requests` (pending queue) and adds `history`.
+- `recovery-review.tsx` shows the pending section with actions, then a compact recent history with a distinct badge per state.
+- Tests: `tests/integration/admin-recovery-history.test.ts` (real migrations), `tests/unit/admin-wallet-recovery-route.test.ts`.
+
+## 2026-12-28 - Merchant recovery review in the Admin Review dashboard
+- `/admin/review` now lists pending merchant wallet recovery requests (`src/features/admin/recovery-review.tsx`) with approve and reject, explicit confirmation, required reason and evidence, duplicate submit prevention, and loading, empty, error, success and 409 stale state messages. Own requests show no actions.
+- No server or SQL changes: existing routes and `review_wallet_recovery` already enforce admin authorization, rate limits, self review block, pending only, row lock and audit. Completion still only runs through `complete_wallet_recovery`.
+
+## 2026-12-27 - Final hardening: review fixes (branch build-paydeck)
+- Migration `20261227000000`: index on `rate_limit_counters(window_start)`, `consume_rate_limit_window` cleanup now deletes at most 100 expired rows per call through that index, and an explicit `service_role` grant on `admin_release_failed_invoice`.
+- `guardWalletChange` uses `trustedClientIp`. New per account limit on `/api/wallet/recovery/email-code` (3 per 10 minutes).
+- `config:check` requires `ADMIN_TRUSTED_PROXY_HOPS` when `NODE_ENV=production` and `VERCEL` is unset.
+- Recovery request email states that completion can take up to 24 hours longer than the 48 hour wait (daily sweep). The sweep schedule is unchanged.
+- `email-verify` logs and returns a clean 500 when recording the proof fails.
+- New `tests/unit/wallet-recovery-routes.test.ts` (email-code, email-verify), config check and email wording assertions.
+
+## 2026-12-26 - Final hardening: GitHub Actions reconcile workflow, docs and acceptance checklist (branch build-paydeck)
+- `.github/workflows/reconcile.yml` now has an independent `recovery` job (own concurrency group `paydeck-recovery`) that calls the wallet recovery completion route every five minutes using the optional secret `PAYDECK_RECOVERY_URL` and `RECONCILE_SECRET`. Skips with a notice when the URL is unset. Vercel daily crons unchanged. No route or SQL changes were needed.
+- New `.github/workflows/reconcile.yml`: `*/5 * * * *` schedule and `workflow_dispatch`, `permissions: {}`, 4 minute timeout, concurrency group without cancellation, one curl step, no third party actions. POSTs to the existing reconcile route with `Authorization: Bearer`, using repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`. Fails clearly on missing secrets, non https URL, no response or non 2xx. No reconciliation logic in Actions.
+- Immediate reconciliation after `/execute`, persisted retries (36 attempts) and the Vercel daily crons are unchanged.
+- New test `tests/unit/reconcile-workflow.test.ts` (adds devDependency `yaml`). actionlint 1.7.7 reported no findings.
+- Docs: DEPLOYMENT, MAINNET_ACCEPTANCE, SUPABASE_RUNBOOK (migration list through `20261226000000`), SECURITY, AUTH_WALLET, TESTING, DECISIONS, TASKS, HANDOFF (acceptance checklist sections A to D), README.
+
+## 2026-12-26 - Final hardening: real PostgreSQL concurrency suite and race fixes (branch build-paydeck)
+- New suite `tests/pg-concurrency` runs the real migrations (including a stub of the Supabase `auth` schema and roles) on a real multi connection PostgreSQL. Each scenario uses independent connections and real concurrent transactions released together through a barrier. No PGlite. Run it with `npm run pg:test` (starts an embedded PostgreSQL, runs `npm run test:pg`, stops it) or point `PG_TEST_URL` at your own throwaway server and run `npm run test:pg`. It refuses to run unless the host is localhost and the database name contains `test`. Without `PG_TEST_URL`, `npm test` reports these tests as skipped. Only the guard unit test (10 tests) runs by default.
+- Scenarios (spec section 8): 1 concurrent settlement of one invoice, 2 same transaction signature twice, 3 submission versus reconciliation, 4 two writers on one invoice, 5 admin release versus reconciliation, 6 concurrent wallet replacement and recovery on one account, 7 two accounts registering the same wallet. Latest local result: 37 passed (27 concurrency scenarios plus the 10 guard tests), stable over repeated runs.
+- Real races found and fixed in migration `20261226000000`: (1) `admin_release_failed_invoice` could deadlock (SQLSTATE 40P01) with `record_submission` because it locked the other payments of an invoice after the invoice lock, the reverse of the payment then invoice order used elsewhere. It now reads the other payments under the invoice lock instead. (2) `replace_wallet` and `complete_wallet_recovery` raised a raw unique violation when two accounts took the same address at the same moment. Data was never corrupted (unique constraint plus rollback), but they now return `wallet_unavailable`, with the request rejected and audited for recovery.
+- Existing tests unchanged. `npm test`: 692 passed, 27 skipped.
+
+## 2026-12-10 - Final hardening: Jupiter fixtures and verifier validation (branch build-paydeck)
+- Verifier fix: `analyzeFinalizedTransaction` returns `insufficient_evidence` (`missing_balances`, Requires Review) when `preTokenBalances` or `postTokenBalances` is missing. Before, a missing pre list read as a zero starting balance and credited the recipient's whole balance as received.
+- New public historical fixtures: 9 real finalized Jupiter v6 mainnet transactions from the public RPC, in `tests/fixtures/jupiter-mainnet/public-historical` with `manifest.json`. They do not prove Paydeck compliance. `paydeck-acceptance` is empty and Paydeck mainnet acceptance is still not performed.
+- New tests: `tests/unit/jupiter-synthetic-coverage.test.ts` (synthetic coverage of the section 7.A patterns) and `tests/unit/jupiter-public-historical.test.ts` (structure, USDC received, recipient, association, settlement minimum, duplicates on real data). No existing test was changed.
+- Docs: TESTING.md (classes, findings, limits), MAINNET_ACCEPTANCE.md (fixture capture), `tests/fixtures/jupiter-mainnet/README.md`.
+
+## 2026-12-25 - Final hardening: shared admin API rate limiting (branch build-paydeck)
+- All admin API routes (review list, detail, decision, failed invoice release, wallet recovery list and decision) go through `guardAdminRoute` (`src/server/admin/guard.ts`): IP flood limit, authentication, `admin_users` authorization, per administrator and per IP category limits, then the handler and its audit writes. Non admins still get 404. The `admin_users` model is unchanged and there is no admin self registration.
+- Default limits per minute: reads 60, evidence reads 30, modifications 5, verified failed invoice release 3, pre auth IP 120. Configurable with `ADMIN_RATE_LIMIT_READ_PER_MIN`, `ADMIN_RATE_LIMIT_EVIDENCE_PER_MIN`, `ADMIN_RATE_LIMIT_MODIFY_PER_MIN`, `ADMIN_RATE_LIMIT_RELEASE_PER_MIN`, `ADMIN_RATE_LIMIT_PREAUTH_IP_PER_MIN` (documented in `.env.example`, validated by `config:check`, not required by `env.ts`). Overlapping categories are all charged, so the stricter wins. Failed and rejected requests count. 429 responses carry `Retry-After` and a generic body.
+- Shared state in Postgres: migration `20261225000000` adds `consume_rate_limit_window` (atomic upsert counter over `rate_limit_counters`, service role only, optional `p_now` for tests). If the store is down, admin routes fail closed with 503.
+- Spoofing: new `trustedClientIp` uses Vercel's platform header, or the rightmost trusted hop when `ADMIN_TRUSTED_PROXY_HOPS` is set, else one shared bucket. See SECURITY.md for limitations (fixed windows, real multi connection test is FEAT-006).
+- Tests: `tests/unit/admin-rate-limit.test.ts`, `tests/unit/admin-rate-limit-routes.test.ts`, `tests/integration/admin-rate-limit-db.test.ts`, a config check case. `admin-routes.test.ts` and `admin-release-route.test.ts` now pass a Request to `list`, install a fresh limiter store and raise the limits so their authorization and validation assertions are unchanged.
+
+## 2026-12-24 - Final hardening: recipient snapshot and removal of the unproven release (branch build-paydeck)
+- Invoices and payment requests record the settlement wallet address (`recipient_wallet_address`) when they become payable (invoice: created open or published; request: created). After a wallet replacement or recovery, pending invoices and requests keep paying the original wallet, while new invoices, new requests and username payments resolve to the new verified wallet. Migration `20261224000000`: columns, backfill from the current wallet, triggers that set the value from `wallets` (a client supplied value is overwritten) and reject any later change, a trigger that rejects a payment whose recipient differs from the snapshot, and `invoice_json`/`request_json` that read the snapshot (drafts show the live wallet until published).
+- Payment orders for requests now use the snapshot (`createTargetOrder`). Verification and settlement already compare chain data with `payments.recipient_wallet_address`, which is now always the snapshot for invoice and request payments.
+- `admin_release_held_invoice` released an invoice with no chain proof. It is dropped (no role can call it) and `AdminReviewStore.releaseHeldInvoice` is removed. The only release path is `admin_release_failed_invoice`, which needs conclusive finalized failure evidence. No admin path writes Paid.
+- Tests: new case in `tests/integration/wallet-change.test.ts`. `admin-review.test.ts` release tests now use `releaseFailedInvoice` with chain evidence and assert the legacy function is gone. Fixtures in `payments-db`, `phase6-settlement` and `rls` tests now use the real recipient wallet of the seeded invoice, because payments must match the snapshot.
+
+## 2026-12-23 - Final hardening: two signature wallet replacement and 48 hour wallet recovery (branch build-paydeck)
+- Normal replacement now needs a signature from the current wallet and one from the new wallet, plus a sign in within 15 minutes. New route `POST /api/wallet/replace`. Challenge purposes `wallet-replace-old` and `wallet-replace-new` replace `wallet-link`. `replace_wallet` takes two challenges and spends both with the wallet swap in one transaction (migration `20261223000000`).
+- Lost wallet recovery: registered email code check, new wallet signature, pending request, 48 hour cooldown, cancel, completion by the owner or a daily cron (`/api/internal/wallet-recovery/complete`), session revocation, audit rows, merchant accounts need an admin decision with evidence (API only, no admin page yet). Never activates on request.
+- Security notifications go through SMTP (`SMTP_*` variables, `nodemailer`). Without SMTP the status is `not_configured` and the UI and API say so. Real delivery was not tested.
+- Settings page: two step replace flow and a recovery section (start, pending view, cancel, complete).
+- Existing `tests/integration/wallet-replacement.test.ts` was updated only to the new `replace_wallet` signature and new purposes (the requirement changed from one to two signatures). No assertion was removed. New tests: `tests/integration/wallet-change.test.ts` (16), `tests/unit/security-email.test.ts` (3).
+- Gap closed by the 2026-12-24 entry above: invoices and requests now snapshot their recipient.
+
+## 2026-12-22 - Final hardening: verified failed invoice release (branch build-paydeck)
+- New admin route `POST /api/admin/review/[reference]/release` and Admin Review UI card "Release held invoice" (reason textarea, confirmation dialog, success and error feedback).
+- The backend re-reads the transaction at finalized commitment itself. Only a finalized transaction with `meta.err` set, the matching signature and no contradicting signature status is conclusive. RPC timeout, missing, pending, unconfirmed or ambiguous results never count as failure and change nothing (503 for unavailable RPC, 409 otherwise).
+- New SQL function `admin_release_failed_invoice` (migration `20261222000000`): locks the payment, the invoice and the invoice's other payments `FOR UPDATE`, rechecks state, rejects stale evidence through a version token (`payments.updated_at`), is idempotent, never writes Paid and never changes `expires_at` (a past-expiry invoice becomes `expired`). Success appends a `payment_review_decisions` row (action `invoice_released`) and an `admin_failed_invoice_released` event. Rejected attempts append `admin_failed_invoice_release_rejected` events. Attempt history is never edited.
+- Tests: `tests/integration/failed-invoice-release.test.ts`, `tests/unit/admin-release-route.test.ts`.
+- The older `admin_release_held_invoice` (no chain proof) was removed on 2026-12-24 (see above).
+
+## 2026-12-21 - Phase 6 review follow-ups (branch build-paydeck)
+Addresses `2026-12-10-150000-review.md`.
+- Admin "Verified failed" no longer reopens the invoice: the invoice stays `processing` until an admin runs the second step `admin_release_held_invoice` (`AdminReviewStore.releaseHeldInvoice`). Tests assert the invoice state. Corrected the misleading SQL comment (migration `20261221000000`).
+- Tolerance cap lowered from 10000 to 100 bps in `settlement.ts`, `env.ts` (via the parser), `config-check.ts` and the `invoices` check constraint. Default stays 50. Tests updated (10000 is now rejected).
+- Verified failed and its audit row are one SQL transaction (`admin_fail_and_record`). `admin_unrecorded_reverifications` lists re-verifications without a later decision row.
+- Wallet replacement requires a sign in within the last 15 minutes (`src/lib/security/recent-auth.ts`, challenge and verify routes). Old wallet proof, email notification and cool-down are not added (see SECURITY.md).
+- Retry limit raised from 12 to 36 attempts (about 29 hours) before Requires Review.
+- A request is never expired while its payment is in flight (existing guard), now covered by a test. There is no request cancel path.
+- Not changed: real mainnet fixtures (no credentials), real Postgres concurrency (documented in TESTING.md).
+
+## 2026-12-10 - Phase 6 FEAT-009 configuration check, runbooks and acceptance checklist (branch build-paydeck)
+- `src/lib/config-check.ts` and `scripts/check-config.mjs` (`npm run config:check`): read only presence and shape check for app, Supabase, CoinGecko, Jupiter, Solana RPC primary and fallback, payments, tolerance and reconcile secrets. Never prints values. Tests: `tests/unit/config-check.test.ts` (9).
+- New `SUPABASE_RUNBOOK.md` (hosted setup, migrations 1 to 10, auth, email verification, password recovery, `/auth/callback` allow-list, Gmail SMTP app password handling) and `MAINNET_ACCEPTANCE.md` (user performed low value Mainnet procedure and untested result tables).
+- Final lifecycle review recorded in SECURITY.md (no code defect found). 20 item acceptance checklist and external test actions in HANDOFF.md. TASKS, DECISIONS (D-14), TESTING, PAYMENT_FLOWS, DATABASE, API_CONTRACTS updated.
+- Nothing was run live. Live API, hosted Supabase, wallet and Mainnet checks are blocked or untested.
+
+## 2026-12-10 - Phase 6 FEAT-008 refund wallet compatibility (branch build-paydeck)
+- `src/lib/wallet/refund-capability.ts`: capability detection (`supported`, `sign_only`, `no_connect`, `unsupported`), actionable unsupported errors, signer authorization check, wallet error mapping. `signAndSendRefund` asserts capability first.
+- Refund panel lists sign capable wallets, disables unsupported ones with an explanation, verifies the connected account is the bound merchant wallet before signing. No relay, no custody, no wallet substitution. API contracts unchanged.
+- Per wallet matrix with vendor sources in AUTH_WALLET.md. All wallets Not tested. Decision D-11.
+- Tests: `tests/unit/refund-capability.test.ts` (9).
+
+## 2026-12-19 - Phase 6 FEAT-006 wallet replacement (branch build-paydeck)
+- Migration `supabase/migrations/20261219000000_phase6_wallet_replacement.sql`: SECURITY DEFINER `replace_wallet` (service role only) that locks the wallet row, rejects same or already linked addresses, consumes the single use `wallet-link` challenge (bound to the account, new address, expiry), replaces the address and writes a `wallet_replaced` audit row in one transaction. Trigger `wallets_guard` blocks any change to `address` or `user_id` outside that function, even for service role.
+- `POST /api/wallet/challenge` and `POST /api/wallet/verify` no longer return 501 for `wallet-link`. They need a session and a verified email. Verification rebuilds the SIWS message (domain, nonce, expiry, address) and defers consumption to SQL (`deferConsumeFor` in `verifyChallenge`).
+- UI: `/app/settings` with `ReplaceWallet`, linked from the account home.
+- Payments, refunds and invoices keep their stored recipient and signer wallet snapshots. Nothing is rewritten.
+- Tests: `tests/integration/wallet-replacement.test.ts` (10).
+- Not done: a security notification (no SMTP), and fresh proof of control of the old wallet (not required, since the old wallet may be lost).
+
+## 2026-12-18 - Phase 6 FEAT-005 token denominated payment requests (branch build-paydeck)
+- Migration `supabase/migrations/20261218000000_phase6_token_requests.sql`: `payment_requests.token_mint`, `token_decimals`, `token_amount_base_units`, constraint `payment_requests_denomination_valid` (replaces `payment_requests_currency_valid`), `create_payment_request` and `request_json` updated. Existing rows are unchanged.
+- `src/lib/invoices/token-request.ts`: exact decimal to base units, integer USDC conversion (rounded up), eligibility and freshness check through `MarketService` (CoinGecko plus RPC mint inspection only). `createPaymentRequest` and `requestRequirement` use it; `createTargetOrder` maps failures to `token_ineligible` or `market_unavailable`.
+- `POST /api/payment-requests` accepts `tokenMint` for token mode. The price is recomputed when a payer starts a payment; stale or ineligible tokens are rejected; Jupiter is never used for market data.
+- UI: "Other token" option on the request form; pay page shows the token and mint.
+- Tests: `tests/integration/token-requests.test.ts` (22).
+
+## 2026-12-17 - Phase 6 FEAT-004 draft invoices (branch build-paydeck)
+- Migration `supabase/migrations/20261217000000_phase6_invoice_drafts.sql`: `invoices.expiry_seconds`, `invoices_draft_guard` trigger, `create_invoice` accepts `draft` or `open`, new `publish_invoice`, `merchant_sales` reports `draft_invoices`. Existing rows are unchanged.
+- `POST /api/invoices` accepts `draft: true`. New `POST /api/invoices/:reference/publish` validates required fields, recomputes the settlement from fresh rates and starts the expiry window at publish.
+- Drafts are private and never payable. Public invoice route, guest page and `createTargetOrder` treat a draft as not found. Drafts do not expire. A draft can be cancelled.
+- UI: Save as draft button, draft detail with Publish and Cancel, Drafts count on Sales.
+- Tests: `tests/integration/invoice-drafts.test.ts` (17). `createDb` in the harness accepts an `until` migration to test upgrades over existing data.
+
+## 2026-12-10 - Phase 6 FEAT-003 persisted immediate and scheduled reconciliation (branch build-paydeck)
+- Execute now persists the signature and evidence, then verifies immediately through `runReconcileAttempt` (primary). The scheduled sweep and opportunistic processing after status polls are the backup and use the same code.
+- Migration `supabase/migrations/20261216000000_phase6_reconcile_retries.sql`: retry columns on `payments`, append only `payment_reconcile_attempts`, atomic `claim_payment_reconcile` with a lease, `finish_payment_reconcile`, bounded due lists.
+- `src/lib/payments/retry-policy.ts`: deterministic capped exponential backoff (30s doubling to 3600s), 12 attempts then Requires Review (`reconcile_exhausted`). Raised to 36 attempts on 2026-12-21, see the review follow-up entry.
+- Reconcile route: constant time bearer check on hashes (`src/lib/security/bearer.ts`), bounded batch, ignores client input. Manual reconcile route uses the same claim and schedule.
+- `vercel.json` unchanged (daily cron, Hobby limit). Scheduler research recorded in DEPLOYMENT.md and DECISIONS.md D-08. No scheduler is configured.
+- Tests: `tests/unit/retry-policy.test.ts`, `tests/integration/reconcile-retries.test.ts`.
+
+## 2026-12-20 - Phase 6 FEAT-007 Admin Review dashboard (branch build-paydeck)
+- Migration `supabase/migrations/20261220000000_phase6_admin_review.sql`: `admin_users`, append only `payment_review_decisions`, service role admin functions.
+- `src/lib/admin/review.ts`, `src/server/admin`, routes under `src/app/api/admin/review`, pages `/admin/review` and `/admin/review/[reference]`, `src/features/admin/decision-form.tsx`.
+- Verified successful and Verified failed re-run the shared verification and settlement path. No direct Paid, manual settlement or admin refund.
+- Tests: `tests/integration/admin-review.test.ts`, `tests/unit/admin-routes.test.ts`.
+
+## 2026-12-15 - Phase 6 FEAT-002 transaction level verification and shared settlement (branch build-paydeck)
+- Rewrote SOL payment verification. New pure module `src/lib/solana/tx-evidence.ts` derives the real swap input from the finalized transaction (fee, recipient ATA rent, parsed system and token instructions including inner instructions, token balances) and rejects an input above the Jupiter order's authorized amount, unrelated transfers, unexplained SOL debits and other tokens leaving the payer. Insufficient evidence yields Requires Review, never Paid. SPL input gets equivalent checks. The RPC schema now carries `fee`, instructions and inner instructions.
+- Added migration `supabase/migrations/20261215000000_phase6_settlement_verification.sql`: `payments.required_target_usdc_base_units`, `required_minimum_usdc_base_units`, `settlement_evidence`; `invoices.settlement_tolerance_bps`; request status `underpaid`; `settle_payment` now enforces the minimum for payment requests and records expected, actual, tolerance and minimum; one confirmed payment per request.
+- D-06 approved: `INVOICE_SETTLEMENT_TOLERANCE_BPS` default 50, integer 0 to 10000, validated in `src/lib/env.ts` and rejected when invalid. Applies to invoices only. Payment requests use zero tolerance. Added `evaluateSettlement` in `src/lib/invoices/settlement.ts`.
+- Wired `SOLANA_RPC_FALLBACK_URL` for Solana RPC reads only (`src/lib/solana/rpc.ts`, `rpc-mint.ts`).
+- Updated existing tests whose expectations changed with the requirement (tolerance default and range, SOL `inputSpentBaseUnits`, SPL over-authorization reason). No test was removed or loosened.
+- New tests: `tests/unit/tx-evidence.test.ts`, `settlement-verify.test.ts`, `rpc-fallback.test.ts`, `tests/integration/phase6-settlement.test.ts`.
+
+## 2026-12-10 - Phase 5 refunds, landing page and operational hardening (branch build-paydeck)
+- Added merchant initiated full and partial refunds: `supabase/migrations/20261214000000_phase5_refunds.sql`, `src/lib/refunds/`, `src/lib/solana/transfer.ts`, `src/lib/solana/verify-refund.ts`, `POST /api/refunds`, `POST /api/refunds/:reference/verify`, `src/features/refunds/refund-panel.tsx`, refund list and panel on `/receipt/:reference`.
+- Refund limits live in SQL: verified received amount minus confirmed, in flight and signing window refunds, under a payment row lock. Confirmation needs the exact amount, the merchant as signer and the server issued blockhash, read from a finalized transaction.
+- Revoked the client insert grant and policy on `invoices` and `refunds`. RLS tests now assert clients cannot insert and can still read their own rows.
+- Added `getLatestBlockhash` to the RPC interface.
+- Replaced the landing page with a full page (hero, how it works, capabilities, merchant section, trust section, CTAs) and illustrative mockups built from the real status badge and card patterns. Added `StatusBadge`.
+- Added error, not found and loading screens.
+- Added structured JSON logging with redaction (`src/lib/log.ts`) and moved every `console.error` call to it.
+- Replaced the static CSP with a per request nonce policy in `src/proxy.ts`. `script-src` no longer allows `unsafe-inline`. Every page now renders per request.
+- Sweep route now also reconciles refunds, accepts `CRON_SECRET`, and answers `GET` for Vercel Cron. Added `vercel.json` with a daily cron (Hobby limit).
+- Added the root `README.md`, DEPLOYMENT.md Phase 5 notes, D-08 update and D-12.
+- Tests: 325 pass (typecheck, lint, test and build all pass). New: `tests/integration/refunds.test.ts` (23), `tests/unit/refund-transfer.test.ts` (18), `tests/unit/csp.test.ts` (6), `tests/unit/log.test.ts` (2).
+
+## 2026-12-10 - Phase 4 username payments, requests, QR, invoices, guest checkout (branch build-paydeck)
+- Added `supabase/migrations/20261213000000_phase4_invoices_requests.sql`: invoice and request lifecycle triggers, `create_payment` and `record_submission` with invoice and request locking, invoice, request, receipt, activity and sales functions, `upgrade_to_merchant`. All server only.
+- Added recipient resolution (`POST /api/recipients/resolve`) with expiring HMAC recipient references. `POST /api/payments/order` now accepts `recipientReference`, `invoiceReference` or `paymentRequestReference`, never a username or wallet.
+- Added payment requests, merchant invoices (NGN, USD, EUR), invoice cancel, Personal to Merchant upgrade, guest invoice checkout, receipts, activity and the merchant sales dashboard, with pages under `/app`, `/i/<reference>`, `/u/<username>` and `/receipt/<reference>`.
+- Added permanent receive QR and invoice QR (`qrcode` package). QR content is an application URL only.
+- Added D-06 conservative settlement defaults (target rounded up, minimum equals target, optional `INVOICE_SETTLEMENT_TOLERANCE_BPS`). Pending user approval.
+- Guest payments are executed, reconciled and read through the existing payment routes using the unguessable payment reference.
+- Phase 3 settle tests now bypass the new submission lock explicitly, so `settle_payment` stays tested as a second line of defense.
+
+## 2026-12-10 - Phase 3 Jupiter execution and independent verification (branch build-paydeck)
+- Added Jupiter Swap API V2 adapter (`src/lib/jupiter/`): Zod validated `/order` and `/execute`, per process throttle, 429 backoff using `x-ratelimit-reset`, no retry of ambiguous `/execute`, keyless or keyed.
+- Added the receiver flow: `POST /api/payments/order` resolves payer and recipient wallets server side, validates the order, checks the recipient USDC ATA and rent from RPC, and returns a fee and cost breakdown.
+- Added payment lifecycle in SQL (`supabase/migrations/20261212000000_payments_phase3.sql`): status checks, transition guard, confirmed-requires-verification constraint, idempotency functions, unique signature binding, atomic `settle_payment`, invoice Paid and Underpaid guards.
+- Added `POST /api/payments/execute` with exact order binding, `GET /api/payments/:reference`, `POST /api/payments/:reference/reconcile`, and a protected stale sweep at `/api/internal/payments/reconcile`.
+- Added independent finalized-commitment verification (`src/lib/solana/verify-payment.ts`) and blockhash based recovery for unknown or ambiguous submissions.
+- Added Wallet Standard `solana:signTransaction` support and the pay page at `/app/pay`.
+- `POST /api/tokens/eligibility` now returns `eligible` from a Jupiter quote-only route check and fails closed when Jupiter is unavailable.
+- Added `@solana/addresses` (ATA derivation only). Tests use labelled fixtures. No Mainnet proof was performed (see HANDOFF.md).
+
+## 2026-12-10 - Phase 2 CoinGecko data and token eligibility (branch build-paydeck)
+- Added typed CoinGecko adapter (`src/lib/market/coingecko-client.ts`): Zod validated responses, bounded retries with jitter, Retry-After handling, plan restriction and auth error mapping, key sent only in a header.
+- Added per-mint snapshots with a deterministic single pool rule, TTL caches, the 2 and 5 minute freshness policy, and no fallback provider (`src/lib/market/`).
+- Added eligibility rules (USD 50,000 liquidity, USD 10,000 24h volume, mint mapping, freshness, price impact 0.5% warn and 1% reject, amount aware) with exact bigint decimal math.
+- Added Token-2022 inspection (`src/lib/solana/mint-policy.ts`, `rpc-mint.ts`): transfer fee, transfer hook, confidential transfer, non-transferable and unknown extensions are rejected.
+- Added NGN, USD, EUR conversion from CoinGecko `/exchange_rates` (D-07).
+- Added `GET /api/tokens`, `POST /api/tokens/eligibility`, `/app/tokens` token selector, rate limit policies, snapshot writes to `token_eligibility_snapshots`.
+- Plan access and cache cadences are unverified (D-01). Tests use clearly labelled fixtures only.
+
+## 2026-12-10 - Phase 0 and Phase 1 implementation (branch build-paydeck)
+- Scaffolded the app at the repo root: Next.js 16.5, React 19, TypeScript 6, Tailwind 4, Lucide, Supabase JS and SSR, Zod, tweetnacl, bs58, Wallet Standard packages, Vitest 5, PGlite (test only). Exact versions are in `package-lock.json`.
+- Added `supabase/migrations/20261211000000_foundation.sql`: all DATABASE.md core tables, `audit_events`, `rate_limit_counters`, RLS on every table, column level grants, atomic `consume_wallet_challenge` and `consume_rate_limit` functions.
+- Added email/password signup, email or username login, password reset, SIWS challenge and verify, five step onboarding, audit events, database backed rate limiting, security headers.
+- Added unit and integration tests (RLS, SIWS, rate limits, challenge consumption).
+- Recorded USDC mint and token program verification (D-05) and CoinGecko tooling evidence.
+- Wallet replacement (`wallet-link` purpose) is not implemented and returns 501.
+
 ## 2026-12-10 — Product named Paydeck
 - Approved Paydeck as the official product name.
 - Updated product identity and branding references across the specification.

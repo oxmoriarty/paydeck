@@ -45,18 +45,69 @@ Wallet connection alone is not proof of ownership. Require a signed challenge.
 - Reconnect and request a fresh order if disconnected before signing.
 - If transaction was signed/submitted, continue reconciliation rather than treating disconnection as failure.
 
+## Refund signing and wallet compatibility matrix
+
+Researched 2026-12-10 UTC from official vendor documentation. "Documented" means the vendor docs describe the capability. "Tested" means a person ran it in a real wallet. **Nothing has been tested.** No wallet or credentials exist in the build environment, so every Tested cell is `Not tested`.
+
+Refund method: Paydeck needs the Wallet Standard feature `solana:signAndSendTransaction` on the merchant wallet. The server builds an unsigned USDC TransferChecked, the merchant wallet signs and broadcasts it, and the server verifies the finalized transfer by RPC inspection. A wallet that only offers `solana:signTransaction` is reported as `sign_only` and is refused with an actionable error. Reason: signing without sending would need either a server relay or a client broadcast path, and the first is forbidden (no RPC signing relay, no custody) while the second does not exist in the integration. Detection code: `src/lib/wallet/refund-capability.ts`. A wallet is never substituted for another.
+
+| Wallet | Priority | Vendor documentation (checked 2026-12-10) | Connection | Authentication (SIWS/message) | Transaction signing | Refunds |
+|---|---|---|---|---|---|---|
+| Phantom | Mandatory | [Sending a transaction](https://docs.phantom.com/solana/sending-a-transaction) documents `signAndSendTransaction` and signing without sending. [Wallet Standard](https://docs.phantom.com/developer-powertools/wallet-standard) states that `solana:signTransaction` and `solana:signAndSendTransaction` are separate features and a wallet can advertise one and omit the other. | Documented, not tested | Documented (message signing), not tested | Documented, not tested | Documented (send), not tested |
+| Solflare | Mandatory | [Solflare developer docs](https://docs.solflare.com/solflare/technical/integrate-solflare) list SignAndSendTransaction and SignTransaction provider methods (deeplink section). The fetched pages did not state the Wallet Standard feature list. | Not confirmed in docs fetched, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
+| Jupiter Wallet | Target | [Jupiter user docs](https://docs.jup.ag/) describe the wallet for users. No dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
+| Backpack | Target | [Backpack docs](https://docs.backpack.app/) list SignAndSendTransaction and SignTransaction (deeplink section). No Wallet Standard feature list found in fetched pages. | Not confirmed, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
+| Trust Wallet | Target | [Trust Wallet developer docs](https://developer.trustwallet.com/) state Solana support for the wallet. No Solana dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
+
+Reading the table: for any wallet, the runtime check is what decides. If a wallet advertises `solana:signAndSendTransaction` Paydeck offers the refund button for it. If it advertises only `solana:signTransaction`, the button is disabled and the panel explains why. Mobile wallets (Mobile Wallet Adapter or deeplinks) are not covered by this flow and are untested.
+
+Owner action: run each wallet through connect, message sign, pay, and refund (full and partial) on Mainnet with small amounts, then record the result and wallet version in HANDOFF.md. Until then no wallet may be described as verified.
+
 ## Wallet replacement
 
-Require:
-- authenticated session,
-- fresh proof of control of the current wallet where available,
-- signed challenge from new wallet,
-- uniqueness check,
-- security notification,
-- audit event.
+Two separate flows exist. Neither one costs a fee or touches funds. All challenge checks run on the server.
 
-If old wallet is inaccessible, provide a documented support/recovery process. Do not invent an admin recovery mechanism that bypasses ownership checks.
+### A. Normal replacement (two signatures)
+
+Needs a session with verified email, a sign in within the last 15 minutes, a signature from the CURRENT linked wallet and a separate signature from the NEW wallet.
+- `POST /api/wallet/challenge` with purpose `wallet-replace-old` is issued only for the address currently linked to the account (read from the database). Purpose `wallet-replace-new` is issued for an address that is not the current one and not linked to any account.
+- Each challenge is bound to the account, one wallet address, the purpose, the domain and URI (`SIWS_DOMAIN`, `SIWS_URI`), expires after 300 seconds, carries a random nonce stored only as a keyed hash and is single use.
+- `POST /api/wallet/replace` takes `{ newWalletAddress, old: {challengeId, nonce, signature}, new: {...}, walletName? }`. The server rebuilds both messages and verifies both Ed25519 signatures (`replaceWalletTwoSignature` in `src/server/services/wallet-change.ts`), then `replace_wallet` locks both challenges, checks account, address, purpose and expiry again, consumes both and swaps the address in one transaction. Any failure spends nothing.
+- The previous single signature `wallet-link` purpose is no longer accepted for challenges. `replace_wallet` has a new signature (migration `20261223000000`).
+- Replayed, expired, cross account, wrong purpose and wrong address challenges are rejected. A client supplied address is never trusted without the matching signature.
+
+### B. Lost wallet recovery (48 hour cooldown)
+
+For a user who can no longer sign with the current wallet. Steps:
+1. Sign in to the existing account and 2. sign in fresh (within 15 minutes).
+3. Prove access to the REGISTERED email. `POST /api/wallet/recovery/email-code` asks Supabase Auth to send a one time code to the email on the signed in account (the address is never taken from the request, so nothing is revealed about other emails). `POST /api/wallet/recovery/email-verify` checks the code and records a 15 minute, single use proof (`wallet_recovery_email_checks`). The code email uses the Supabase project's SMTP and its template must include the `{{ .Token }}` code.
+4. and 5. Connect the proposed wallet and sign a `wallet-recovery` challenge with it.
+6. `POST /api/wallet/recovery/request` creates a PENDING `wallet_recovery_requests` row. The wallet does not change.
+7. A security email to the registered email is sent (see Email delivery below).
+8. The 48 hour cooldown starts (`completes_at = requested_at + 48 hours`, enforced by a check constraint).
+9. `POST /api/wallet/recovery/cancel` cancels at any time while pending.
+10. `POST /api/wallet/recovery/complete` (the owner) or the scheduled `GET|POST /api/internal/wallet-recovery/complete` (daily cron, same bearer secret as reconcile) completes only after 48 hours. `complete_wallet_recovery` re-checks status, cooldown, merchant review, that the linked wallet is still the one recorded at request time and that the new address is still free, and the service re-verifies the stored ownership signature. It then swaps the wallet, marks the request completed, deletes the account's `auth.sessions` (all sessions are signed out) and writes audit rows, in one transaction.
+
+Safeguards:
+- One pending request per account (partial unique index plus a wallet row lock).
+- Nothing activates on request. No admin function sets a wallet. Admins can only approve or reject a merchant request, and an approval does not shorten the cooldown. Admins cannot review their own account.
+- Audit events: `wallet_recovery_requested`, `wallet_recovery_cancelled`, `wallet_recovery_review_approved` or `_rejected` (admin), `wallet_recovery_approved`, `wallet_recovery_completed`, `wallet_recovery_rejected`.
+- Merchant accounts need an admin decision (`admin_users`, `review_wallet_recovery`, route `POST /api/admin/wallet-recovery/[id]/decision`, queue `GET /api/admin/wallet-recovery`). The explanation (10 to 2000 characters) and 1 to 10 evidence references are mandatory and stored in the append only `wallet_recovery_decisions`. There is no admin page for this yet, only the API.
+- No private keys or seed phrases are stored. The request stores the public ownership message and the signature of the new wallet.
+- The username, profile, history and merchant identity are never modified. Payments, refunds and in flight payment attempts keep their recipient snapshot and settle to the wallet they were created for. Existing invoices and payment requests have no recipient snapshot. They resolve the merchant wallet when a payer starts a payment, so an unpaid invoice with no payment started yet is paid to the new wallet after replacement. Historical records keep the original addresses, and `audit_events` keeps the old and new address.
+- Wallet addresses stay unique across accounts (`wallets.address` unique constraint, re-checked at request and completion).
+
+### Email delivery for recovery notices
+Paydeck has no email service of its own beyond Supabase Auth. Security notifications use SMTP through `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` (server environment, never client). When any of them is missing the notice status is `not_configured`, the API response and the settings page say that no email was sent, and nothing claims delivery. `sent` means the SMTP server accepted the message. Delivery in production requires the owner to set these variables (for example a Gmail app password) and is not tested here. The status is stored on the request (`request_notification`, `completion_notification`).
+
+Existing limitations: payments already started to the old wallet settle to the old wallet. A merchant must still hold the old wallet to refund older payments. Verified on PGlite only. No live wallet signature, SMTP or Supabase Auth code was tested.
 
 ## Email delivery
 
 Configure Supabase custom SMTP with Gmail credentials stored in provider settings/secrets. Verify signup and password-reset flows. Gmail account sending limits are a constraint. SMTP credentials must never appear in client bundles, logs, repository files, or `.env.example` values.
+
+### Effect on invoices, requests and payments
+An invoice or payment request records its settlement wallet when it becomes payable and keeps it. After a replacement or recovery, pending invoices and requests still pay the original wallet and verification compares chain data with that recipient. New invoices, new requests and username payments resolve to the new verified wallet. Payments already started keep their recipient. The recipient of a pending document cannot be edited by users, admins or the service role.
+
+## Reconciliation and wallet changes
+A wallet replacement or recovery never changes the recipient of a payment that already started, so the scheduled reconcile sweep (GitHub Actions every five minutes, Vercel daily) verifies against the stored recipient snapshot. The daily Vercel cron `30 4 * * *` completes recovery requests whose 48 hour cooldown has passed. Recovery notices need the SMTP configuration described in SUPABASE_RUNBOOK.md. SMTP delivery and the Supabase OTP email were never tested against a real mail account.

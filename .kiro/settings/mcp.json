@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "coingecko": {
+      "url": "https://mcp.api.coingecko.com/mcp",
+      "disabled": false
+    },
+    "coingecko-docs": {
+      "url": "https://docs.coingecko.com/mcp",
+      "disabled": false
+    }
+  }
+}

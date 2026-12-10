@@ -1,0 +1,61 @@
+import { z } from "zod";
+import { checkUsername } from "./username";
+
+export const usernameSchema = z.string().max(40).refine((v) => checkUsername(v).ok, {
+  message: "Use 3 to 20 letters, numbers or underscores.",
+});
+
+export const walletAddressSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid wallet address");
+
+export const usernameLoginSchema = z.object({
+  username: z.string().min(1).max(40),
+  password: z.string().min(1).max(256),
+});
+
+export const challengeRequestSchema = z.object({
+  walletAddress: walletAddressSchema,
+  purpose: z.enum(["signup", "login", "wallet-replace-old", "wallet-replace-new", "wallet-recovery"]),
+});
+
+export const verifyRequestSchema = z.object({
+  walletAddress: walletAddressSchema,
+  challengeId: z.string().uuid(),
+  nonce: z.string().min(16).max(128),
+  signature: z.string().min(80).max(100),
+  walletName: z.string().max(60).optional(),
+});
+
+export const profileRequestSchema = z.discriminatedUnion("accountType", [
+  z.object({ accountType: z.literal("personal"), username: usernameSchema, displayName: z.string().trim().max(60).optional() }),
+  z.object({
+    accountType: z.literal("merchant"),
+    username: usernameSchema,
+    displayName: z.string().trim().max(60).optional(),
+    businessName: z.string().trim().min(1).max(120),
+  }),
+]);
+
+const proofSchema = z.object({
+  challengeId: z.string().uuid(),
+  nonce: z.string().min(16).max(128),
+  signature: z.string().min(80).max(100),
+});
+
+export const replaceRequestSchema = z.object({
+  newWalletAddress: walletAddressSchema,
+  old: proofSchema,
+  new: proofSchema,
+  walletName: z.string().max(60).optional(),
+});
+
+export const recoveryRequestSchema = z.object({ newWalletAddress: walletAddressSchema, proof: proofSchema });
+export const recoveryIdSchema = z.object({ requestId: z.string().uuid() });
+export const emailCodeSchema = z.object({ code: z.string().regex(/^\d{6,8}$/) });
+
+export const recoveryDecisionSchema = z
+  .object({
+    decision: z.enum(["approved", "rejected"]),
+    explanation: z.string().trim().min(10).max(2000),
+    evidenceRefs: z.array(z.string().trim().min(3).max(300)).min(1).max(10),
+  })
+  .strict();

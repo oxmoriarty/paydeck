@@ -23,6 +23,8 @@ Use explicit, validated state transitions. A payment can be `Confirmed` at a tra
 - `Expired`
 - `Cancelled`
 
+Lifecycle: Draft -> Awaiting Payment -> Processing -> Paid or Underpaid. Awaiting Payment can also become Expired, and Draft or Awaiting Payment can become Cancelled. Draft is entered only at creation (`draft: true`) and left only by an explicit publish or by cancelling. A Draft is private: guests and payers get a not found response, no order can be created, and it never expires. Publish validates the required fields, recomputes the settlement target and minimum from fresh rates and starts the expiry window at publish time. Expiry applies only to Awaiting Payment.
+
 A transaction submitted before invoice expiry must still be reconciled even if the invoice expires during confirmation. A successful Underpaid transaction consumes the invoice and prevents another payment.
 
 ## Required backend verification
@@ -45,7 +47,11 @@ Do not trust client-provided amount, destination, status, token mint, or success
 
 - Invoice target is derived from the fiat invoice amount using approved CoinGecko price/conversion data and a documented timestamp policy.
 - Invoice stores a USDC settlement target and minimum acceptable settlement in base units.
-- Exact default tolerance and rounding policy remain an approval gate in `DECISIONS.md`.
+- Approved tolerance (D-06): `INVOICE_SETTLEMENT_TOLERANCE_BPS`, default 50. Minimum is `ceil(target * (10000 - bps) / 10000)` in USDC base units. The tolerance applies to invoices only.
+- Payment requests require the full target (zero tolerance). A request settled below it is Underpaid (terminal) with the same no top-up and no automatic refund rule.
+- Token denominated requests (Phase 6 FEAT-005): fiat stays the default. A request may instead ask for a quantity of a token (mint and exact base units, decimals read from RPC mint inspection at creation). The requester is still settled in USDC through the shared engine. The USDC owed is `ceil(quantity * CoinGecko USD price)` in USDC base units (integer math), computed at creation (to validate) and recomputed each time a payer starts a payment; it is stored on the payment as `required_target_usdc_base_units` and `required_minimum_usdc_base_units` (zero tolerance, minimum equals target). Eligibility (CoinGecko liquidity, volume, mapping, price; RPC mint policy) and price freshness (`fresh`, 2 minutes) are required at both points. A cached `usable` price, an unreachable CoinGecko, or on-chain decimals that differ from the stored scale reject the order. Jupiter is used only for the swap order and is never a market data fallback. Expiry and the one in flight payment rule are unchanged, so a request cannot be paid in parts.
+- Settlement verification is shared by invoices and payment requests. The amount is the USDC the recipient account gained in the finalized transaction, measured by the backend. Each settlement stores expected, actual, tolerance and minimum (`payments.settlement_evidence`).
+- Swap input is derived from the transaction, not from the payer balance drop. Network fee, recipient ATA rent and permitted owned account rent are separated out. The input must not exceed the amount the Jupiter order authorized. Debits to unrelated accounts, unexplained SOL debits, another token leaving the payer, or missing fee, instruction or inner instruction data lead to Requires Review, never Paid.
 - If actual finalized USDC received is at least the configured minimum: mark `Paid`.
 - If actual finalized USDC received is below minimum: mark `Underpaid`.
 - Full actual output goes to merchant in either case.
@@ -81,6 +87,18 @@ If Jupiter `/execute` or the client times out:
 
 Background reconciliation must process stale `Submitted`, `Confirming`, and `Requires Review` payments. If scheduled jobs are not available under free constraints, document the fallback and do not imply automatic background processing exists.
 
+### Phase 6: immediate primary reconciliation, scheduled backup
+
+1. **Primary.** As soon as Jupiter `/execute` returns (success, failure or timeout), the backend persists the signature and sanitized execute evidence, then runs one verification attempt through the shared verifier (`runReconcileAttempt(..., "immediate")`). Jupiter's response is evidence only. Paid needs the finalized on-chain verification.
+2. **Persisted retries.** Every attempt takes an atomic claim in SQL (`claim_payment_reconcile`), is logged in `payment_reconcile_attempts` and updates `payments.reconcile_attempts`, `last_attempt_at`, `next_retry_at`, `last_error`, `reconcile_state`. Nothing lives in process memory and no request waits for a retry, so a restart or a new serverless instance continues from the database.
+3. **Backoff.** After failed attempt `n`, the next attempt is due `min(30 * 2^(n-1), 3600)` seconds later: 30s, 60s, 120s, 240s, 480s, 960s, 1920s, then 3600s. No jitter. Constants are in `src/lib/payments/retry-policy.ts`.
+4. **Temporary versus permanent.** Temporary and retried: transaction not found, seen but not finalized, RPC error or rate limit, internal error. Resolved and never retried: Paid (`confirmed`), failed on chain, not landed after the blockhash expired. Permanent and sent to Requires Review without retrying: signature mismatch or conflict, wrong signer, mint, recipient or over-authorized input, insufficient evidence, invoice conflict.
+5. **Exhaustion.** After 36 unresolved attempts (about 29 hours with the schedule above) the payment moves to `requires_review` with `failure_code = reconcile_exhausted` and `reconcile_state = review`. Resolved and review payments are excluded from later sweeps.
+6. **Backup.** The scheduled endpoint and opportunistic processing (a status poll schedules a bounded batch of 2 due payments after its response) call the same `runReconcileAttempt`. A payment is claimed only if it is `submitted` or `confirming`, `reconcile_state = pending`, due, and not under a live 60 second lease. Duplicate or overlapping scheduler runs get "not claimed" and do nothing. A crashed worker's lease expires, so the payment is picked up again. A second payment is never created: reconciliation only reads the chain and applies `settle_payment`, which is idempotent per payment.
+7. **Manual re-check** (`POST /api/payments/:reference/reconcile`) uses the same claim and schedule. If the next attempt is not due or another worker holds the claim, it returns the current state.
+
+Limit: without an external scheduler on Hobby (daily cron only), retries after the immediate attempt depend on user polling or other backend activity, plus the daily sweep.
+
 ## Fee and amount presentation
 
 Before wallet signing, show a concise total and expandable details:
@@ -95,3 +113,7 @@ Before wallet signing, show a concise total and expandable details:
 - total estimated sender cost.
 
 Clearly label estimates. After finalization, show actual on-chain amounts and fees where verifiable.
+
+## Configuration and live status (Phase 6, FEAT-009)
+
+Before running any live flow, run `npm run config:check`. It reports presence and shape only. The lifecycle described above has been exercised only on PGlite and hand built fixtures. Live Jupiter order and execute, live RPC verification, wallet signing and Mainnet settlement are untested. The operator procedure is MAINNET_ACCEPTANCE.md. Nothing in the lifecycle is automatic on Mainnet: the payer signs every payment and the merchant signs every refund.

@@ -32,6 +32,10 @@
 
 One wallet per account. The wallet is both the user's connected wallet and USDC settlement destination.
 
+Wallet replacement (migration `20261219000000`): clients have `select` only on `wallets` (no insert, update or delete grant, and no update grant on profile identity columns). `replace_wallet(p_user_id, p_old_challenge_id, p_old_nonce_hash, p_new_challenge_id, p_new_nonce_hash, p_new_address, p_wallet_name, p_ip_hash, p_now)` (two signature version from migration `20261223000000`; the first version took one challenge) is SECURITY DEFINER, executable by `service_role` only, and returns `{status}` of `replaced`, `no_wallet`, `same_wallet`, `wallet_unavailable` or `challenge_invalid`. Trigger `wallets_guard` raises on any change of `address` or `user_id` unless the transaction local setting `paydeck.wallet_replace` is `on`, which only `replace_wallet` sets. `payments.recipient_wallet_address`, `refunds.recipient_wallet_address` and similar columns are snapshots and are never updated by it. Audit event type `wallet_replaced` stores the old and new public addresses.
+
+Wallet recovery (migration `20261223000000`). `wallet_challenges.purpose` also allows `wallet-replace-old`, `wallet-replace-new` and `wallet-recovery`. New server only tables (RLS on, no client grants): `wallet_recovery_email_checks` (15 minute single use email proof), `wallet_recovery_requests` (status `pending|cancelled|completed|rejected`, `old_address`, `new_address`, `requested_at`, `completes_at` fixed to `requested_at + 48 hours` by a check, `email_verified_at`, public `proof_message` and `proof_signature`, `merchant_review_state` `not_required|pending|approved|rejected`, notification statuses; partial unique index `wallet_recovery_one_pending` allows one pending request per user) and `wallet_recovery_decisions` (append only admin decisions with explanation and 1 to 10 evidence references). Service role only functions, all with an optional `p_now` for tests: `record_recovery_email_check`, `request_wallet_recovery`, `cancel_wallet_recovery`, `review_wallet_recovery` (needs `admin_users`), `admin_wallet_recovery_queue`, `admin_wallet_recovery_history` (migration `20261228000000`, read only, admin checked, no proof or email data), `complete_wallet_recovery` (re-checks cooldown, merchant review, unchanged old wallet and free new address, swaps the wallet, deletes `auth.sessions` of the user when that table exists, audits), `due_wallet_recoveries`, `get_wallet_recovery_request`, `latest_wallet_recovery`, `set_wallet_recovery_notification`.
+
 ### `merchant_profiles`
 - `user_id uuid primary key references profiles(id)`
 - `business_name text not null`
@@ -50,12 +54,13 @@ Only merchant accounts may access merchant profile records. Keep collected data 
 - `amount_value numeric(38, 18) not null`
 - `currency_code text not null`
 - `amount_mode text not null check in ('fiat','token')`
+- `token_mint text null`, `token_decimals smallint null`, `token_amount_base_units numeric(39, 0) null` (migration `20261218000000_phase6_token_requests.sql`). Token requests for a specific mint store the exact requested quantity in base units; the USDC owed is never stored on the request.
 - `description text null`
 - `expires_at timestamptz not null`
 - `status text not null`
 - `created_at`, `updated_at`
 
-Validate allowed fiat currencies and token-denominated request semantics in server logic.
+Constraint `payment_requests_denomination_valid` allows exactly: fiat (NGN, USD, EUR, no token fields); legacy USDC token request (`currency_code = 'USDC'`, no token fields); token request (valid base58 `token_mint`, `token_decimals` 0 to 18, `token_amount_base_units > 0`, `currency_code` a 1 to 16 character display symbol supplied by CoinGecko). Eligibility and price rules are enforced in server logic, not SQL. `request_json` returns `token_amount_base_units` as text.
 
 ### `invoices`
 - `id uuid primary key`
@@ -69,9 +74,14 @@ Validate allowed fiat currencies and token-denominated request semantics in serv
 - `status text not null`
 - `expires_at timestamptz not null`
 - `consumed_by_payment_id uuid null`
+- `expiry_seconds integer null check (> 0)` (Phase 6, migration `20261217000000`)
 - `created_at`, `updated_at`
 
-`amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The default minimum settlement tolerance is an unresolved gate; do not hardcode a product assumption until approved.
+Draft invoices (Phase 6): `status = 'draft'` is private to the merchant. It is created only through `create_invoice` with `status: 'draft'` (any other start besides `open` is rejected) and can only move to `open` through `publish_invoice` or to `cancelled`. A trigger (`invoices_draft_guard`) blocks any move back to draft and any other exit from draft. Drafts never expire: lazy expiry in `get_invoice` and `merchant_sales` only touches `status = 'open'`, so a draft's `expires_at` is a placeholder. `expiry_seconds` keeps the merchant's chosen window; `publish_invoice` sets `expires_at = now + expiry_seconds`, recomputes the settlement target and minimum from fresh rates (passed by the server) and validates description, amount, expiry and a linked wallet. Existing rows are untouched (the new column is nullable, no status is rewritten). `create_payment` already requires `status = 'open'`, so a draft cannot be paid. Clients have no insert grant and read only their own invoices under RLS. `merchant_sales` adds `draft_invoices`.
+
+`amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The minimum comes from `INVOICE_SETTLEMENT_TOLERANCE_BPS` (approved default 50, D-06) at creation, and the tolerance used is stored in `settlement_tolerance_bps`.
+
+Phase 6 additions (migration `20261215000000`): `invoices.settlement_tolerance_bps integer null (0..10000 in this migration, tightened to 0..100 by `20261221000000`)`; `payment_requests.status` also allows `underpaid`; `payments.required_target_usdc_base_units` and `required_minimum_usdc_base_units numeric(38,0) null` (server derived at order time for invoice and request payments, never from the client); `payments.settlement_evidence jsonb null` (expected, actual, tolerance, minimum, result, verification evidence); a unique index allowing one confirmed payment per payment request. `settle_payment` applies the minimum to requests as well as invoices and returns `minimum_unknown` (Requires Review) for a request payment without a stored minimum.
 
 ### `payments`
 - `id uuid primary key`
@@ -101,6 +111,12 @@ Validate allowed fiat currencies and token-denominated request semantics in serv
 - `created_at`, `updated_at`
 
 Do not store secrets or full signed transaction payloads longer than necessary. If a temporary payload must be retained for recovery, define strict retention and access controls.
+
+### Reconciliation state (Phase 6, migration `20261216000000`)
+`payments` gains `reconcile_attempts`, `last_attempt_at`, `next_retry_at`, `last_error` (a code, never provider text), `reconcile_lease_until` and `reconcile_state` (`pending`, `resolved`, `review`). `payment_reconcile_attempts` is append only (update and delete rejected), unique per `(payment_id, attempt_no)`, with `trigger_source` (`immediate`, `scheduled`, `opportunistic`, `manual`), `outcome`, `retryable`, `next_retry_at` and `detail`. RLS is enabled with no grants or policies for clients, so only the service role reads it. SQL functions, all revoked from clients: `claim_payment_reconcile` (row lock, eligibility, due and lease checks, increments the attempt count), `finish_payment_reconcile`, `list_due_payment_reconciliations` (bounded to 100), `list_expired_unsigned_payments`. Backoff values are computed in TypeScript and passed in as seconds.
+
+### Admin Review (Phase 6, migration `20261220000000`)
+`admin_users(user_id, note, created_at, disabled_at)`: the only source of admin authority, separate from `profiles.account_type`. Rows are created by an operator with the service role. RLS enabled, no grants for clients. `payment_review_decisions(id, payment_id, payment_reference, admin_user_id, action, previous_status, resulting_status, review_reason, explanation, evidence_refs, detail, created_at)`: append only (update, delete and truncate rejected by triggers), RLS enabled, no client grants. `action` is `verified_successful`, `verified_failed`, `unresolved` or `potentially_suspicious`. The explanation is 10 to 2000 characters and `evidence_refs` is a JSON array of 1 to 10 items. SQL functions (service role only, each checks the admin id): `is_payment_admin`, `admin_review_queue`, `admin_review_detail`, `admin_reopen_for_verification` (requires_review to confirming, resets the reconcile schedule), `admin_restore_review`, `admin_fail_reviewed_payment`, `admin_record_review_decision` (the resulting state must equal the payment's real state, and `confirmed` needs a verified, finalized payment).
 
 ### `payment_events`
 - `id uuid primary key`
@@ -194,3 +210,27 @@ Implement and test policies; these are behavioral requirements, not copy-paste S
 - Add unique indexes and check constraints.
 - Use database transactions for invoice consumption and settlement updates.
 - Test concurrent attempts to pay the same invoice.
+
+## Hosted Supabase status (Phase 6, FEAT-009)
+
+There are eighteen migrations, `20261211000000_foundation.sql` through `20261228000000_admin_recovery_history.sql`. All have been applied only on PGlite and a local throwaway PostgreSQL. None has run on a hosted Supabase project. The ordered list, post-migration checks and RLS checks are in SUPABASE_RUNBOOK.md. A new migration must sort after `20261228000000`. See the migration audit below.
+
+Review follow-up migration `20261221000000_phase6_review_followups.sql`: `invoices.settlement_tolerance_bps` check tightened to 0..100 (`not valid`, so existing rows are not rechecked, new rows are). `sync_after_payment_update` no longer releases a `processing` invoice when the payment failed with `failure_code = admin_verified_failed`. New service role only functions: `admin_fail_and_record` (fail the payment and append the audit row in one transaction, rolled back together if the audit row is rejected), `admin_release_held_invoice(admin, reference, explanation)` (dropped in `20261224000000`; second explicit step: puts the invoice of an admin-failed payment back to `open` or `expired`, logs `admin_invoice_released`), `admin_unrecorded_reverifications(admin)` (lists payments with an `admin_reverify` event and no later decision row). The `admin_fail_reviewed_payment` comment no longer claims it never touches invoices.
+
+Final hardening migration `20261222000000_final_hardening_failed_invoice_release.sql`: `payment_review_decisions.action` also allows `invoice_released`. New service role only function `admin_release_failed_invoice(admin, reference, signature, expected_version, reason, evidence)` returns `released`, `already_released`, `rejected` (with a reason) or `not_found`. It locks the payment, the invoice and the invoice's other payments, requires conclusive finalized failure evidence for the stored signature and an unchanged `payments.updated_at`, never writes paid and never moves `expires_at`. A `requires_review` payment becomes `failed` (`onchain_failure`); an admin closed payment keeps `admin_verified_failed`. Events: `admin_failed_invoice_released`, `admin_failed_invoice_release_rejected`.
+
+Recipient snapshot (migration `20261224000000_final_hardening_recipient_snapshot.sql`): `invoices.recipient_wallet_address` and `payment_requests.recipient_wallet_address` (text, null for drafts and for owners without a wallet). Triggers `invoices_recipient_snapshot` and `payment_requests_recipient_snapshot` set it from `wallets` on insert (any client value is overwritten), on publish for drafts, and reject every later change. `payments_recipient_snapshot` (before insert on `payments`) requires `recipient_wallet_address` of an invoice or request payment to equal the snapshot. `invoice_json.merchant_wallet` and `request_json.requester_wallet` return the snapshot (a draft returns the live wallet until published). Existing rows were backfilled from the current wallet. `admin_release_held_invoice` was dropped; `admin_release_failed_invoice` is the only release path and needs finalized failure evidence.
+
+## Migration audit (identifiers and ordering, 2026-12-28)
+
+Scope: all 18 files in `supabase/migrations` (`20261211000000` to `20261228000000`). No migration was renamed, edited or deleted.
+
+- **Uniqueness:** 18 distinct 14 digit versions and 18 distinct names. No duplicate or conflicting file. After all migrations, `pg_proc` in `public` has 76 functions and no overloaded name, so no `create or replace` with a changed signature left a stale twin.
+- **Ordering:** versions rise strictly by one day per file (`20261211000000` ... `20261228000000`) and match git commit order (each file was added in the commit of its feature, oldest first, all dated 2026-12-10). Filename sort equals version sort, which is what both test harnesses and the runbook use.
+- **Supabase CLI tracking:** the CLI reads `<digits>_<name>.sql`, records the numeric prefix in `supabase_migrations.schema_migrations` and applies in ascending version. All files match `^\d{14}_[a-z0-9_]+\.sql$`. The repo has no `supabase/config.toml` (CLI not initialised), so the SQL editor or `supabase db push` after `supabase init` and `supabase link` are both usable. The versions are future dated (December 2026). That is valid, and it affects only later creation: `supabase migration new` stamps the current time, which would sort before `20261228000000`, and `supabase db push` rejects a local migration older than the last remote one unless `--include-all` is passed. New migrations must therefore be created by hand with a version greater than `20261228000000` until the real date passes it.
+- **Dependencies:** every file applies on top of its predecessors with no forward reference. Applying the whole set in order succeeded on a clean PGlite database (`npm test`, 757 passed) and on a clean real PostgreSQL database (`npm run pg:test`, 44 passed). Later files that change functions (`20261221`, `20261222`, `20261224`, `20261226`, `20261227`) redefine them with `create or replace` or drop them explicitly after the objects they use exist. Policies are only created in `20261211000000`, together with their tables; later files add tables with RLS in the same file.
+- **Idempotency:** functions use `create or replace`. Tables, columns and indexes use `if not exists` in most later files; some constraint, trigger and early table statements are not re-runnable. The project convention is apply once, in order, never re-run, so this is not treated as a defect.
+- **Applied environments:** git history and HANDOFF.md show no application to any hosted environment. Only PGlite and local test PostgreSQL ran them, so renaming would be safe, but no rename is needed.
+- **Correction needed:** none.
+- **Hosted application is still outstanding.** Applying them to Supabase, the post-migration checks and the hosted RLS checks in SUPABASE_RUNBOOK.md remain to be done.
+- **Guard:** `tests/unit/migration-identifiers.test.ts` asserts the filename format, unique and strictly ascending 14 digit versions, unique names and valid timestamps.

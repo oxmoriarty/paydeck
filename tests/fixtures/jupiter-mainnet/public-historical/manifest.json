@@ -1,0 +1,204 @@
+{
+  "classification": "public historical Jupiter transaction",
+  "notPaydeckEvidence": true,
+  "fetchedAt": "2026-12-10",
+  "source": "https://api.mainnet-beta.solana.com (public Solana mainnet RPC, no credentials)",
+  "rpcMethod": "getTransaction",
+  "rpcParams": {
+    "encoding": "jsonParsed",
+    "commitment": "finalized",
+    "maxSupportedTransactionVersion": 0
+  },
+  "discovery": "getSignaturesForAddress on the Jupiter aggregator v6 program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4, commitment finalized, slots near 479863700",
+  "sanitization": "Public on-chain data. The only change is removal of meta.logMessages and meta.rewards, which the verifier does not read. No account keys, balances, instructions or amounts were edited.",
+  "transactions": [
+    {
+      "file": "wsol-input-usdc-out-with-alt.json",
+      "signature": "5HmyPjtdDt1e2NEUvTLkVprNJKJKHeyux2v7eimCiZRBXdg4ZczcHm5yi9qLimKbbBKuuyL4vBTSXhmgbHyhnrop",
+      "slot": 479863700,
+      "blockTime": 1796919439,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "Payer wrapped SOL token account debited, 82.44 USDC credited to a third party account",
+      "observed": {
+        "feePayer": "2Vnno1tnQiVErfu8c1XFdw932Zeb8Zz3Qy7H17T65TsJ",
+        "feeLamports": 15000,
+        "topLevelInstructions": 3,
+        "innerInstructions": 16,
+        "accountKeys": 43,
+        "addressTableLookups": 3,
+        "lookupTableLoadedKeys": 29,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "wsol-input-usdc-out-no-alt.json",
+      "signature": "2bVWKwexbYPjD5A6VaPW5kFHoLXwZfmP1jHDv8MthscP7NFtYxoFvdrpvYdszXumazAzJDrzvkkjPpkge15BNqwX",
+      "slot": 479863695,
+      "blockTime": 1796919437,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "Payer wrapped SOL token account debited, 1095.02 USDC credited to a third party account, no address lookup table",
+      "observed": {
+        "feePayer": "FDYyAvtqbwUsCweJTQ2L2fUfmG6utbXUiedBPBKBywcL",
+        "feeLamports": 178813,
+        "topLevelInstructions": 6,
+        "innerInstructions": 4,
+        "accountKeys": 19,
+        "addressTableLookups": 0,
+        "lookupTableLoadedKeys": 0,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "spl-input-usdc-to-payer.json",
+      "signature": "5AmM8pCLh36XCi2TBvBD2ehazXFAJ2F2FpQwh9t2PVdBnE2uHcqtFiw4oa2d9LM1D3ydWVgzd6dpQptcbYipLd8L",
+      "slot": 479863708,
+      "blockTime": 1796919440,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "SPL token input, 22.10 USDC credited to the signer own USDC account",
+      "observed": {
+        "feePayer": "458aGtmE9UzRhA94hz743NyRv8p7zxNbjcgxV1m8Ukre",
+        "feeLamports": 7455,
+        "topLevelInstructions": 3,
+        "innerInstructions": 4,
+        "accountKeys": 18,
+        "addressTableLookups": 1,
+        "lookupTableLoadedKeys": 12,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "spl-input-usdc-to-payer-multihop.json",
+      "signature": "2b25C73Qwj1UXT2tvcnMvQk8eUeEREgh5RNHmDoL58MFXtJ6p9tGDETd2BoZNoqGGyXZChbSa7JzRigyo1wkuE8L",
+      "slot": 479863697,
+      "blockTime": 1796919438,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "SPL token input, 5.03 USDC credited to the signer own USDC account, 14 inner instructions",
+      "observed": {
+        "feePayer": "7ZmmHQLXaGTb7dGnLCsjaoY3Wq7Yt113hFZmE15aRiSt",
+        "feeLamports": 6500,
+        "topLevelInstructions": 3,
+        "innerInstructions": 14,
+        "accountKeys": 48,
+        "addressTableLookups": 3,
+        "lookupTableLoadedKeys": 34,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "usdc-credited-to-three-accounts.json",
+      "signature": "5xRafEmQwdZZtWJaaJ3vB8sTTr9DBG2o86x5PA8cDtKbnLbvSLpRP27dmZMvdB9e4RRj1jKQHAAMJqm1FSsY7n2Z",
+      "slot": 479863711,
+      "blockTime": 1796919441,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "USDC credited to three accounts including the signer, plus an associated token account instruction for the USDC mint",
+      "observed": {
+        "feePayer": "2yqDqpGDRvY3EFNttdDKWYqYwqWmA8Bwf4Dgb4GvV5W3",
+        "feeLamports": 31967,
+        "topLevelInstructions": 8,
+        "innerInstructions": 16,
+        "accountKeys": 50,
+        "addressTableLookups": 3,
+        "lookupTableLoadedKeys": 30,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "usdc-third-party-with-ata-creation.json",
+      "signature": "cmdvZrCjy5GrpN2N2GLceiWDNTDWYx4pJR3KjNcxrHufmn7Eqjt6HXgX3MvtXKu9zKaRQiygnEeAQ9q9JREsrKt",
+      "slot": 479863713,
+      "blockTime": 1796919441,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "29.30 USDC credited to a third party account, includes an associated token account instruction for a non-USDC mint",
+      "observed": {
+        "feePayer": "Em8J3gBWapfVBGVhVipwQnLrqCvnWBnLajw6XFsFECPF",
+        "feeLamports": 58691,
+        "topLevelInstructions": 6,
+        "innerInstructions": 16,
+        "accountKeys": 48,
+        "addressTableLookups": 4,
+        "lookupTableLoadedKeys": 34,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "usdc-third-party-signer-lamports-change.json",
+      "signature": "4NkY6PustSu2AWiaTukVDwNCdTsvkGWdjq5TjgwfqwSvYJAaqrY6RaXvnwQ9VjRCEiiLkYUnqXsJz7zuk32ube3m",
+      "slot": 479863711,
+      "blockTime": 1796919441,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "164.73 USDC credited to a third party account, signer lamport balance changes by about 2.78 SOL, associated token account instruction for a non-USDC mint",
+      "observed": {
+        "feePayer": "sssssyv2q57u9sJrL1BB7Ep71X6YBY71iYt7CtHB5zJ",
+        "feeLamports": 19000,
+        "topLevelInstructions": 7,
+        "innerInstructions": 10,
+        "accountKeys": 35,
+        "addressTableLookups": 2,
+        "lookupTableLoadedKeys": 20,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "usdc-credited-to-two-third-parties.json",
+      "signature": "57A1vSLzBQwYG4YiEAd56fuE4czh2DpPfPCqaKugk3cwwmVcVHmVvgb7fpVnk8xbgFwuTm1XXkcrGG2kxrqnUqxE",
+      "slot": 479863677,
+      "blockTime": 1796919434,
+      "version": 0,
+      "failed": false,
+      "classification": "public historical Jupiter transaction",
+      "description": "USDC credited to two third party accounts, large lamport movement on the signer, four lookup tables",
+      "observed": {
+        "feePayer": "tejiFSXzD8XSKem6pc6d58bHimCd3gX3SmePs3BAJgi",
+        "feeLamports": 185000,
+        "topLevelInstructions": 6,
+        "innerInstructions": 22,
+        "accountKeys": 57,
+        "addressTableLookups": 4,
+        "lookupTableLoadedKeys": 37,
+        "callsJupiterV6": true
+      }
+    },
+    {
+      "file": "failed-onchain.json",
+      "signature": "5TH6yQvWXUMVPdqUB49jGA4Dod5QzS9YQTn4F51oG5ogtiHRFUVHqgEo852uV9rqxkunPzQJpAaQo1sJr39PUTk9",
+      "slot": 479863680,
+      "blockTime": 1796919434,
+      "version": 0,
+      "failed": true,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 6001
+          }
+        ]
+      },
+      "classification": "public historical Jupiter transaction",
+      "description": "Failed Jupiter transaction (meta.err set), no balance effects other than the fee",
+      "observed": {
+        "feePayer": "GJvewfRjqTUPtx6WsBSUnaFbdgXwgXnWfpDyLm65T4YA",
+        "feeLamports": 5135,
+        "topLevelInstructions": 6,
+        "innerInstructions": 16,
+        "accountKeys": 44,
+        "addressTableLookups": 4,
+        "lookupTableLoadedKeys": 27,
+        "callsJupiterV6": true
+      }
+    }
+  ]
+}

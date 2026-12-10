@@ -38,15 +38,21 @@ This document records approved decisions and gates that remain to be verified.
 | Token-2022 | Extension detection and compatibility verification |
 | Agent workflow | Kiro build; Antigravity verify/fix; Codex UI polish; Kiro + Antigravity final regression |
 
+**Final hardening (2026-12-26): GitHub Actions backup committed.** Hierarchy: 1 immediate reconciliation after `/execute` returns a signature (primary, unchanged), 2 persisted retries (36 attempts, about 29 hours, then Requires Review), 3 GitHub Actions every five minutes (`.github/workflows/reconcile.yml`), 4 Vercel daily cron (kept, Hobby allows nothing faster, and it costs nothing). Actions was chosen over cron-job.org because it needs no extra account and has a real secret store. Trade-offs: best effort schedule, 60 day inactivity disable on public repositories, plan minutes on private ones, and write access to the repository can read the secrets through a modified workflow. The workflow calls the existing authenticated route and holds no reconciliation logic. The user only adds `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`.
+
 ## Decisions requiring implementation-time verification
 
 These are explicit gates, not permission to guess.
 
 ### D-01 — CoinGecko API access
+**Status (2026-12-10): unverified.** No API key exists. The keyless CoinGecko MCP returned a `simple/price` result for `usd-coin` in usd, ngn and eur, which suggests those vs_currencies work on that path, but plan, onchain endpoint access, rate limits and cache rules are not verified. Needs the user's key (Phase 2 gate).
+
+**Phase 2 update (2026-12-10): still unverified, needs the user.** Endpoints were read from the public docs (`https://docs.coingecko.com/demo/reference/endpoint-overview.md` and `https://docs.coingecko.com/reference/endpoint-overview.md`, fetched 2026-12-10). The Demo (free) overview lists these under Onchain: Top Pools by Token Address, Top Pools by Network, Token Price by Token Addresses, Token Data, Token Info. `/exchange_rates` is listed for Demo. The keyless skill notes say `/onchain` needs a key (keyless returns 401). The Phase 1 note about an Analyst+ badge on the "Onchain Price overview" page conflicts with the Demo endpoint overview, so it must be confirmed with a real key. No call was made with a key. Cache and update cadence text did not render in the fetched pages, so cache TTLs in code are conservative choices (list 2 minutes, mint inspection 5 minutes, payment time checks always refetch), not documented cadences. Demo rate limit per docs: 100 calls/min. Required: user's key, `COINGECKO_API_BASE_URL` (`https://api.coingecko.com/api/v3` for Demo, `https://pro-api.coingecko.com/api/v3` for paid) and one live smoke test per endpoint.
+
 Verify the user's actual plan, API key type, supported endpoints, rate limits, cache rules, and whether required Solana on-chain endpoints and fiat currencies are available without a paid upgrade. If an endpoint is unavailable, stop and present options. Do not substitute Jupiter or RPC market data.
 
 ### D-02 — Solana RPC provider
-Select a provider only after confirming a genuinely usable free tier with no card requirement. Record rate limits, transaction-history availability, commitment support, and reliability. Configure primary and fallback if both are acceptable. Public RPC may be used for development testing but not assumed suitable for deployment.
+Select a provider only after confirming a genuinely usable free tier with no card requirement. Record rate limits, transaction-history availability, commitment support, and reliability. Configure primary and fallback if both are acceptable. **Phase 6 (2026-12-15):** `SOLANA_RPC_FALLBACK_URL` is wired in `src/lib/solana/rpc.ts` and `rpc-mint.ts`. It is used for Solana RPC reads only, and only when the primary is unreachable or returns a non-2xx status. A valid primary answer (including "not found" or a JSON-RPC error) is never re-asked of the fallback, so the fallback cannot be used to shop for a result. It is never used for CoinGecko or Jupiter. Public RPC may be used for development testing but not assumed suitable for deployment.
 
 ### D-03 — Wallet library compatibility
 Choose the current maintained Solana Kit/Wallet Standard integration after verifying current official documentation and support for the five target wallets. Test desktop and mobile separately. Phantom and Solflare are release-blocking mandatory wallets.
@@ -54,23 +60,94 @@ Choose the current maintained Solana Kit/Wallet Standard integration after verif
 ### D-04 — Jupiter receiver flow
 Verify the current `/order` request/response and `/execute` schemas. Confirm `receiver` behavior and associated token account handling with current official docs and a low-value Mainnet transaction. Do not assume an untested field or flow.
 
+**Status (2026-12-10): docs verified, Mainnet transaction pending.** Schemas and `receiver` semantics were read from the official Jupiter docs (URLs and conflicts in HANDOFF.md, Phase 3). The low-value Mainnet transaction was not performed because no key, RPC or funded wallet exists. Open: per-router ATA creation (JupiterZ error code 2 suggests it may not create one), co-signed transaction signing with Phantom and Solflare, keyless taker orders. Approval owner: user.
+
 ### D-05 — USDC mint
-Use the canonical Solana Mainnet USDC mint from an authoritative source and configure it explicitly. Do not accept a symbol-only match. Verify token program and mint address.
+**Status (2026-12-10): verified.** Mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` is listed for Solana on Circle's official USDC contract address page (https://developers.circle.com/stablecoins/usdc-contract-addresses). A Solana mainnet `getAccountInfo` call (jsonParsed) on the public RPC returned owner `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` (the classic SPL Token program, not Token-2022), `decimals` 6, type `mint`. Both values are set in `.env.example`. Mint and program are public, not secrets. Approval owner: user (confirm).
+
+Original requirement: use the canonical Solana Mainnet USDC mint from an authoritative source and configure it explicitly. Do not accept a symbol-only match. Verify token program and mint address.
 
 ### D-06 — Minimum acceptable invoice settlement
 Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.
 
+**Phase 6 (2026-12-15): APPROVED. Option 2 at 50 bps (0.5%) is the default.** Invoice minimum acceptable settlement is `ceil(target * (10000 - bps) / 10000)` in USDC base units (BigInt), so exactly 99.5% of the target is Paid and one base unit less is Underpaid. The tolerance applies to invoices only. Payment requests always require the full target (zero tolerance), and a request that settles below it becomes Underpaid. Underpaid is terminal: no top-up, no automatic refund; the merchant may refund or create a new invoice. Overpayment is Paid, the excess is recorded and the merchant keeps it. Each settlement stores expected, actual, tolerance and minimum in `payments.settlement_evidence`, and the invoice stores the tolerance used. The minimum comes from the amount the backend measured on chain (finalized token balances), never from a client or Jupiter value.
+
+Configuration: `INVOICE_SETTLEMENT_TOLERANCE_BPS`, integer 0 to 100 (review follow-up 2026-12-21: the first Phase 6 build allowed 0 to 10000, which let a typo accept almost any amount; 100 bps is the top of the 50 to 100 bps option range below), default 50, validated in `src/lib/env.ts`, `src/lib/invoices/settlement.ts`, `config:check` and a database check on `invoices.settlement_tolerance_bps`. An invalid value is rejected with an error naming the variable instead of falling back. Changing it never alters existing invoices (the minimum is stored per invoice). The older text below records the options considered; where it says 0 bps default or a 0 to 100 range, this paragraph supersedes it.
+
+**Phase 4 (2026-12-10): was NOT APPROVED, conservative default of 0 bps. Superseded by the Phase 6 approval above.**
+
+Options considered:
+1. **Zero tolerance, minimum equals target (implemented default).** Any shortfall, even 1 base unit, makes the invoice Underpaid and consumes it. Simplest to explain, safest for the merchant. Cost: normal slippage (Jupiter default is around 0.5%) can make a payer who sent the suggested amount Underpaid, and an Underpaid invoice cannot be topped up. The UI mitigates this with a payer side buffer suggestion (1.5%, estimate only) and a visible warning when the quote's worst case is below the minimum. The server also refuses an order whose expected output is below the minimum.
+2. **Small fixed tolerance, for example 0.5% to 1% (50 to 100 bps).** Fewer Underpaid outcomes from slippage. The merchant may receive up to that share less than the invoice. Needs a business decision on who absorbs it.
+3. **Per invoice merchant chosen tolerance within a cap.** Most flexible, adds UI and an extra stored field, and makes merchant support harder.
+
+Rounding (implemented): 1 USDC is treated as 1 USD (no separate USDC price lookup). The target is the fiat amount converted with the D-07 rates and rounded UP to the next USDC base unit. The minimum is `ceil(target * (10000 - bps) / 10000)`, never above the target and never below 1.
+
+Configuration (superseded, see Phase 6 above): `INVOICE_SETTLEMENT_TOLERANCE_BPS` (was 0 to 100, default 0, invalid values fell back to 0). The value is applied when an invoice is created and stored on the invoice as an integer minimum, so changing it never alters existing invoices.
+
+Recommendation: option 2 at 50 bps (0.5%), applied to the minimum only, because it matches the price impact warn threshold and removes most slippage caused Underpaid outcomes without hiding a large shortfall. Keep the target at the full amount. Approved by the user on 2026-12-15.
+
+Open sub-question: should the USDC price depeg be handled by a CoinGecko USDC price lookup instead of the 1 USDC = 1 USD assumption? Not implemented.
+
 ### D-07 — CoinGecko data-to-fiat calculation
+**Phase 2 (2026-12-10):** implemented with `GET /exchange_rates` (BTC-to-currency, listed for Demo and paid). USD to X rate is `value[x] / value[usd]` with exact bigint math, all three must have `type: fiat`. The endpoint documents no source timestamp, so the conversion timestamp is our `fetchedAt`; rates older than 5 minutes are refused and a failed refresh serves cache only while at most 5 minutes old. On-chain values are USD, converted with these rates. Live verification pending a key.
+
 Document which supported CoinGecko endpoints and currency conversion rates are used for NGN, USD, and EUR. Validate timestamps and stale-data behavior. Do not assume every endpoint supports all currencies directly.
 
 ### D-08 — Background reconciliation
 Select a no-cost scheduling/reconciliation mechanism compatible with deployment limits. If no reliable scheduled execution is available, implement a safe user-triggered/server-triggered reconciliation fallback and document the operational limitation.
+
+**Phase 5 (2026-12-10): fallback implemented, scheduler needs the user.** Vercel Hobby cron runs at most once per day (docs checked 2026-12-10), so `vercel.json` ships a daily sweep that also covers refunds. On demand reconciliation (checkout polling, refund verify polling, receipt re-check) is the primary path. Frequent sweeps need a GitHub Actions schedule, an external cron or `pg_cron`. Options and limits are in DEPLOYMENT.md. Not run on Vercel. Approval owner: user.
+
+**Phase 6 (2026-12-10): persisted reconciliation.** Immediate verification after `/execute` is primary, the scheduled sweep is backup, retry state is persisted (attempts, `next_retry_at`, attempt log), backoff is `min(30 * 2^(n-1), 3600)` seconds without jitter, 36 attempts (about 29 hours) then Requires Review (raised from 12 attempts, about 5 hours, on 2026-12-21). Chosen external scheduler candidate: cron-job.org (free, every minute possible, custom headers; sources and caveats in DEPLOYMENT.md, checked 2026-12-10, not assumed permanent). GitHub Actions is the alternative where a real secret store matters. Neither is configured; Vercel Hobby keeps its daily cron. Approval owner: user (account creation and secret entry).
 
 ### D-09 — Gmail SMTP
 Verify sending limits and test verification and reset emails. Do not expose SMTP credentials to the browser.
 
 ### D-10 — Production terms
 Confirm the intended use is permitted under the chosen Vercel and Supabase plan terms. The initial deployment is a hackathon target, not a claim of unrestricted commercial production suitability.
+
+**Status (2026-12-10): unverified.** Vercel and Supabase plan terms were not reviewed against the intended use. Treat the deployment as a hackathon target only. Approval owner: user.
+
+### D-11 — Phase 4 behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
+- **Draft invoices:** implemented in Phase 6 FEAT-004 (see PAYMENT_FLOWS.md and DATABASE.md). Drafts are private, never payable, never expire, and are published explicitly. There is still no draft editing flow: a merchant cancels a draft and creates a new one.
+- **Token denominated requests:** USDC (no price needed) and, since Phase 6 FEAT-005, any token that passes CoinGecko eligibility with a fresh price (stored as mint, decimals and exact base units; USDC owed recomputed at creation and at each payment start; zero tolerance). The requester is always settled in USDC.
+- **Request payer rules:** a request with a named payer can be read and paid only by that account. A request without a named payer is payable by any signed in account (not by guests). One confirmed payment closes the request.
+- **Order amount rule:** invoices and requests reject an order whose expected USDC output (Jupiter `outAmount`) is below the minimum. The worst case (`otherAmountThreshold`) below the minimum is shown to the payer as an Underpaid risk but is not blocked.
+- **Guest payments:** guest payer authorization is the unguessable payment reference plus the payer wallet signature on the exact ordered transaction. Guests are treated as guests even if signed in on the public invoice route, so these payments do not appear in an account's activity.
+- **Recipient lookup:** username lookup requires a signed in account. Unknown, wallet less and own accounts return the same response. A signed in user can still confirm that a username exists when it is valid, which the payment flow needs. Rate limits apply.
+- **Recipient reference:** stateless HMAC token (10 minute life) keyed from `RATE_LIMIT_SECRET` with a purpose label. Rotating that secret invalidates open references.
+
+### D-12: Phase 5 refund behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
+- **Signer and destination:** the transaction fee payer, token authority and only signer is the wallet that received the original payment (stored on the payment). The destination is the original verified payer wallet (guest wallet for guest payments). The browser sends only a payment reference and an amount.
+- **Reservation:** the refundable amount is the verified received USDC minus refunds that are confirmed, submitted, in review, or still inside a 5 minute signing window. An unsigned refund releases its amount after the window. A refund whose signature never lands releases its amount after its blockhash expires and the backend finds nothing on chain.
+- **Exactness:** a refund is confirmed only when the payer's USDC account gained exactly the refund amount, the merchant's USDC account lost at least that amount, the merchant signed, and the blockhash matches the one the server issued. Any other result goes to Requires review (never auto retried, no automatic refunds).
+- **Payer token account:** if the payer has no USDC account the transaction creates it (idempotent) and the merchant pays the rent (about 0.002 SOL). The merchant is told the lamport amount in the API response. The UI does not display it yet.
+- **Broadcast:** the merchant wallet broadcasts through its own RPC using Wallet Standard `solana:signAndSendTransaction`. The server never submits a refund, so wallets without that feature cannot refund. The signed transaction is not relayed through Paydeck because the spec limits RPC to inspection and verification.
+- **Who sees refunds:** the merchant, the payer account and a guest holding the payment receipt link see the amount, status and signature on the receipt. Wallet addresses of the merchant are not shown to the payer.
+- **Refund of an Underpaid or overpaid payment:** allowed up to the verified received amount. The spec does not say that an invoice becomes unpaid or reopens after a refund. It does not: invoice state is final.
+- **Partial limits:** any amount from 0.000001 USDC up to the remaining refundable amount. No minimum, no per day limit.
+- **Mainnet wallet network note:** the chain id sent to the wallet is `solana:mainnet`.
+
+### D-15: Phase 6 review follow-ups (Kiro, 2026-12-21)
+- **Tolerance ceiling 100 bps.** The product decision is 50 bps. D-06 listed 50 to 100 bps (0.5% to 1%) as the acceptable range, so 100 is the ceiling. At 10000 any positive amount would settle as Paid. Product owner may lower it further.
+- **Retry limit 36 attempts (about 29 hours).** Attempts are spaced by the persisted backoff, so this is close to wall time when a poll or a frequent scheduler runs. With only the Hobby daily cron, attempts happen once a day, so exhaustion takes far longer. Unattended payments still depend on someone polling or on an external scheduler (DEPLOYMENT.md).
+- **Wallet replacement step-up.** A sign in within 15 minutes is required. Not done: a signature from the old wallet (needs a second wallet prompt, and a user who lost the old wallet could not recover), email notification (no mail sender besides Supabase Auth emails), a cool-down for open invoices. These stay open and are listed in HANDOFF.md.
+- **Request status.** The expiry paths skip a request that has a payment in flight and nothing cancels a payment request, so a confirmed payment always finds its request `pending`. Covered by a test.
+- **Synthetic transaction fixtures.** Not fixable here (no mainnet access). Capturing real Jupiter swap transactions is a launch gate in MAINNET_ACCEPTANCE.md and HANDOFF.md.
+
+### D-13: Admin Review dashboard (approved internal feature, Kiro, 2026-12-20)
+- **Authorization:** `admin_users` table, not an env allowlist, so an admin can be disabled without a deploy and the check is auditable in SQL. Non admins get 404. No admin UI to grant admin yet: insert rows with the service role.
+- **Verified successful** never trusts the admin: it re-runs the shared verification and settlement path. If evidence is insufficient or the chain is unreadable, the payment stays in Requires Review and the decision is recorded with that result.
+- **Verified failed** also re-runs verification first. If the chain proves the payment, the result is confirmed. If the chain is temporarily unreadable, it stays in review. Only a permanently unverifiable payment is closed as `failed` (`admin_verified_failed`). The invoice is not released: it stays `processing` (held) because funds may have arrived, and an admin must take a second explicit step, the verified release (`admin_release_failed_invoice`), which needs finalized on-chain failure evidence and a reason. The earlier proof-free `admin_release_held_invoice` was removed on 2026-12-24. The decision and the state change are written in one SQL transaction (`admin_fail_and_record`). The re-verification steps before it (reopen, reconcile) cannot be one transaction because they read the chain; `admin_unrecorded_reverifications` finds any that crashed before a decision row was written.
+- **Unresolved and Potentially suspicious** only append an audit row. The payment stays in Requires Review. The latest decision is shown in the queue.
+- **Out of scope by design:** setting Paid directly, manual invoice settlement, admin refunds.
+
+## D-11 Refund signing for sign only wallets (2026-12-10)
+
+- Options: (a) require `solana:signAndSendTransaction` only; (b) accept `solana:signTransaction` and relay through the server; (c) accept it and broadcast from the browser.
+- Chosen: (a). (b) is a signing relay and is forbidden. (c) needs a public browser RPC endpoint that does not exist and adds an unverified path.
+- Revisit when a mandatory wallet is shown to lack signAndSendTransaction in testing. Approval owner: user.
 
 ## Decision process
 
@@ -83,3 +160,15 @@ For every unresolved item, document:
 - recommended option,
 - approval owner,
 - final decision.
+
+### D-14: Configuration verification and external test status (Kiro, 2026-12-10)
+- **Config check is presence and shape only.** No network call, no value output. A passing check does not prove a key works. Live checks stay blocked until the operator runs them with real credentials.
+- **CoinGecko plan** is inferred from the base URL host (`api.coingecko.com` Demo header, `pro-api.coingecko.com` paid header) because the client already selects the header that way. Any other host is invalid. There is no keyless mode and no default URL (D-01 unchanged).
+- **Jupiter** key and base URL stay optional (keyless tier). **RPC fallback** is optional, must differ from the primary, and is for reads only.
+- **SMTP and the auth redirect allow-list** are Supabase dashboard settings the app cannot read. They are covered by the runbook and manual evidence, never by the config check.
+- **Status vocabulary** for acceptance items is fixed: Completed and tested, Implemented but external testing pending, Blocked by missing credentials or infrastructure, Not implemented. "Completed and tested" means unit or PGlite tests pass and no external system is needed to make the claim.
+
+- **Verified failed invoice release (final hardening).** An admin can release a held invoice only after the backend itself proves the transaction failed at finalized commitment (`POST /api/admin/review/[reference]/release`). The database re-checks state under row locks and rejects stale evidence, so two admins, a paid invoice, a cancelled invoice, another in-flight or settled attempt, or a duplicate cannot produce a second or unsafe release. Admins can never mark Paid. An invoice past its expiry becomes `expired`, never reopened with a new expiry.
+
+## D-16: Scheduler coordination (2026-12-28)
+Payment reconciliation and wallet recovery completion are separate jobs, routes and concurrency groups with no shared locks or `needs`. Immediate reconcile stays primary, scheduled sweeps are backups, backoff and rate limiting are unchanged. Retrying the POST with curl `--retry 2` is accepted because both routes are idempotent. A missing optional `PAYDECK_RECOVERY_URL` produces a warning annotation instead of a silent notice. Details in DEPLOYMENT.md "Scheduling architecture".

@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.*
+!.env.example
+.vercel/
+.DS_Store
+supabase/.temp/
+supabase/.branches/
+
+# local throwaway PostgreSQL for npm run pg:test
+.pg-test/
