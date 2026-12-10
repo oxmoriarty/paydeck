@@ -9,6 +9,7 @@
 - New `tests/unit/wallet-recovery-routes.test.ts` (email-code, email-verify), config check and email wording assertions.
 
 ## 2026-12-26 - Final hardening: GitHub Actions reconcile workflow, docs and acceptance checklist (branch build-paydeck)
+- `.github/workflows/reconcile.yml` now has an independent `recovery` job (own concurrency group `paydeck-recovery`) that calls the wallet recovery completion route every five minutes using the optional secret `PAYDECK_RECOVERY_URL` and `RECONCILE_SECRET`. Skips with a notice when the URL is unset. Vercel daily crons unchanged. No route or SQL changes were needed.
 - New `.github/workflows/reconcile.yml`: `*/5 * * * *` schedule and `workflow_dispatch`, `permissions: {}`, 4 minute timeout, concurrency group without cancellation, one curl step, no third party actions. POSTs to the existing reconcile route with `Authorization: Bearer`, using repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`. Fails clearly on missing secrets, non https URL, no response or non 2xx. No reconciliation logic in Actions.
 - Immediate reconciliation after `/execute`, persisted retries (36 attempts) and the Vercel daily crons are unchanged.
 - New test `tests/unit/reconcile-workflow.test.ts` (adds devDependency `yaml`). actionlint 1.7.7 reported no findings.

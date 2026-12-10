@@ -82,7 +82,7 @@ Run all four before you commit. See `paydeck-spec/TESTING.md` for what the tests
 5. Deploy to Vercel with the variables above, then follow the smoke test in `paydeck-spec/DEPLOYMENT.md`.
 6. Decide the invoice tolerance (D-06).
 7. Test Phantom and Solflare on desktop and mobile, then run one low value Mainnet payment and one refund (D-03, D-04).
-8. Add the GitHub repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET`. The five minute backup workflow `.github/workflows/reconcile.yml` is already in the repository (see `paydeck-spec/DEPLOYMENT.md`).
+8. Add the GitHub repository secrets `PAYDECK_RECONCILE_URL` and `RECONCILE_SECRET` (optionally `PAYDECK_RECOVERY_URL` for five minute wallet recovery completion). The five minute backup workflow `.github/workflows/reconcile.yml` is already in the repository (see `paydeck-spec/DEPLOYMENT.md`).
 
 The exact checklist with expected results is in `paydeck-spec/HANDOFF.md`.
 
