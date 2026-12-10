@@ -14,7 +14,7 @@ export const usernameLoginSchema = z.object({
 
 export const challengeRequestSchema = z.object({
   walletAddress: walletAddressSchema,
-  purpose: z.enum(["signup", "login", "wallet-link"]),
+  purpose: z.enum(["signup", "login", "wallet-replace-old", "wallet-replace-new", "wallet-recovery"]),
 });
 
 export const verifyRequestSchema = z.object({
@@ -34,3 +34,28 @@ export const profileRequestSchema = z.discriminatedUnion("accountType", [
     businessName: z.string().trim().min(1).max(120),
   }),
 ]);
+
+const proofSchema = z.object({
+  challengeId: z.string().uuid(),
+  nonce: z.string().min(16).max(128),
+  signature: z.string().min(80).max(100),
+});
+
+export const replaceRequestSchema = z.object({
+  newWalletAddress: walletAddressSchema,
+  old: proofSchema,
+  new: proofSchema,
+  walletName: z.string().max(60).optional(),
+});
+
+export const recoveryRequestSchema = z.object({ newWalletAddress: walletAddressSchema, proof: proofSchema });
+export const recoveryIdSchema = z.object({ requestId: z.string().uuid() });
+export const emailCodeSchema = z.object({ code: z.string().regex(/^\d{6,8}$/) });
+
+export const recoveryDecisionSchema = z
+  .object({
+    decision: z.enum(["approved", "rejected"]),
+    explanation: z.string().trim().min(10).max(2000),
+    evidenceRefs: z.array(z.string().trim().min(3).max(300)).min(1).max(10),
+  })
+  .strict();

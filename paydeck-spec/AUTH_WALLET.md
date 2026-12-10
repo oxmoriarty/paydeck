@@ -65,24 +65,42 @@ Owner action: run each wallet through connect, message sign, pay, and refund (fu
 
 ## Wallet replacement
 
-Require:
-- authenticated session,
-- fresh proof of control of the current wallet where available,
-- signed challenge from new wallet,
-- uniqueness check,
-- security notification,
-- audit event.
+Two separate flows exist. Neither one costs a fee or touches funds. All challenge checks run on the server.
 
-Implemented (Phase 6, FEAT-006):
-- Session and verified email are required for both the challenge and the verification.
-- The challenge is issued only for an account that already has a wallet, for a new address that is not the current one and not linked to any account. It is bound to that account, expires after 300 seconds and is single use.
-- The server rebuilds the SIWS message and checks domain, nonce, expiry, address and the Ed25519 signature, then calls `replace_wallet`, which consumes the challenge, swaps `wallets.address` and writes the `wallet_replaced` audit row in one transaction. The `wallets` row is the connected wallet and the settlement wallet, so both change together.
-- Existing payments, refunds and invoice snapshots keep the old wallet addresses. Refunds are still signed by the wallet recorded on the original payment, so a merchant who replaced a wallet must still hold the old wallet to refund older payments.
-- Not implemented: fresh proof of control of the old wallet (would block recovery of a lost wallet), and a security notification email (no SMTP configured yet). The audit row is the only record. No admin recovery path exists.
-- Payments already started to the old wallet when the replacement happens keep their snapshot and settle to the old wallet.
-- Verified on PGlite only. No live wallet signature was tested.
+### A. Normal replacement (two signatures)
 
-If old wallet is inaccessible, provide a documented support/recovery process. Do not invent an admin recovery mechanism that bypasses ownership checks.
+Needs a session with verified email, a sign in within the last 15 minutes, a signature from the CURRENT linked wallet and a separate signature from the NEW wallet.
+- `POST /api/wallet/challenge` with purpose `wallet-replace-old` is issued only for the address currently linked to the account (read from the database). Purpose `wallet-replace-new` is issued for an address that is not the current one and not linked to any account.
+- Each challenge is bound to the account, one wallet address, the purpose, the domain and URI (`SIWS_DOMAIN`, `SIWS_URI`), expires after 300 seconds, carries a random nonce stored only as a keyed hash and is single use.
+- `POST /api/wallet/replace` takes `{ newWalletAddress, old: {challengeId, nonce, signature}, new: {...}, walletName? }`. The server rebuilds both messages and verifies both Ed25519 signatures (`replaceWalletTwoSignature` in `src/server/services/wallet-change.ts`), then `replace_wallet` locks both challenges, checks account, address, purpose and expiry again, consumes both and swaps the address in one transaction. Any failure spends nothing.
+- The previous single signature `wallet-link` purpose is no longer accepted for challenges. `replace_wallet` has a new signature (migration `20261223000000`).
+- Replayed, expired, cross account, wrong purpose and wrong address challenges are rejected. A client supplied address is never trusted without the matching signature.
+
+### B. Lost wallet recovery (48 hour cooldown)
+
+For a user who can no longer sign with the current wallet. Steps:
+1. Sign in to the existing account and 2. sign in fresh (within 15 minutes).
+3. Prove access to the REGISTERED email. `POST /api/wallet/recovery/email-code` asks Supabase Auth to send a one time code to the email on the signed in account (the address is never taken from the request, so nothing is revealed about other emails). `POST /api/wallet/recovery/email-verify` checks the code and records a 15 minute, single use proof (`wallet_recovery_email_checks`). The code email uses the Supabase project's SMTP and its template must include the `{{ .Token }}` code.
+4. and 5. Connect the proposed wallet and sign a `wallet-recovery` challenge with it.
+6. `POST /api/wallet/recovery/request` creates a PENDING `wallet_recovery_requests` row. The wallet does not change.
+7. A security email to the registered email is sent (see Email delivery below).
+8. The 48 hour cooldown starts (`completes_at = requested_at + 48 hours`, enforced by a check constraint).
+9. `POST /api/wallet/recovery/cancel` cancels at any time while pending.
+10. `POST /api/wallet/recovery/complete` (the owner) or the scheduled `GET|POST /api/internal/wallet-recovery/complete` (daily cron, same bearer secret as reconcile) completes only after 48 hours. `complete_wallet_recovery` re-checks status, cooldown, merchant review, that the linked wallet is still the one recorded at request time and that the new address is still free, and the service re-verifies the stored ownership signature. It then swaps the wallet, marks the request completed, deletes the account's `auth.sessions` (all sessions are signed out) and writes audit rows, in one transaction.
+
+Safeguards:
+- One pending request per account (partial unique index plus a wallet row lock).
+- Nothing activates on request. No admin function sets a wallet. Admins can only approve or reject a merchant request, and an approval does not shorten the cooldown. Admins cannot review their own account.
+- Audit events: `wallet_recovery_requested`, `wallet_recovery_cancelled`, `wallet_recovery_review_approved` or `_rejected` (admin), `wallet_recovery_approved`, `wallet_recovery_completed`, `wallet_recovery_rejected`.
+- Merchant accounts need an admin decision (`admin_users`, `review_wallet_recovery`, route `POST /api/admin/wallet-recovery/[id]/decision`, queue `GET /api/admin/wallet-recovery`). The explanation (10 to 2000 characters) and 1 to 10 evidence references are mandatory and stored in the append only `wallet_recovery_decisions`. There is no admin page for this yet, only the API.
+- No private keys or seed phrases are stored. The request stores the public ownership message and the signature of the new wallet.
+- The username, profile, history and merchant identity are never modified. Payments, refunds and in flight payment attempts keep their recipient snapshot and settle to the wallet they were created for. Existing invoices and payment requests have no recipient snapshot. They resolve the merchant wallet when a payer starts a payment, so an unpaid invoice with no payment started yet is paid to the new wallet after replacement. Historical records keep the original addresses, and `audit_events` keeps the old and new address.
+- Wallet addresses stay unique across accounts (`wallets.address` unique constraint, re-checked at request and completion).
+
+### Email delivery for recovery notices
+Paydeck has no email service of its own beyond Supabase Auth. Security notifications use SMTP through `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` (server environment, never client). When any of them is missing the notice status is `not_configured`, the API response and the settings page say that no email was sent, and nothing claims delivery. `sent` means the SMTP server accepted the message. Delivery in production requires the owner to set these variables (for example a Gmail app password) and is not tested here. The status is stored on the request (`request_notification`, `completion_notification`).
+
+Existing limitations: payments already started to the old wallet settle to the old wallet. A merchant must still hold the old wallet to refund older payments. Verified on PGlite only. No live wallet signature, SMTP or Supabase Auth code was tested.
 
 ## Email delivery
 

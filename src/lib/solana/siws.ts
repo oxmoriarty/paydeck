@@ -1,7 +1,13 @@
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 
-export type SiwsPurpose = "signup" | "login" | "wallet-link";
+export type SiwsPurpose =
+  | "signup"
+  | "login"
+  | "wallet-link"
+  | "wallet-replace-old"
+  | "wallet-replace-new"
+  | "wallet-recovery";
 
 export const CHALLENGE_TTL_SECONDS = 300;
 
@@ -20,6 +26,12 @@ const STATEMENTS: Record<SiwsPurpose, string> = {
   signup: "Link this wallet to your Paydeck account. This does not authorize any payment.",
   login: "Sign in to Paydeck with this wallet. This does not authorize any payment.",
   "wallet-link": "Replace the wallet linked to your Paydeck account. This does not authorize any payment.",
+  "wallet-replace-old":
+    "Confirm with your CURRENT wallet that you want to replace the wallet linked to your Paydeck account. This does not authorize any payment and costs no fee.",
+  "wallet-replace-new":
+    "Confirm with the NEW wallet that it is yours and should replace the wallet linked to your Paydeck account. This does not authorize any payment and costs no fee.",
+  "wallet-recovery":
+    "Prove you control this wallet so it can replace the wallet linked to your Paydeck account after a 48 hour waiting period. This does not authorize any payment and costs no fee.",
 };
 
 /**

@@ -1,5 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "crons": [{ "path": "/api/internal/payments/reconcile", "schedule": "0 4 * * *" }]
+  "crons": [
+    {
+      "path": "/api/internal/payments/reconcile",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/internal/wallet-recovery/complete",
+      "schedule": "30 4 * * *"
+    }
+  ]
 }

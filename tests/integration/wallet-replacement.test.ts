@@ -31,7 +31,7 @@ const repo: ChallengeRepo = {
     return { ...row, expires_at: new Date(row.expires_at + "Z").toISOString(), created_at: new Date(row.created_at + "Z").toISOString() };
   },
   async consume() {
-    throw new Error("wallet-link challenges are consumed by replace_wallet");
+    throw new Error("replacement challenges are consumed by replace_wallet");
   },
 };
 
@@ -41,15 +41,21 @@ beforeAll(async () => {
 });
 
 async function challengeFor(userId: string, address: string, now?: Date) {
-  return issueChallenge({ repo, config, address, purpose: "wallet-link", userId, now });
+  return issueChallenge({ repo, config, address, purpose: "wallet-replace-new", userId, now });
 }
 
+/**
+ * The SQL function takes two challenges (current wallet and new wallet). Signature checks happen in the
+ * service layer (see wallet-change.test.ts), so here the old wallet challenge is issued for the current address.
+ */
 async function replace(userId: string, c: { challengeId: string; nonce: string }, address: string) {
+  const cur = (await as<{ address: string }>(db, svc, "select address from wallets where user_id=$1", [userId]))[0].address;
+  const old = await issueChallenge({ repo, config, address: cur, purpose: "wallet-replace-old", userId });
   const rows = await as<{ r: { status: string } }>(
     db,
     svc,
-    "select public.replace_wallet(p_user_id := $1, p_challenge_id := $2, p_nonce_hash := $3, p_new_address := $4, p_wallet_name := 'Test', p_ip_hash := 'iphash') as r",
-    [userId, c.challengeId, nonceHash(config.secret, c.nonce), address],
+    "select public.replace_wallet(p_user_id := $1, p_old_challenge_id := $2, p_old_nonce_hash := $3, p_new_challenge_id := $4, p_new_nonce_hash := $5, p_new_address := $6, p_wallet_name := 'Test', p_ip_hash := 'iphash') as r",
+    [userId, old.challengeId, nonceHash(config.secret, old.nonce), c.challengeId, nonceHash(config.secret, c.nonce), address],
   );
   return rows[0].r.status;
 }
@@ -58,7 +64,7 @@ const currentAddress = async (userId: string) => (await as<{ address: string }>(
 
 async function fullFlow(userId: string, w = kp()) {
   const c = await challengeFor(userId, w.address);
-  const v = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-link"] });
+  const v = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-replace-new"] });
   return { c, v, w };
 }
 
@@ -88,11 +94,11 @@ describe("wallet replacement", () => {
   it("rejects an invalid signature in verification", async () => {
     const w = kp();
     const c = await challengeFor(IDS.other, w.address);
-    const bad = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(kp().k, c.message), deferConsumeFor: ["wallet-link"] });
+    const bad = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(kp().k, c.message), deferConsumeFor: ["wallet-replace-new"] });
     expect(bad.ok).toBe(false);
-    const wrongDomain = await verifyChallenge({ repo, config: { ...config, domain: "evil.example" }, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-link"] });
+    const wrongDomain = await verifyChallenge({ repo, config: { ...config, domain: "evil.example" }, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-replace-new"] });
     expect(wrongDomain.ok).toBe(false);
-    const wrongNonce = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: "x".repeat(32), signature: sign(w.k, c.message), deferConsumeFor: ["wallet-link"] });
+    const wrongNonce = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: "x".repeat(32), signature: sign(w.k, c.message), deferConsumeFor: ["wallet-replace-new"] });
     expect(wrongNonce.ok).toBe(false);
   });
 
@@ -100,7 +106,7 @@ describe("wallet replacement", () => {
     const w = kp();
     const old = new Date(Date.now() - 3_600_000);
     const c = await challengeFor(IDS.other, w.address, old);
-    const v = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-link"] });
+    const v = await verifyChallenge({ repo, config, address: w.address, challengeId: c.challengeId, nonce: c.nonce, signature: sign(w.k, c.message), deferConsumeFor: ["wallet-replace-new"] });
     expect(v.ok).toBe(false);
     const before = await currentAddress(IDS.other);
     expect(await replace(IDS.other, c, w.address)).toBe("challenge_invalid");
@@ -129,7 +135,7 @@ describe("wallet replacement", () => {
     const c = await challengeFor(IDS.other, w.address);
     for (const role of ["anon", "authenticated"] as const) {
       await expectDenied(
-        as(db, { role, userId: IDS.other }, "select public.replace_wallet($1,$2,$3,$4)", [IDS.other, c.challengeId, nonceHash(config.secret, c.nonce), w.address]),
+        as(db, { role, userId: IDS.other }, "select public.replace_wallet($1::uuid,$2::uuid,$3,$4::uuid,$5,$6)", [IDS.other, c.challengeId, nonceHash(config.secret, c.nonce), c.challengeId, nonceHash(config.secret, c.nonce), w.address]),
       );
     }
   });

@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     if (existing) return errors.forbidden();
     userId = user.id;
   }
-  if (purpose === "wallet-link") {
+  if (purpose === "wallet-replace-old" || purpose === "wallet-replace-new" || purpose === "wallet-recovery") {
     const user = await currentUser();
     if (!user) return errors.unauthorized();
     if (!isEmailVerified(user)) return errors.forbidden();
@@ -50,9 +50,14 @@ export async function POST(request: Request) {
     const db = adminClient();
     const { data: current } = await db.from("wallets").select("address").eq("user_id", user.id).maybeSingle();
     if (!current) return errors.forbidden();
-    const { data: taken } = await db.from("wallets").select("id").eq("address", walletAddress).maybeSingle();
-    if (current.address === walletAddress || taken) {
-      return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);
+    if (purpose === "wallet-replace-old") {
+      // The old wallet challenge is only ever issued for the wallet currently linked to this account.
+      if (current.address !== walletAddress) return errors.forbidden();
+    } else {
+      const { data: taken } = await db.from("wallets").select("id").eq("address", walletAddress).maybeSingle();
+      if (current.address === walletAddress || taken) {
+        return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);
+      }
     }
     userId = user.id;
   }

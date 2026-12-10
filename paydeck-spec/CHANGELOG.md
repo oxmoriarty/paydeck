@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23 - Final hardening: two signature wallet replacement and 48 hour wallet recovery (branch build-paydeck)
+- Normal replacement now needs a signature from the current wallet and one from the new wallet, plus a sign in within 15 minutes. New route `POST /api/wallet/replace`. Challenge purposes `wallet-replace-old` and `wallet-replace-new` replace `wallet-link`. `replace_wallet` takes two challenges and spends both with the wallet swap in one transaction (migration `20261223000000`).
+- Lost wallet recovery: registered email code check, new wallet signature, pending request, 48 hour cooldown, cancel, completion by the owner or a daily cron (`/api/internal/wallet-recovery/complete`), session revocation, audit rows, merchant accounts need an admin decision with evidence (API only, no admin page yet). Never activates on request.
+- Security notifications go through SMTP (`SMTP_*` variables, `nodemailer`). Without SMTP the status is `not_configured` and the UI and API say so. Real delivery was not tested.
+- Settings page: two step replace flow and a recovery section (start, pending view, cancel, complete).
+- Existing `tests/integration/wallet-replacement.test.ts` was updated only to the new `replace_wallet` signature and new purposes (the requirement changed from one to two signatures). No assertion was removed. New tests: `tests/integration/wallet-change.test.ts` (16), `tests/unit/security-email.test.ts` (3).
+- Unpaid invoices and payment requests have no recipient snapshot, so they pay the wallet that is current when a payment starts. Started payments keep their recipient.
+
 ## 2026-12-22 - Final hardening: verified failed invoice release (branch build-paydeck)
 - New admin route `POST /api/admin/review/[reference]/release` and Admin Review UI card "Release held invoice" (reason textarea, confirmation dialog, success and error feedback).
 - The backend re-reads the transaction at finalized commitment itself. Only a finalized transaction with `meta.err` set, the matching signature and no contradicting signature status is conclusive. RPC timeout, missing, pending, unconfirmed or ambiguous results never count as failure and change nothing (503 for unavailable RPC, 409 otherwise).

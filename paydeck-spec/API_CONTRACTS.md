@@ -20,14 +20,14 @@ Never return the resolved email.
 ### `POST /api/wallet/challenge`
 Request:
 ```json
-{ "walletAddress": "base58-public-key", "purpose": "signup|login|wallet-link" }
+{ "walletAddress": "base58-public-key", "purpose": "signup|login|wallet-replace-old|wallet-replace-new|wallet-recovery" }
 ```
 Response contains a short-lived message/challenge payload and expiry. Do not expose nonce reuse.
-For `wallet-link`: requires a session and verified email (401 or 403 otherwise). Returns 409 `wallet_unavailable` when the address is the current wallet or linked to any account. Same origin and rate limits as other purposes.
+For `wallet-replace-old`, `wallet-replace-new` and `wallet-recovery`: requires a session, verified email and a sign in within 15 minutes (401, 403 or 403 `reauth_required`). `wallet-replace-old` is only issued for the current wallet. See AUTH_WALLET.md for `POST /api/wallet/replace` and `/api/wallet/recovery/*`. Returns 409 `wallet_unavailable` when the address is the current wallet or linked to any account. Same origin and rate limits as other purposes.
 
 ### `POST /api/wallet/verify`
 Request contains wallet address, challenge ID, and signature. Backend verifies domain, nonce, purpose, expiry, and signature, then atomically consumes challenge.
-For `wallet-link`, the session user must be the account the challenge was issued to. Success returns `{ "ok": true }` after the wallet is replaced. Failures: 400 `verification_failed` (bad signature, expired, reused, wrong account), 409 `wallet_unavailable`. No 501 remains. Responses are generic and never include the old or new address of another account.
+`/api/wallet/verify` handles signup and login only. Replacement and recovery challenges are never spent there. Previously, for `wallet-link`, success returned `{ "ok": true }` after the wallet was replaced. Replace and recovery failures: 400 `verification_failed` (bad signature, expired, reused, wrong account), 409 `wallet_unavailable`. No 501 remains. Responses are generic and never include the old or new address of another account.
 
 ## Recipient resolution
 
