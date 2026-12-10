@@ -1,0 +1,50 @@
+export interface RateLimitStore {
+  /** Returns true when the call is within the limit. */
+  hit(key: string, windowSeconds: number, max: number): Promise<boolean>;
+}
+
+/** Single process store for local development and tests. Not shared across serverless instances. */
+export class MemoryRateLimitStore implements RateLimitStore {
+  private counters = new Map<string, { windowStart: number; hits: number }>();
+  constructor(private now: () => number = () => Date.now()) {}
+
+  async hit(key: string, windowSeconds: number, max: number): Promise<boolean> {
+    const windowMs = windowSeconds * 1000;
+    const windowStart = Math.floor(this.now() / windowMs) * windowMs;
+    const entry = this.counters.get(key);
+    if (!entry || entry.windowStart !== windowStart) {
+      this.counters.set(key, { windowStart, hits: 1 });
+      return max >= 1;
+    }
+    entry.hits += 1;
+    return entry.hits <= max;
+  }
+}
+
+export type RateLimitPolicy = { name: string; windowSeconds: number; max: number };
+
+export const POLICIES = {
+  usernameLoginIp: { name: "username-login-ip", windowSeconds: 600, max: 20 },
+  usernameLoginAccount: { name: "username-login-account", windowSeconds: 600, max: 8 },
+  walletChallengeIp: { name: "wallet-challenge-ip", windowSeconds: 600, max: 30 },
+  walletChallengeWallet: { name: "wallet-challenge-wallet", windowSeconds: 600, max: 10 },
+  walletVerifyIp: { name: "wallet-verify-ip", windowSeconds: 600, max: 30 },
+  usernameAvailability: { name: "username-availability", windowSeconds: 60, max: 30 },
+  onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
+} as const satisfies Record<string, RateLimitPolicy>;
+
+/**
+ * Checks every (policy, subject) pair. Subjects are hashed or already opaque
+ * identifiers, never raw emails. Returns false if any limit is exceeded.
+ */
+export async function checkRateLimits(
+  store: RateLimitStore,
+  checks: Array<{ policy: RateLimitPolicy; subject: string }>,
+): Promise<boolean> {
+  let allowed = true;
+  for (const { policy, subject } of checks) {
+    const ok = await store.hit(`${policy.name}:${subject}`, policy.windowSeconds, policy.max);
+    if (!ok) allowed = false;
+  }
+  return allowed;
+}

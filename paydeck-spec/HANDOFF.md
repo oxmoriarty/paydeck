@@ -86,3 +86,47 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Push to `main` only after phase-wide verification.
 - Record commit hashes and verification evidence.
 - If another agent has changed the same area, reconcile before editing.
+
+## Handoff log
+
+### Kiro, Phase 0 and Phase 1 (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Stage: Phase 0 and Phase 1.
+- Branch: `build-paydeck`. Repository: oxmoriarty/paydeck. Commit hash: see `git log` (local commit, not pushed).
+
+**Completed:** repository scaffold, Supabase migration with RLS, email/password and username auth, SIWS challenge and verify, five step onboarding, audit events, rate limiting, tests.
+
+**Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (69 tests: RLS, DB functions, SIWS, rate limit, schemas, username), `npm run build`. All passed.
+
+**Provider and tooling evidence**
+- CoinGecko MCP (`https://mcp.api.coingecko.com/mcp`, configured in `.kiro/settings/mcp.json`): reachable on 2026-12-10. `initialize` returned server `coingecko_coingecko_typescript_api` 8.3.1 with tools `search_docs` and `execute`. A live `execute` call `client.simple.price.get({ids:"usd-coin", vs_currencies:"usd,ngn,eur"})` returned usd 0.999823, ngn 1365.01, eur 0.920074. Limitation: Kiro native MCP tool calls were not available in this sub-agent session, so calls were made as direct JSON-RPC (Streamable HTTP) to the same server. No API key was used.
+- CoinGecko Docs MCP (`https://docs.coingecko.com/mcp`): reachable. Tool `search_coingecko_api` returned the Onchain Price reference page (https://docs.coingecko.com/reference/onchain-price-overview), which carries a plan badge (Analyst+ and above for that endpoint family per the page header). Plan access for each endpoint must be read again before Phase 2.
+- CoinGecko Agent Skill: present at `.kiro/skills/coingecko/SKILL.md` (read, front matter and guidance only). It tells agents to read live docs for every request.
+- CoinGecko API plan and endpoints: unverified. No key. Gate D-01.
+- Jupiter API: not touched (Phase 3).
+- RPC provider: none selected (D-02). The public mainnet RPC was used once for the USDC mint check.
+- Wallets and devices tested: none. Wallet Standard code paths are written but untested against Phantom or Solflare.
+- USDC mint and program: verified, see DECISIONS.md D-05.
+
+**Issues and risks**
+- No Supabase project exists, so Auth, SMTP, and the session cookie flows are untested live. RLS and SQL functions were tested on PGlite with a shim for `auth.users` and `auth.uid()`. Re-run the same migration and equivalent checks on a real Supabase project before release.
+- Wallet login creates a session by `admin.generateLink({type:"magiclink"})` then server side `verifyOtp` with the hashed token. This is unverified against a live project. Check it first once Supabase is available.
+- `username-login` runs a dummy sign in for unknown usernames to match timing. This spends Supabase Auth rate limit and should be reviewed.
+- Rate limit store is Postgres backed (`consume_rate_limit`). The in memory store is used only when `NODE_ENV` is not production and no service role key is set.
+- `wallet-link` (wallet replacement) is not implemented. It returns 501 from both wallet routes.
+- Payment statuses, invoice statuses, and the payment state transition map are not defined in the spec and are plain text columns. Defined in Phase 3 and 4.
+- CSP allows inline scripts (Next.js inline bootstrap). Tighten with nonces during hardening.
+
+**Decisions required from the user:** D-01 (CoinGecko key and plan), D-02 (RPC provider), D-06 (invoice tolerance), D-09 (Gmail SMTP), D-10.
+
+**User needed steps before live use**
+1. Create a Supabase project, apply `supabase/migrations/*.sql`, set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN`, `SIWS_URI`, `RATE_LIMIT_SECRET` (at least 16 random characters) in `.env.local` and Vercel.
+2. In Supabase Auth settings add `<app url>/auth/callback` to the redirect allow list, enable email confirmation, and configure custom SMTP (Gmail).
+3. Test signup, verify, login, reset, and wallet link with Phantom and Solflare.
+4. Provide a CoinGecko API key to start Phase 2.
+
+### Next checkpoint
+- Exact next task: Phase 2, CoinGecko adapter and token eligibility.
+- Preconditions: CoinGecko key and plan confirmed (D-01).
+- Expected tests: adapter response validation, cache, stale data, eligibility thresholds.
+- Stop conditions: required endpoint unavailable on the user's plan.

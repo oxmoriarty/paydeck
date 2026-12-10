@@ -43,6 +43,8 @@ This document records approved decisions and gates that remain to be verified.
 These are explicit gates, not permission to guess.
 
 ### D-01 — CoinGecko API access
+**Status (2026-12-10): unverified.** No API key exists. The keyless CoinGecko MCP returned a `simple/price` result for `usd-coin` in usd, ngn and eur, which suggests those vs_currencies work on that path, but plan, onchain endpoint access, rate limits and cache rules are not verified. Needs the user's key (Phase 2 gate).
+
 Verify the user's actual plan, API key type, supported endpoints, rate limits, cache rules, and whether required Solana on-chain endpoints and fiat currencies are available without a paid upgrade. If an endpoint is unavailable, stop and present options. Do not substitute Jupiter or RPC market data.
 
 ### D-02 — Solana RPC provider
@@ -55,7 +57,9 @@ Choose the current maintained Solana Kit/Wallet Standard integration after verif
 Verify the current `/order` request/response and `/execute` schemas. Confirm `receiver` behavior and associated token account handling with current official docs and a low-value Mainnet transaction. Do not assume an untested field or flow.
 
 ### D-05 — USDC mint
-Use the canonical Solana Mainnet USDC mint from an authoritative source and configure it explicitly. Do not accept a symbol-only match. Verify token program and mint address.
+**Status (2026-12-10): verified.** Mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` is listed for Solana on Circle's official USDC contract address page (https://developers.circle.com/stablecoins/usdc-contract-addresses). A Solana mainnet `getAccountInfo` call (jsonParsed) on the public RPC returned owner `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` (the classic SPL Token program, not Token-2022), `decimals` 6, type `mint`. Both values are set in `.env.example`. Mint and program are public, not secrets. Approval owner: user (confirm).
+
+Original requirement: use the canonical Solana Mainnet USDC mint from an authoritative source and configure it explicitly. Do not accept a symbol-only match. Verify token program and mint address.
 
 ### D-06 — Minimum acceptable invoice settlement
 Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.

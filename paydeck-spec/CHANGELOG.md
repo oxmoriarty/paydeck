@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 - Phase 0 and Phase 1 implementation (branch build-paydeck)
+- Scaffolded the app at the repo root: Next.js 16.5, React 19, TypeScript 6, Tailwind 4, Lucide, Supabase JS and SSR, Zod, tweetnacl, bs58, Wallet Standard packages, Vitest 5, PGlite (test only). Exact versions are in `package-lock.json`.
+- Added `supabase/migrations/20261211000000_foundation.sql`: all DATABASE.md core tables, `audit_events`, `rate_limit_counters`, RLS on every table, column level grants, atomic `consume_wallet_challenge` and `consume_rate_limit` functions.
+- Added email/password signup, email or username login, password reset, SIWS challenge and verify, five step onboarding, audit events, database backed rate limiting, security headers.
+- Added unit and integration tests (RLS, SIWS, rate limits, challenge consumption).
+- Recorded USDC mint and token program verification (D-05) and CoinGecko tooling evidence.
+- Wallet replacement (`wallet-link` purpose) is not implemented and returns 501.
+
 ## 2026-12-10 — Product named Paydeck
 - Approved Paydeck as the official product name.
 - Updated product identity and branding references across the specification.
