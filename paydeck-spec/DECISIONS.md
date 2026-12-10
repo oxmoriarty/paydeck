@@ -1,0 +1,85 @@
+# Architecture Decision Record
+
+This document records approved decisions and gates that remain to be verified.
+
+## Approved decisions
+
+| Area | Decision |
+|---|---|
+| Product name | Paydeck |
+| Product | Universal non-custodial Solana payments |
+| Network | Solana Mainnet |
+| Wallet custody | External wallets only; no app custody |
+| Account model | One account with Personal or Merchant type |
+| Wallet count | One verified wallet per account |
+| Settlement asset | USDC |
+| Settlement destination | Connected recipient wallet |
+| Market data | CoinGecko exclusively |
+| Swap execution | Jupiter Swap API V2 `/order` + `/execute` |
+| On-chain verification | Solana RPC, independently in backend |
+| Custom program | None |
+| Solana Pay | Excluded from v1 |
+| Username | Unique identity mapped server-side to verified wallet |
+| Fiat denominations | NGN, USD, EUR |
+| Invoices | One successful transaction per invoice |
+| Partial invoice payments | Not supported |
+| Underpayment | Record Underpaid; no top-up; funds remain received |
+| Overpayment | Accepted; full output delivered to merchant |
+| Refunds | Separate merchant-initiated full or partial USDC transaction |
+| Guest checkout | Merchant invoices only |
+| Authentication | Email/password, username/password, SIWS |
+| Database/auth | Supabase Auth + PostgreSQL + RLS |
+| Email | Gmail SMTP through Supabase custom SMTP |
+| Hosting | Vercel for hackathon |
+| UI stack | Next.js, React, TypeScript, Tailwind, Lucide |
+| UI brand | Charcoal/zinc/cyber lime/sky cyan/white/warm gray |
+| Wallets | Phantom and Solflare mandatory; Jupiter Wallet, Backpack, Trust Wallet targets |
+| Coinbase Wallet | Removed from target list |
+| Token-2022 | Extension detection and compatibility verification |
+| Agent workflow | Kiro build; Antigravity verify/fix; Codex UI polish; Kiro + Antigravity final regression |
+
+## Decisions requiring implementation-time verification
+
+These are explicit gates, not permission to guess.
+
+### D-01 — CoinGecko API access
+Verify the user's actual plan, API key type, supported endpoints, rate limits, cache rules, and whether required Solana on-chain endpoints and fiat currencies are available without a paid upgrade. If an endpoint is unavailable, stop and present options. Do not substitute Jupiter or RPC market data.
+
+### D-02 — Solana RPC provider
+Select a provider only after confirming a genuinely usable free tier with no card requirement. Record rate limits, transaction-history availability, commitment support, and reliability. Configure primary and fallback if both are acceptable. Public RPC may be used for development testing but not assumed suitable for deployment.
+
+### D-03 — Wallet library compatibility
+Choose the current maintained Solana Kit/Wallet Standard integration after verifying current official documentation and support for the five target wallets. Test desktop and mobile separately. Phantom and Solflare are release-blocking mandatory wallets.
+
+### D-04 — Jupiter receiver flow
+Verify the current `/order` request/response and `/execute` schemas. Confirm `receiver` behavior and associated token account handling with current official docs and a low-value Mainnet transaction. Do not assume an untested field or flow.
+
+### D-05 — USDC mint
+Use the canonical Solana Mainnet USDC mint from an authoritative source and configure it explicitly. Do not accept a symbol-only match. Verify token program and mint address.
+
+### D-06 — Minimum acceptable invoice settlement
+Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.
+
+### D-07 — CoinGecko data-to-fiat calculation
+Document which supported CoinGecko endpoints and currency conversion rates are used for NGN, USD, and EUR. Validate timestamps and stale-data behavior. Do not assume every endpoint supports all currencies directly.
+
+### D-08 — Background reconciliation
+Select a no-cost scheduling/reconciliation mechanism compatible with deployment limits. If no reliable scheduled execution is available, implement a safe user-triggered/server-triggered reconciliation fallback and document the operational limitation.
+
+### D-09 — Gmail SMTP
+Verify sending limits and test verification and reset emails. Do not expose SMTP credentials to the browser.
+
+### D-10 — Production terms
+Confirm the intended use is permitted under the chosen Vercel and Supabase plan terms. The initial deployment is a hackathon target, not a claim of unrestricted commercial production suitability.
+
+## Decision process
+
+For every unresolved item, document:
+- evidence and official source,
+- date checked,
+- options considered,
+- cost/card requirements,
+- technical and product impact,
+- recommended option,
+- approval owner,
+- final decision.

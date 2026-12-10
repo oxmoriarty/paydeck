@@ -1,0 +1,196 @@
+# Database Schema and RLS Specification
+
+## General rules
+
+- Use UUID primary keys unless a field needs a deterministic external identifier.
+- Store money and token quantities as integer base units or exact decimal/numeric values. Never use binary floating-point for settlement arithmetic.
+- Store timestamps as `timestamptz` in UTC.
+- Enforce uniqueness and state invariants in the database where possible.
+- Every user-owned table must have RLS enabled.
+- Service-role credentials must remain server-side. Never expose the Supabase service role key to clients.
+- Use migrations committed to version control. Do not make undocumented dashboard-only schema changes.
+
+## Core tables
+
+### `profiles`
+- `id uuid primary key references auth.users(id) on delete cascade`
+- `username text not null unique`
+- `account_type text not null check in ('personal','merchant')`
+- `display_name text`
+- `avatar_url text null`
+- `created_at`, `updated_at`
+- `username_normalized text not null unique` (lowercase canonical form)
+
+### `wallets`
+- `id uuid primary key`
+- `user_id uuid not null unique references profiles(id)`
+- `address text not null unique`
+- `chain text not null default 'solana-mainnet'`
+- `verified_at timestamptz not null`
+- `wallet_standard_name text null`
+- `created_at`, `updated_at`
+
+One wallet per account. The wallet is both the user's connected wallet and USDC settlement destination.
+
+### `merchant_profiles`
+- `user_id uuid primary key references profiles(id)`
+- `business_name text not null`
+- `business_description text null`
+- `support_email text null`
+- `logo_url text null`
+- `created_at`, `updated_at`
+
+Only merchant accounts may access merchant profile records. Keep collected data minimal.
+
+### `payment_requests`
+- `id uuid primary key`
+- `reference text not null unique`
+- `requester_user_id uuid not null references profiles(id)`
+- `payer_username text null`
+- `amount_value numeric(38, 18) not null`
+- `currency_code text not null`
+- `amount_mode text not null check in ('fiat','token')`
+- `description text null`
+- `expires_at timestamptz not null`
+- `status text not null`
+- `created_at`, `updated_at`
+
+Validate allowed fiat currencies and token-denominated request semantics in server logic.
+
+### `invoices`
+- `id uuid primary key`
+- `reference text not null unique`
+- `merchant_user_id uuid not null references profiles(id)`
+- `description text not null`
+- `amount_minor bigint not null`
+- `currency_code text not null check in ('NGN','USD','EUR')`
+- `settlement_target_usdc_base_units numeric(38,0) not null`
+- `minimum_settlement_usdc_base_units numeric(38,0) not null`
+- `status text not null`
+- `expires_at timestamptz not null`
+- `consumed_by_payment_id uuid null`
+- `created_at`, `updated_at`
+
+`amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The default minimum settlement tolerance is an unresolved gate; do not hardcode a product assumption until approved.
+
+### `payments`
+- `id uuid primary key`
+- `reference text not null unique`
+- `payer_user_id uuid null references profiles(id)` (null for guest)
+- `payer_wallet_address text not null`
+- `recipient_user_id uuid null references profiles(id)`
+- `recipient_wallet_address text not null`
+- `invoice_id uuid null references invoices(id)`
+- `payment_request_id uuid null references payment_requests(id)`
+- `input_mint text not null`
+- `input_token_program text not null`
+- `input_amount_base_units numeric(38,0) null`
+- `output_mint text not null`
+- `output_token_program text not null`
+- `output_amount_base_units numeric(38,0) null`
+- `output_usdc_value numeric(38,0) null`
+- `fiat_currency text null`
+- `fiat_amount_minor bigint null`
+- `jupiter_request_id text null`
+- `transaction_signature text null unique`
+- `payment_status text not null`
+- `verification_status text not null`
+- `submitted_at`, `confirmed_at`, `finalized_at`
+- `failure_code text null`
+- `failure_detail_safe text null`
+- `created_at`, `updated_at`
+
+Do not store secrets or full signed transaction payloads longer than necessary. If a temporary payload must be retained for recovery, define strict retention and access controls.
+
+### `payment_events`
+- `id uuid primary key`
+- `payment_id uuid not null references payments(id)`
+- `event_type text not null`
+- `from_status text null`
+- `to_status text null`
+- `metadata jsonb not null default '{}'`
+- `created_at`
+
+Append-only audit history. Restrict metadata to non-secret values.
+
+### `refunds`
+- `id uuid primary key`
+- `original_payment_id uuid not null references payments(id)`
+- `merchant_user_id uuid not null references profiles(id)`
+- `recipient_wallet_address text not null`
+- `amount_usdc_base_units numeric(38,0) not null`
+- `transaction_signature text unique null`
+- `status text not null`
+- `created_at`, `updated_at`
+
+Refunds are independent new transactions. Support full or partial amounts within verified received USDC balance. The merchant signs the outgoing transaction.
+
+### `wallet_challenges`
+- `id uuid primary key`
+- `wallet_address text not null`
+- `nonce_hash text not null unique`
+- `domain text not null`
+- `purpose text not null`
+- `expires_at timestamptz not null`
+- `consumed_at timestamptz null`
+- `created_at`
+
+Store only a nonce hash where practical. Challenges are single-use and short-lived.
+
+### `token_eligibility_snapshots`
+- `id uuid primary key`
+- `mint_address text not null`
+- `coingecko_asset_id text null`
+- `price_usd numeric(38,18) not null`
+- `liquidity_usd numeric(38,18) not null`
+- `volume_24h_usd numeric(38,18) not null`
+- `market_data_at timestamptz not null`
+- `eligibility_status text not null`
+- `rejection_reasons jsonb not null default '[]'`
+- `created_at`
+
+Cache/snapshot only what is needed for traceability. Do not treat a snapshot as permanent eligibility.
+
+### `idempotency_records`
+- `id uuid primary key`
+- `scope text not null`
+- `idempotency_key text not null`
+- `request_hash text not null`
+- `response_reference text null`
+- `created_at`
+- unique (`scope`, `idempotency_key`)
+
+## RLS policy intent
+
+Implement and test policies; these are behavioral requirements, not copy-paste SQL.
+
+- Profiles: authenticated users can read public profile fields needed for username resolution/payment display; users can update only their own permitted fields. Never expose auth email.
+- Wallets: owner can read their own wallet. Public recipient resolution should return only the verified wallet needed for a specific authorized payment operation through a server-side function, not unrestricted table reads.
+- Merchant profiles: public checkout may read approved public business display fields; owner can manage their own profile.
+- Invoices: merchant owner can create/read/update their own invoices. Public invoice checkout reads only a safe projection for a valid invoice reference. Guests cannot query arbitrary invoice rows.
+- Payments: payer and recipient may see appropriately scoped payment details. Guest payment lookup is via unguessable reference and safe projection. Do not expose other users' history.
+- Payment requests: requester owns and manages their requests; intended payer may access only the request addressed to them or a public reference designed for that purpose.
+- Refunds: merchant owner can view/create refund requests for their own original payments. Recipient can see relevant refund status.
+- Wallet challenges: never directly accessible to ordinary clients.
+- Eligibility snapshots: read through server-side API; do not expose provider secrets.
+- Payment events: scoped to participants; sensitive internal verification metadata remains server-only.
+- Idempotency records: server-only.
+
+## Database invariants
+
+- A username is unique after normalization.
+- A wallet address belongs to at most one profile.
+- A payment signature can be associated with at most one payment.
+- An invoice can be consumed by at most one successful on-chain payment.
+- A successful Underpaid payment consumes the invoice just like Paid.
+- A refund signature is unique.
+- Payment state changes must be validated against an explicit transition map.
+- A client cannot change recipient wallet, output mint, invoice ownership, settlement state, or verification result.
+
+## Migration and test requirements
+
+- Enable RLS on every user-data table.
+- Include positive and negative policy tests for each role: owner, unrelated authenticated user, guest, and service role.
+- Add unique indexes and check constraints.
+- Use database transactions for invoice consumption and settlement updates.
+- Test concurrent attempts to pay the same invoice.

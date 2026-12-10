@@ -1,0 +1,178 @@
+# UI/UX Specification
+
+
+## Brand identity
+
+The product is named **Paydeck**. Use Paydeck consistently across the public landing page, navigation, authentication screens, dashboard, invoice checkout, page metadata, and product interface. Do not add payment-related suffixes to the brand name or invent alternate names.
+
+## Product experience goals
+
+The interface must feel like a polished, production-ready financial product: sleek, clean, visually appealing, understandable without explanation, and efficient. It must not resemble a generic AI-generated crypto dashboard.
+
+All copy must be natural, clear, concise, and human. Avoid filler, robotic descriptions, unnecessary explanatory paragraphs, and hyphens in UI copy. Use simple wording. Hyphenated technical terms may remain in developer documentation, but not in user-facing copy.
+
+## Public landing page
+
+The landing page is the first page visitors see and is a critical product surface.
+
+### Objectives
+- Explain what the product does immediately.
+- Establish trust in the non-custodial payment model without overloading visitors with technical detail.
+- Show the real product experience through clean, high-quality interface mockups.
+- Give visitors clear next steps.
+- Route returning users to sign in.
+- Allow invoice recipients to reach guest checkout directly from an invoice link.
+
+### Required composition
+1. **Navigation:** brand mark, concise navigation if useful, Sign in, and primary Get started CTA.
+2. **Hero:** direct headline that communicates the core value proposition; one short supporting sentence; primary CTA to create an account; secondary CTA to explore how it works or sign in.
+3. **Hero product visual:** high-quality, realistic mockup of the actual application UI. Show a believable payment flow or dashboard. Avoid generic coins, floating tokens, stock photography, abstract gradients used as a substitute for product clarity, or fake device UI.
+4. **How it works:** a short, visual three-step explanation: choose who to pay, choose a token, review and pay.
+5. **Core capabilities:** username payments, pay with eligible tokens, receive USDC, merchant invoices, payment links and QR checkout. Keep each explanation short.
+6. **Merchant value section:** show invoice creation and payment status in a realistic product mockup.
+7. **Trust and control section:** explain that users connect their own wallet and approve transactions. Never imply the app holds funds.
+8. **Final CTA and footer:** clear signup CTA, sign-in path, concise legal/support links where available.
+
+Do not add every section merely to fill space. Keep the page focused and concise. Use only visuals that help visitors understand the product.
+
+### CTA behavior
+- Primary: Create account / Get started → signup.
+- Secondary: Sign in → login.
+- Invoice payment link → public invoice checkout, no signup required.
+- Do not make guest invoice checkout look like general account signup.
+
+### Product mockups
+- Mockups should reflect actual application components, visual tokens, typography, navigation, and payment patterns.
+- Build them from real reusable UI components or carefully controlled static compositions that match the actual UI.
+- Do not display fake balances, fake customer names, fabricated transaction history, or fake live market data as if real.
+- If illustrative values are used in a landing mockup, make the mockup clearly illustrative and avoid implying real user activity.
+- Keep mockups clean and legible at desktop and mobile breakpoints.
+- Use original product visuals, not unrelated stock images.
+
+## Main application information architecture
+
+Suggested navigation:
+- Home / Overview
+- Pay
+- Request
+- Activity
+- Invoices (Merchant only)
+- Sales (Merchant only)
+- Profile / Settings
+
+Avoid redundant navigation and excessive dashboard cards.
+
+## Core screens
+
+### Signup and onboarding
+- Five-step stepper.
+- Clear progress and validation.
+- Email/password signup.
+- Email verification state.
+- Username selection with availability feedback.
+- Account type cards.
+- Wallet connection and signed ownership verification.
+- Explain why wallet connection is required.
+- Loading, error, success, and retry states.
+
+### Login
+- Email or username + password.
+- Wallet sign-in option for already-linked wallets.
+- Password reset.
+- Generic credential errors to avoid enumeration.
+
+### Personal home
+- Clear primary actions: Pay, Request, Receive.
+- Wallet connection state and safe balance summary if implemented.
+- Recent verified activity only.
+- Avoid fake portfolio charts or unnecessary trading analytics.
+
+### Pay
+- Recipient username entry or QR scan.
+- Amount and currency.
+- Token selector sourced from CoinGecko eligible token data.
+- Quote review with USDC output and fee breakdown.
+- Wallet signing and transaction state.
+- Final verified receipt.
+
+### Request
+- Amount, currency, optional description, optional payer username, expiry.
+- Shareable request link/QR.
+- Clear pending, paid, expired, and cancelled states.
+
+### Receive
+- Permanent username receive QR.
+- Copy username and share link.
+- Never expose raw wallet address as the primary identity.
+
+### Merchant dashboard
+- Sales summary based only on verified payments.
+- Invoice list and status filters.
+- Create invoice CTA.
+- Recent activity.
+- Keep metrics useful and avoid decorative charts without meaningful data.
+
+### Create invoice
+- Description.
+- Amount and currency (NGN/USD/EUR).
+- Expiry selection (default 15 minutes).
+- Review and create.
+- Show settlement explanation in concise language.
+- No partial-payment or top-up controls.
+
+### Invoice checkout
+- Merchant identity and invoice details.
+- Guest wallet connect.
+- Token selector.
+- Quote, fees, USDC output, and expiry.
+- Clear wallet-signing step.
+- Payment confirmation and verified receipt.
+- Do not require account signup.
+
+### Activity and receipt
+- Verified payment status.
+- Sender/recipient display names where safe.
+- Actual token input and USDC output.
+- Transaction link to a reputable Solana explorer.
+- Fee details.
+- Clear handling of pending, failed, underpaid, and requires-review states.
+
+### Refund
+- Merchant selects original payment.
+- Full or partial refund amount.
+- Destination shown from original verified payer wallet.
+- Merchant signs a new USDC transaction.
+- Clearly explain that a refund is a separate transaction.
+
+### Settings
+- Account profile and username.
+- Connected wallet and wallet replacement flow.
+- Account type upgrade.
+- Security and session options.
+- Data deletion request path.
+
+## Global interaction requirements
+
+Every interactive component must have:
+- default,
+- hover,
+- focus-visible,
+- pressed,
+- disabled,
+- loading,
+- success,
+- error states where relevant.
+
+Use confirmation for irreversible or financially significant actions. Never hide transaction state behind a generic spinner.
+
+## Accessibility and responsiveness
+
+- WCAG 2.2 AA target.
+- Semantic HTML and accessible names.
+- Keyboard navigation and visible focus.
+- Adequate color contrast.
+- Touch targets sized for mobile use.
+- Screen-reader announcements for status changes.
+- Respect reduced-motion preferences.
+- Test narrow mobile widths, tablet, laptop, and large desktop.
+- Wallet connection and signing flows must be usable on mobile, including tested deep-link behavior where supported.

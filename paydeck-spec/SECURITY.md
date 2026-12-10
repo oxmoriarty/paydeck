@@ -1,0 +1,99 @@
+# Security and Threat Model
+
+## Assets to protect
+
+- User sessions and email identities.
+- Wallet-to-account association.
+- Username ownership and recipient resolution.
+- Invoice ownership and settlement state.
+- Payment signatures and transaction associations.
+- Provider API keys and SMTP credentials.
+- Merchant and payment history.
+- Integrity of on-chain verification.
+
+## Threats and mitigations
+
+### Client-side recipient substitution
+**Threat:** malicious client changes the destination wallet.  
+**Mitigation:** backend resolves username/invoice to verified wallet; ignore client-supplied destination; verify actual on-chain recipient.
+
+### Fake payment success
+**Threat:** client claims success or forges Jupiter response.  
+**Mitigation:** independent RPC verification at finalized commitment; verify mint, recipient, amount, signature uniqueness, and invoice association.
+
+### Duplicate/replayed payment
+**Threat:** replayed signature or repeated API request.  
+**Mitigation:** unique signature constraint, idempotency keys, single-use challenges, invoice locking, state transition validation.
+
+### Invoice race / double payment
+**Threat:** two payers submit against one invoice.  
+**Mitigation:** atomically reserve/consume invoice; recheck status before order; reconcile unexpected second transfer without misrepresenting settlement.
+
+### SIWS replay or phishing
+**Threat:** stolen/replayed signature or malicious domain.  
+**Mitigation:** domain/URI binding, secure nonce, short expiry, single use, server verification, explicit wallet message.
+
+### Username enumeration
+**Threat:** attacker discovers account emails or usernames.  
+**Mitigation:** generic login responses, rate limiting, server-side email resolution, no email exposure.
+
+### RLS bypass / data leakage
+**Threat:** users read or modify another user's records.  
+**Mitigation:** RLS on all user tables, service-role only server-side, negative policy tests, narrow public projections.
+
+### Token impersonation
+**Threat:** lookalike token symbol/name or unsupported mint.  
+**Mitigation:** canonical mint address, CoinGecko identity mapping, on-chain owner/extension inspection, route feasibility, no symbol-only trust.
+
+### Market-data manipulation or staleness
+**Threat:** stale or misleading data creates unsafe payment.  
+**Mitigation:** CoinGecko freshness policy, amount-aware eligibility, liquidity/volume thresholds, fail closed on stale/unavailable data.
+
+### Token-2022 extension risk
+**Threat:** transfer fee/hook/confidential/non-transferable behavior breaks execution/accounting.  
+**Mitigation:** enumerate extensions, explicit allowlist, reject unsupported/unrecognized extensions, test actual net output.
+
+### API abuse and provider exhaustion
+**Threat:** quote/login/public invoice endpoints are spammed.  
+**Mitigation:** per-IP/user rate limits, throttling, caching, bounded retries, request size limits, abuse monitoring.
+
+### Secret leakage
+**Threat:** API key or SMTP credential reaches client or repository.  
+**Mitigation:** server-only environment variables, secret scanning, `.env.example` placeholders only, no secret logs.
+
+### Malicious or compromised frontend
+**Threat:** UI misrepresents amount or transaction intent.  
+**Mitigation:** server-authoritative quote, clear transaction summary, wallet confirmation, independently verified result, safe API contracts.
+
+## Security controls
+
+- Supabase RLS and least privilege.
+- Server-side input validation.
+- CSP and secure response headers.
+- Secure cookies and session protections.
+- CSRF protection where cookie-based mutation routes require it.
+- Rate limiting and abuse controls.
+- Dependency scanning and lockfile review.
+- Secret scanning.
+- Audit trail for wallet changes, payment state changes, invoice settlement, and refunds.
+- Data minimization and documented retention.
+- Generic external errors; internal structured diagnostics.
+- No private key custody or seed phrase handling.
+
+## Privacy
+
+- Collect only information needed for account, merchant, payment, and support functionality.
+- Do not expose auth email through public profiles or username resolution.
+- Public invoice checkout exposes only invoice and merchant details necessary to pay.
+- Provide account data deletion workflow. Account deletion is admin-handled in v1; users can request deletion of app data through the documented process.
+- Explain that blockchain transactions are public and cannot be erased from Solana.
+
+## Incident response
+
+For suspected compromised account, incorrect recipient, or inconsistent transaction:
+1. Disable affected payment action or token as appropriate.
+2. Preserve transaction signatures and audit records.
+3. Reconcile chain state.
+4. Notify affected account holders through safe channels.
+5. Document root cause and corrective action.
+6. Do not attempt an on-chain reversal; any refund is a separate transaction signed by the merchant.

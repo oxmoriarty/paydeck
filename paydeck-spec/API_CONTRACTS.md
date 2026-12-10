@@ -1,0 +1,122 @@
+# API Contracts (Logical Contract Baseline)
+
+These contracts describe behavior and data semantics. Exact route paths and transport conventions may be chosen during implementation, but must be documented and versioned. Do not expose provider credentials or service-role operations.
+
+## Authentication
+
+### `POST /api/auth/username-login`
+Request:
+```json
+{ "username": "example", "password": "user-supplied-secret" }
+```
+Behavior:
+- normalize username,
+- resolve auth email server-side,
+- authenticate through Supabase Auth,
+- return generic failure for invalid credentials or unknown username,
+- rate limit.
+Never return the resolved email.
+
+### `POST /api/wallet/challenge`
+Request:
+```json
+{ "walletAddress": "base58-public-key", "purpose": "signup|login|wallet-link" }
+```
+Response contains a short-lived message/challenge payload and expiry. Do not expose nonce reuse.
+
+### `POST /api/wallet/verify`
+Request contains wallet address, challenge ID, and signature. Backend verifies domain, nonce, purpose, expiry, and signature, then atomically consumes challenge.
+
+## Recipient resolution
+
+### `POST /api/recipients/resolve`
+Request:
+```json
+{ "username": "recipient" }
+```
+Response returns safe display information and a server-issued recipient reference. Do not return arbitrary wallet data unless required for the immediate flow. The backend must re-resolve and validate recipient at payment order creation.
+
+## Token discovery and eligibility
+
+### `GET /api/tokens`
+Returns token list sourced exclusively from CoinGecko, with eligibility state and concise rejection reason. Response must include data freshness metadata.
+
+### `POST /api/tokens/eligibility`
+Request includes mint and intended amount. Server rechecks CoinGecko thresholds, extension compatibility, and Jupiter route feasibility. Jupiter is used only to establish an executable route.
+
+## Payment order
+
+### `POST /api/payments/order`
+Request:
+```json
+{
+  "recipientReference": "server-issued-reference",
+  "invoiceReference": null,
+  "paymentRequestReference": null,
+  "inputMint": "mint-address",
+  "inputAmountBaseUnits": "integer-string",
+  "currency": "NGN",
+  "idempotencyKey": "unique-client-generated-value"
+}
+```
+Server:
+- authenticates payer unless guest invoice checkout,
+- resolves recipient from trusted server data,
+- validates invoice/request state,
+- checks token eligibility at payment size,
+- creates Jupiter order with configured USDC output and recipient receiver,
+- stores a pending payment record,
+- returns transaction for signing and a sanitized quote/cost breakdown.
+
+Never accept client-selected recipient wallet or client-asserted output amount as authoritative.
+
+### `POST /api/payments/execute`
+Request contains payment reference, Jupiter request ID, signed transaction payload, and idempotency key. Validate ownership and order binding. Call Jupiter `/execute` server-side. Store response as execution evidence, not final settlement proof.
+
+### `GET /api/payments/:reference`
+Returns safe payment status and verified details to authorized participant or guest using a secure unguessable reference.
+
+### `POST /api/payments/:reference/reconcile`
+Triggers safe server-side verification/reconciliation. Rate limit and authorize appropriately.
+
+## Invoices
+
+### `POST /api/invoices`
+Merchant-only. Creates invoice with amount, currency, description, expiry selection. Server computes settlement target and minimum using approved pricing/conversion policy.
+
+### `GET /api/public/invoices/:reference`
+Returns safe checkout projection only: merchant display name/logo as approved, description, fiat amount/currency, expiry, status, and safe payment instructions. Does not expose private merchant data.
+
+### `POST /api/public/invoices/:reference/payment-order`
+Guest-capable invoice order endpoint. Server resolves merchant recipient wallet and invoice state. Guest wallet is the payer identity for this transaction only.
+
+### `POST /api/invoices/:reference/cancel`
+Merchant owner only. Cannot cancel a payment already submitted without reconciliation.
+
+## Payment requests
+
+### `POST /api/payment-requests`
+Authenticated account creates request with amount, currency, description, optional payer username, and expiry.
+
+### `GET /api/payment-requests/:reference`
+Returns request details to requester and intended payer according to access rules.
+
+## Refunds
+
+### `POST /api/refunds`
+Merchant owner initiates a full or partial refund for a verified original payment. Server calculates remaining refundable amount and constructs a new outgoing USDC transaction for merchant signing.
+
+### `POST /api/refunds/:reference/verify`
+Backend independently verifies the submitted refund signature and finalized transfer.
+
+## API-wide requirements
+
+- Validate all request bodies with schemas.
+- Use authentication and authorization on every private route.
+- Rate limit login, wallet challenge, quote, execute, and public invoice endpoints.
+- Use idempotency keys for mutation routes.
+- Use generic safe client errors; detailed diagnostics stay server-side.
+- Never log passwords, signatures containing sensitive payloads, API keys, SMTP credentials, or full authorization headers.
+- Use integer base units and decimal-safe arithmetic.
+- Version breaking contracts.
+- Apply CORS/CSRF protections appropriate to the session model.

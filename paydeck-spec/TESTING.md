@@ -1,0 +1,93 @@
+# Testing Strategy and Acceptance Criteria
+
+## Test layers
+
+### Unit tests
+- Username normalization and uniqueness.
+- Currency conversion and minor-unit handling.
+- Exact decimal/base-unit arithmetic.
+- Invoice minimum settlement comparison.
+- Payment and invoice state transitions.
+- Token eligibility threshold logic.
+- CoinGecko freshness classification.
+- Token-2022 extension allowlist/rejection.
+- Idempotency and duplicate signature logic.
+- Refundable amount calculation.
+
+### Integration tests
+- Supabase Auth signup, email verification, login, reset.
+- Username login without email leakage.
+- SIWS challenge creation, signature verification, expiry, replay rejection.
+- RLS policies for owners, unrelated users, guests, and server role.
+- CoinGecko adapter response validation, cache, rate limit, stale data.
+- Jupiter order request validation and response parsing.
+- Jupiter execute handling and ambiguous outcomes.
+- RPC transaction parsing and independent verification.
+- Atomic invoice consumption under concurrent attempts.
+- Refund lifecycle.
+
+### End-to-end tests
+- Complete signup and onboarding.
+- Email/username login.
+- SIWS login for linked wallet.
+- Personal-to-personal payment.
+- Personal-to-merchant payment.
+- Merchant-to-personal payment.
+- Merchant-to-merchant payment.
+- Merchant invoice creation and guest checkout.
+- Permanent receive QR.
+- Invoice QR/payment link.
+- Payment request creation and completion.
+- Underpaid invoice behavior.
+- Overpayment behavior.
+- Full and partial refund.
+- Expired quote and invoice behavior.
+- Wallet disconnect before signing.
+- Transaction submitted but frontend/backend times out.
+- Mobile wallet connection and signing.
+
+## Mandatory wallet matrix
+
+| Wallet | Priority | Required tests |
+|---|---|---|
+| Phantom | Mandatory | connect, SIWS/message sign, transaction sign, payment, verify |
+| Solflare | Mandatory | connect, SIWS/message sign, transaction sign, payment, verify |
+| Jupiter Wallet | Target | same flow where supported |
+| Backpack | Target | same flow where supported |
+| Trust Wallet | Target | same flow where supported |
+
+Test desktop and mobile independently. Wallet Standard auto-discovery is preferred where supported but is not proof of compatibility. Mobile may require Mobile Wallet Adapter or documented deep-link behavior. Record actual versions/devices and outcomes.
+
+## Mainnet verification
+
+Before claiming live payment functionality:
+- use a low-value controlled Mainnet payment,
+- confirm payer signs in wallet,
+- confirm Jupiter `/order` + `/execute` behavior,
+- verify receiver delivery to merchant USDC ATA,
+- test missing ATA path and rent display if safely possible,
+- verify actual transaction at finalized commitment,
+- confirm backend marks payment/invoice only after independent verification,
+- capture transaction signature and evidence in a secure handoff record.
+
+Do not publish secrets or unnecessary personal information in test evidence.
+
+## Critical acceptance criteria
+
+1. No private key or seed phrase is ever collected or stored.
+2. Recipient wallet is always resolved server-side.
+3. CoinGecko is the exclusive market-data provider.
+4. Jupiter is used only for route construction/execution.
+5. Unsupported/stale/low-liquidity tokens are rejected.
+6. Unsupported Token-2022 extensions are rejected.
+7. Payment is not considered final from client state alone.
+8. Backend verifies finalized transaction, recipient, USDC mint, amount, invoice association, and duplicate signature.
+9. One invoice cannot be paid twice as one settlement.
+10. Underpaid payment consumes invoice and cannot be topped up.
+11. Guest can pay merchant invoice without creating an account.
+12. Guest cannot access account-only features.
+13. RLS prevents cross-user data access.
+14. Phantom and Solflare pass mandatory flows.
+15. Landing page explains product, includes clear CTAs, and uses accurate product mockups.
+16. UI meets responsive and accessibility requirements.
+17. No unresolved critical/high severity issue remains at release.

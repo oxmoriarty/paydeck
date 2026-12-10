@@ -1,0 +1,97 @@
+# Payment Lifecycle, Settlement, and Refunds
+
+## Payment status model
+
+- `Initiated`
+- `Awaiting Signature`
+- `Submitted`
+- `Confirming`
+- `Confirmed`
+- `Failed`
+- `Expired`
+- `Requires Review`
+
+Use explicit, validated state transitions. A payment can be `Confirmed` at a transaction-observation level while invoice settlement still awaits final verification. Store verification state separately where needed.
+
+## Invoice status model
+
+- `Draft`
+- `Awaiting Payment`
+- `Processing`
+- `Paid`
+- `Underpaid`
+- `Expired`
+- `Cancelled`
+
+A transaction submitted before invoice expiry must still be reconciled even if the invoice expires during confirmation. A successful Underpaid transaction consumes the invoice and prevents another payment.
+
+## Required backend verification
+
+Before final settlement, independently verify:
+1. Signature exists and transaction executed successfully.
+2. Transaction reached `finalized` commitment.
+3. Recipient wallet is the server-resolved verified wallet.
+4. Correct USDC mint was received.
+5. Correct token program and destination token account were used.
+6. Actual USDC amount received is derived from on-chain transaction/account data.
+7. Invoice/payment reference association is valid.
+8. Signature has not been used by another payment.
+9. Payment is not a replay or duplicate.
+10. Relevant transaction instructions and account changes are consistent with the expected payment flow.
+
+Do not trust client-provided amount, destination, status, token mint, or success message.
+
+## Invoice settlement
+
+- Invoice target is derived from the fiat invoice amount using approved CoinGecko price/conversion data and a documented timestamp policy.
+- Invoice stores a USDC settlement target and minimum acceptable settlement in base units.
+- Exact default tolerance and rounding policy remain an approval gate in `DECISIONS.md`.
+- If actual finalized USDC received is at least the configured minimum: mark `Paid`.
+- If actual finalized USDC received is below minimum: mark `Underpaid`.
+- Full actual output goes to merchant in either case.
+- Do not permit top-up after Underpaid.
+- Merchant may create a new invoice for the remaining amount.
+- If actual output exceeds target: mark Paid and record excess; merchant receives all output.
+
+## One payment per invoice
+
+Use database locking/atomic updates to prevent concurrent payment attempts. A successful on-chain payment consumes the invoice. If two payments race, record both signatures and actual transfers for reconciliation, but never silently associate two payments as one invoice settlement. Escalate unexpected duplicate transfers for manual review.
+
+## Refunds
+
+Refund is a new outgoing USDC transfer, not a reversal of the original transaction.
+- Merchant initiates a full or partial refund.
+- Refund destination is the verified payer wallet from the original payment, including guest payer wallet.
+- Merchant signs a new transaction.
+- Refund amount cannot exceed the available refundable amount derived from the original verified received output, less prior completed refunds.
+- Link refund record to original payment.
+- Independently verify refund signature and finalized transfer.
+- No automatic refunds.
+
+## Recovery and reconciliation
+
+If Jupiter `/execute` or the client times out:
+- preserve transaction signature and request identifiers if available,
+- query Solana using configured RPC,
+- inspect transaction status and account changes,
+- retry only safe read/verification operations,
+- never blindly resubmit a second transaction,
+- update payment state idempotently,
+- notify the user of verified outcome.
+
+Background reconciliation must process stale `Submitted`, `Confirming`, and `Requires Review` payments. If scheduled jobs are not available under free constraints, document the fallback and do not imply automatic background processing exists.
+
+## Fee and amount presentation
+
+Before wallet signing, show a concise total and expandable details:
+- input amount/token,
+- estimated USDC output,
+- swap/platform fees with denomination,
+- route costs,
+- price impact,
+- slippage,
+- network fee,
+- ATA rent if applicable,
+- total estimated sender cost.
+
+Clearly label estimates. After finalization, show actual on-chain amounts and fees where verifiable.
