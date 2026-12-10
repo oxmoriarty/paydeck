@@ -36,3 +36,19 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | 6 | Independent security/payment review | Antigravity | Not started | |
 | 7 | UI redesign and responsive polish | Codex | Not started | |
 | 8 | Final regression and release | Kiro + Antigravity | Not started | |
+
+## Phase 6 remediation (Kiro)
+
+| Task | Status | Notes |
+|---|---|---|
+| FEAT-001 Baseline and inspection | Completed | Gap report in HANDOFF.md, "Kiro, Phase 6 inspection". Baseline: typecheck, lint, 325 tests and build pass. |
+| SOL tx-level verification with authorized-input cap | Not started | |
+| Settlement parity for payment requests | Not started | |
+| Wallet replacement | Not started | |
+| Admin Review dashboard | Not started | |
+| Draft invoices | Not started | |
+| Token-denominated requests | Not started | |
+| 50 bps invoice tolerance | Not started | |
+| Refund wallet compatibility | Not started | |
+| Immediate and scheduled reconciliation with persisted retries | Not started | |
+| Config and live verification docs | Not started | |

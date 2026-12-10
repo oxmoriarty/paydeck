@@ -324,3 +324,25 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Exact next task: Phase 6, independent verification by Antigravity. Start with the refund SQL functions, `verify-refund.ts` and the nonce CSP.
 - Preconditions: user steps above for any live check. Without them, review is limited to code, migrations and the fixture tests.
 - Stop conditions: any critical or high finding on payment or refund verification.
+
+### Kiro, Phase 6 inspection (2026-12-15 UTC)
+
+Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: `npm run typecheck`, `npm run lint`, `npm test` (20 files, 325 tests) and `npm run build` all pass. Tests run on PGlite. No live credentials exist, so no live check was possible.
+
+**Known defects (confirmed by reading the code)**
+1. SOL verification is incomplete. `analyzeFinalizedTransaction` in `src/lib/solana/verify-payment.ts` only checks that the payer's lamport balance dropped. It computes no input amount and does not cap it against the authorized input, so `inputSpentBaseUnits` is `null` for SOL and a larger than authorized spend is accepted. Lamport change also includes the network fee and ATA rent.
+2. Settlement minimum is applied to invoices only. `settle_payment` and the Phase 4 migration enforce `minimum_settlement_usdc_base_units` on invoices. Payment requests settle without an equivalent minimum.
+3. Statuses are plain `text` columns (`payment_status`, `verification_status`, invoice, request and refund `status`) with no check constraint or enum. Allowed values live only in the SQL transition map and in TypeScript.
+4. API_CONTRACTS.md has no request or response bodies for `POST /api/refunds`, `POST /api/refunds/:reference/verify` or the token eligibility response. The real contracts are in D-12 and the route code.
+5. `SOLANA_RPC_FALLBACK_URL` is in `.env.example` and DEPLOYMENT.md but is not read by `src/lib/env.ts` or `src/lib/solana/rpc.ts`.
+6. Wallet replacement is not implemented. `src/app/api/wallet/challenge/route.ts` and `verify/route.ts` return 501 for the wallet-link purpose.
+7. There is no admin review screen for payments or refunds in `Requires review`.
+8. The only scheduler is the daily `vercel.json` cron (`0 4 * * *`). Reconciliation after submit is not immediate and retries are not persisted.
+9. Draft invoices do not exist. Payment requests have no token-denominated (`currency`) amount.
+10. Invoice tolerance defaults to 0 bps (`INVOICE_SETTLEMENT_TOLERANCE_BPS`), not the intended 50 bps.
+11. Refund wallet compatibility: refunds need `solana:signAndSendTransaction`, and the UI does not show the rent cost for a missing payer USDC account.
+
+**Additional findings**
+- Repeated verify calls on a terminal refund add repeated `refund_state` audit rows.
+- Statuses and transitions are not documented in one place for the request and refund tables.
+- Phase 6 independent review rows in TASKS.md were unstarted; a Phase 6 remediation section is added there.
