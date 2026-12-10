@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 - Scheduler coordination verification
+- Reviewed immediate reconcile, persisted backoff, 5 minute GitHub Actions and daily Vercel jobs for reconcile and recovery. Jobs are independent, sweeps are idempotent (atomic SQL claim, `complete_wallet_recovery` re-checks), curl POST retry is safe, exit codes and logs are correct. Repeated and manual runs are safe. No backoff, rate limit, payment or recovery logic changed.
+- Workflow: a missing `PAYDECK_RECOVERY_URL` now emits a `::warning::` annotation instead of a notice. Test updated. Architecture documented in DEPLOYMENT.md, HANDOFF.md, DECISIONS.md (D-16), TESTING.md.
+
 ## 2026-12-28 - Migration identifier and ordering audit
 - Audited all 18 migrations: unique 14 digit versions and names, strictly ascending, Supabase CLI compatible, no forward dependencies, no overloaded functions. No correction needed and no migration changed. Future dated versions are valid; new migrations need a hand chosen version above `20261228000000`.
 - Full set applied to clean PGlite (`npm test`: 757 passed) and real PostgreSQL (`npm run pg:test`: 44 passed). New `tests/unit/migration-identifiers.test.ts`.

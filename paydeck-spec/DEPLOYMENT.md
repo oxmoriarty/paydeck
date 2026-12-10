@@ -132,7 +132,7 @@ Reconciliation hierarchy (user spec sections 9 and 12):
 3. GitHub Actions backup, every five minutes (`.github/workflows/reconcile.yml`).
 4. Vercel daily cron backup (`vercel.json`, `0 4 * * *`, plus `30 4 * * *` for wallet recovery completion). Both stay unchanged because Hobby allows at most one run per day per cron.
 
-Workflow facts: triggers `schedule` (`*/5 * * * *`) and `workflow_dispatch`. `permissions: {}`. Two independent jobs, `reconcile` and `recovery` (no `needs`, so one failing does not stop the other). Each has `timeout-minutes: 4` and its own concurrency group (`paydeck-reconcile`, `paydeck-recovery`) with `cancel-in-progress: false`, so runs queue instead of overlapping or killing a sweep. The `recovery` job POSTs to `PAYDECK_RECOVERY_URL` (the wallet recovery completion route) with the same `RECONCILE_SECRET`. If `PAYDECK_RECOVERY_URL` is not set it logs a notice and succeeds, so recovery completion then falls back to the daily Vercel cron. Each job has one shell step, no third party actions, no checkout. It sends `POST` with `Authorization: Bearer <RECONCILE_SECRET>` to `PAYDECK_RECONCILE_URL`. The header is passed to `curl` through a config on stdin, so the secret is never in the URL, query or process arguments. It fails with a clear message when a secret is missing, when the URL is not https, when no response arrives (`--max-time 60`, two retries) or when the status is not 2xx. It prints only the HTTP status and the response size, never the secret or the body. The workflow has no reconciliation logic. It only calls the existing route.
+Workflow facts: triggers `schedule` (`*/5 * * * *`) and `workflow_dispatch`. `permissions: {}`. Two independent jobs, `reconcile` and `recovery` (no `needs`, so one failing does not stop the other). Each has `timeout-minutes: 4` and its own concurrency group (`paydeck-reconcile`, `paydeck-recovery`) with `cancel-in-progress: false`, so runs queue instead of overlapping or killing a sweep. The `recovery` job POSTs to `PAYDECK_RECOVERY_URL` (the wallet recovery completion route) with the same `RECONCILE_SECRET`. If `PAYDECK_RECOVERY_URL` is not set it emits a `::warning::` annotation (visible on the run summary every time) and succeeds, so recovery completion then falls back to the daily Vercel cron. The job still succeeds because the secret is optional, but the warning keeps a forgotten secret from being silent. Each job has one shell step, no third party actions, no checkout. It sends `POST` with `Authorization: Bearer <RECONCILE_SECRET>` to `PAYDECK_RECONCILE_URL`. The header is passed to `curl` through a config on stdin, so the secret is never in the URL, query or process arguments. It fails with a clear message when a secret is missing, when the URL is not https, when no response arrives (`--max-time 60`, two retries) or when the status is not 2xx. It prints only the HTTP status and the response size, never the secret or the body. The workflow has no reconciliation logic. It only calls the existing route.
 
 Why overlap is safe: the route claims due payments with an atomic SQL claim and a lease, so Actions runs, the daily Vercel cron, the opportunistic status poll and the immediate attempt can run at the same moment without settling a payment twice. Tested in `tests/integration/reconcile-retries.test.ts` ("duplicate concurrent scheduler runs claim a payment once and settle once") and the real PostgreSQL suite.
 
@@ -162,3 +162,26 @@ Troubleshooting:
 
 ### Content Security Policy
 `src/proxy.ts` sets a nonce based policy on every request, and the root layout awaits `connection()` so every page is rendered per request (no static page caching). `script-src` has no `unsafe-inline`. Residual: `style-src` still allows `unsafe-inline`. `connect-src` is limited to the app origin and Supabase. A wallet extension that injects its own scripts is not affected by the page policy. Verified locally with `next start` that every script tag carries the nonce from the response header. Not verified in a browser with Phantom or Solflare installed.
+
+## Scheduling architecture (2026-12-28)
+
+Payment reconciliation (primary and backups):
+1. Immediate check after Jupiter `/execute` returns a signature. Primary path.
+2. Persisted retries: `payments.next_retry_at` with capped exponential backoff (30 s doubling, cap 3600 s, 36 attempts, then Requires Review). Unchanged.
+3. GitHub Actions `reconcile` job every 5 minutes, POST `PAYDECK_RECONCILE_URL`. Backup.
+4. Vercel cron daily 04:00 UTC, GET `/api/internal/payments/reconcile`. Second backup.
+
+Recovery completion (independent of payments):
+5. GitHub Actions `recovery` job every 5 minutes, POST `PAYDECK_RECOVERY_URL`.
+6. Vercel cron daily 04:30 UTC, GET `/api/internal/wallet-recovery/complete`.
+
+Authentication: both internal routes accept only `Authorization: Bearer` equal to `RECONCILE_SECRET` or `CRON_SECRET` (constant time compare, secret of at least 24 characters, otherwise 403). Sent in a curl config on stdin, never in a URL or argument. Clients cannot supply a payment status or choose a recovery.
+
+Idempotency: payment attempts are claimed atomically in SQL with a 60 s lease (`claimReconcile`), so overlapping runs cannot settle twice and a crashed worker's claim expires. The sweep never executes or signs a payment, it only verifies on chain state; an ambiguous result (not found, not finalized, RPC error) schedules a retry and is never treated as a definitive failure. Recovery completion runs only through `complete_wallet_recovery`, which re-checks state, the 48 hour cooldown, cancellation and merchant approval under a row lock, so an early or repeated call is a no-op. Neither sweep takes a lock shared with the other.
+
+Failure behavior: the two jobs have no `needs`, separate concurrency groups (`cancel-in-progress: false`) and separate exit codes. A failed recovery sweep does not stop reconciliation and the reverse. Non 2xx, no response, a missing secret or a non https URL each fail the job. Failed runs are visible per job in GitHub Actions. Logs contain only the HTTP status and the response size.
+
+Retry behavior: `curl --max-time 60 --retry 2 --retry-delay 5` retries only transient failures (timeouts, connection errors, HTTP 408, 429, 500, 502, 503, 504). Retrying the POST is safe because both routes are idempotent as described above. Worst case is about 3 x 60 s + 10 s, inside the 4 minute job timeout. Manual `workflow_dispatch` runs and the five minute schedule can overlap safely: the same concurrency group queues them and the SQL claims make any overlap harmless.
+
+Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
+

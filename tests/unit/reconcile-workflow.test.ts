@@ -45,9 +45,10 @@ describe("reconcile GitHub Actions workflow", () => {
     expect(raw).not.toMatch(/https?:\/\/(?!docs)[a-z0-9.-]+\.[a-z]{2,}/i);
   });
 
-  it("skips recovery with a notice only when its optional URL is unset", () => {
+  it("skips recovery with a visible warning annotation only when its optional URL is unset", () => {
     const r = stepsOf(wf.jobs.recovery);
-    expect(r).toContain("is not set, skipping");
+    expect(r).toContain("::warning::PAYDECK_RECOVERY_URL is not set, skipping");
+    expect(r).not.toContain("::notice::");
     expect(r).toMatch(/exit 0/);
     expect(stepsOf(wf.jobs.reconcile)).not.toMatch(/exit 0/);
   });

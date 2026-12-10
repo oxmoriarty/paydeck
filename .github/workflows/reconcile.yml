@@ -6,7 +6,8 @@ name: Reconcile payments and complete recoveries
 # and disables them after 60 days without repository activity on public repositories.
 # Required repository secrets: PAYDECK_RECONCILE_URL (full URL of the reconcile endpoint) and
 # RECONCILE_SECRET (sent only in the Authorization header). Optional: PAYDECK_RECOVERY_URL (full URL of the
-# wallet recovery completion endpoint). When it is not set the recovery job logs a notice and succeeds.
+# wallet recovery completion endpoint). When it is not set the recovery job emits a visible warning annotation and succeeds,
+# so a missing secret is shown on every run instead of being hidden.
 # The two jobs are independent: no needs, separate concurrency groups, each fails on its own.
 
 on:
@@ -66,7 +67,7 @@ jobs:
         run: |
           set -u
           if [ -z "${PAYDECK_RECOVERY_URL:-}" ]; then
-            echo "::notice::PAYDECK_RECOVERY_URL is not set, skipping wallet recovery completion."
+            echo "::warning::PAYDECK_RECOVERY_URL is not set, skipping wallet recovery completion. Recovery then completes only through the daily Vercel cron. Set the secret to enable the five minute sweep."
             exit 0
           fi
           if [ -z "${RECONCILE_SECRET:-}" ]; then

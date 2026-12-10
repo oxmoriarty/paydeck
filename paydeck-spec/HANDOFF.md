@@ -477,3 +477,26 @@ Nothing external was run. No item in B, C or D is complete.
 
 ### Merchant recovery review UI
 `/admin/review` includes the merchant recovery queue (`src/features/admin/recovery-review.tsx`). Server contract unchanged; see API_CONTRACTS.md.
+
+## Scheduling architecture (2026-12-28)
+
+Payment reconciliation (primary and backups):
+1. Immediate check after Jupiter `/execute` returns a signature. Primary path.
+2. Persisted retries: `payments.next_retry_at` with capped exponential backoff (30 s doubling, cap 3600 s, 36 attempts, then Requires Review). Unchanged.
+3. GitHub Actions `reconcile` job every 5 minutes, POST `PAYDECK_RECONCILE_URL`. Backup.
+4. Vercel cron daily 04:00 UTC, GET `/api/internal/payments/reconcile`. Second backup.
+
+Recovery completion (independent of payments):
+5. GitHub Actions `recovery` job every 5 minutes, POST `PAYDECK_RECOVERY_URL`.
+6. Vercel cron daily 04:30 UTC, GET `/api/internal/wallet-recovery/complete`.
+
+Authentication: both internal routes accept only `Authorization: Bearer` equal to `RECONCILE_SECRET` or `CRON_SECRET` (constant time compare, secret of at least 24 characters, otherwise 403). Sent in a curl config on stdin, never in a URL or argument. Clients cannot supply a payment status or choose a recovery.
+
+Idempotency: payment attempts are claimed atomically in SQL with a 60 s lease (`claimReconcile`), so overlapping runs cannot settle twice and a crashed worker's claim expires. The sweep never executes or signs a payment, it only verifies on chain state; an ambiguous result (not found, not finalized, RPC error) schedules a retry and is never treated as a definitive failure. Recovery completion runs only through `complete_wallet_recovery`, which re-checks state, the 48 hour cooldown, cancellation and merchant approval under a row lock, so an early or repeated call is a no-op. Neither sweep takes a lock shared with the other.
+
+Failure behavior: the two jobs have no `needs`, separate concurrency groups (`cancel-in-progress: false`) and separate exit codes. A failed recovery sweep does not stop reconciliation and the reverse. Non 2xx, no response, a missing secret or a non https URL each fail the job. Failed runs are visible per job in GitHub Actions. Logs contain only the HTTP status and the response size.
+
+Retry behavior: `curl --max-time 60 --retry 2 --retry-delay 5` retries only transient failures (timeouts, connection errors, HTTP 408, 429, 500, 502, 503, 504). Retrying the POST is safe because both routes are idempotent as described above. Worst case is about 3 x 60 s + 10 s, inside the 4 minute job timeout. Manual `workflow_dispatch` runs and the five minute schedule can overlap safely: the same concurrency group queues them and the SQL claims make any overlap harmless.
+
+Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
+
