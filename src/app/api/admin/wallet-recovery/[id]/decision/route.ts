@@ -2,14 +2,15 @@ import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
 import { recoveryDecisionSchema } from "@/lib/validation/schemas";
 import { supabaseRpc } from "@/server/payments";
-import { adminUser } from "@/server/admin";
+import { guardAdminRoute } from "@/server/admin/guard";
 import { reviewRecovery } from "@/server/services/wallet-change";
 import { z } from "zod";
 
 /** Records an admin approval or rejection with an explanation and evidence. It never moves a wallet. */
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
-  const admin = await adminUser();
-  if (!admin) return json({ error: "not_found", message: "Not found." }, 404);
+  const guard = await guardAdminRoute(request, ["modify"]);
+  if ("response" in guard) return guard.response;
+  const admin = guard.admin;
   if (!sameOrigin(request, serverEnv().NEXT_PUBLIC_APP_URL)) return errors.forbidden();
   const id = z.string().uuid().safeParse((await ctx.params).id);
   const input = recoveryDecisionSchema.safeParse(await request.json().catch(() => null));

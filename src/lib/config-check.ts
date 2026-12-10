@@ -140,6 +140,22 @@ export function checkReconcile(env: Env): GroupResult {
   return group("Reconciliation", [reconcile, cron], ["The reconcile route stays disabled (403) until a secret of at least 24 characters is set."]);
 }
 
+export function checkAdminRateLimits(env: Env): GroupResult {
+  const limit = (v: string) => (/^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 10000 ? null : "must be an integer from 1 to 10000");
+  return group(
+    "Admin rate limits",
+    [
+      make(env, "ADMIN_RATE_LIMIT_READ_PER_MIN", false, limit),
+      make(env, "ADMIN_RATE_LIMIT_EVIDENCE_PER_MIN", false, limit),
+      make(env, "ADMIN_RATE_LIMIT_MODIFY_PER_MIN", false, limit),
+      make(env, "ADMIN_RATE_LIMIT_RELEASE_PER_MIN", false, limit),
+      make(env, "ADMIN_RATE_LIMIT_PREAUTH_IP_PER_MIN", false, limit),
+      make(env, "ADMIN_TRUSTED_PROXY_HOPS", false, (v) => (/^\d{1,2}$/.test(v) ? null : "must be a small integer")),
+    ],
+    ["Defaults: reads 60, evidence reads 30, modifications 5, failed invoice release 3, pre auth IP 120 per minute. An invalid value falls back to the default, never to unlimited."],
+  );
+}
+
 export function checkApp(env: Env): GroupResult {
   return group("Application and SIWS", [
     make(env, "NEXT_PUBLIC_APP_URL", true, (v) => urlProblem(v)),
@@ -151,7 +167,7 @@ export function checkApp(env: Env): GroupResult {
 }
 
 export function checkConfig(env: Env): GroupResult[] {
-  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env)];
+  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env), checkAdminRateLimits(env)];
 }
 
 /** Variables that block a live check. Used to record BLOCKED status with the exact names. */

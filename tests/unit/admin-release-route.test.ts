@@ -42,6 +42,8 @@ vi.mock("@/server/payments", () => ({
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({ NEXT_PUBLIC_APP_URL: "https://app.example" }) }));
 
 import { POST as release } from "@/app/api/admin/review/[reference]/release/route";
+import { setAdminLimitStoreForTests } from "@/server/admin/guard";
+import { MemoryAdminLimitStore } from "@/lib/security/admin-rate-limit";
 
 const ref = "pay_" + "a".repeat(24);
 const ctx = { params: Promise.resolve({ reference: ref }) };
@@ -53,6 +55,9 @@ beforeEach(() => {
   state.user = null;
   state.admins = new Set(["admin-1"]);
   state.calls = [];
+  setAdminLimitStoreForTests(new MemoryAdminLimitStore());
+  // These tests exercise authorization and validation with many calls. Limit behavior has its own tests.
+  for (const k of ["READ", "EVIDENCE", "MODIFY", "RELEASE", "PREAUTH_IP"]) process.env[`ADMIN_RATE_LIMIT_${k}_PER_MIN`] = "1000";
   state.releaseArgs = null;
   state.rpcDown = false;
   state.tx = "failed";

@@ -3,7 +3,8 @@ import { serverEnv } from "@/lib/env";
 import { decideReview, decisionSchema } from "@/lib/admin/review";
 import { logError } from "@/lib/log";
 import { referenceSchema } from "@/lib/payments/schemas";
-import { adminReviewStore, adminUser } from "@/server/admin";
+import { adminReviewStore } from "@/server/admin";
+import { guardAdminRoute } from "@/server/admin/guard";
 import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
 
 /**
@@ -11,8 +12,9 @@ import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
  * verification, so this route can never mark a payment Paid by itself.
  */
 export async function POST(request: Request, ctx: { params: Promise<{ reference: string }> }) {
-  const admin = await adminUser();
-  if (!admin) return json({ error: "not_found", message: "Not found." }, 404);
+  const guard = await guardAdminRoute(request, ["modify"]);
+  if ("response" in guard) return guard.response;
+  const admin = guard.admin;
   if (!sameOrigin(request, serverEnv().NEXT_PUBLIC_APP_URL)) return errors.forbidden();
   const reference = referenceSchema.safeParse((await ctx.params).reference);
   const input = decisionSchema.safeParse(await request.json().catch(() => null));

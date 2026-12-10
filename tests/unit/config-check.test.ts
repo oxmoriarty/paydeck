@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkConfig, checkCoinGecko, checkPayments, checkReconcile, checkSolanaRpc, checkSupabase, formatReport, missingRequired } from "@/lib/config-check";
+import { checkAdminRateLimits, checkConfig, checkCoinGecko, checkPayments, checkReconcile, checkSolanaRpc, checkSupabase, formatReport, missingRequired } from "@/lib/config-check";
 import { parseToleranceBps } from "@/lib/invoices/settlement";
 
 const good = {
@@ -81,5 +81,14 @@ describe("config check", () => {
       }
       expect(checkPayments({ ...good, INVOICE_SETTLEMENT_TOLERANCE_BPS: v }).ok, v).toBe(runtimeOk);
     }
+  });
+});
+
+describe("admin rate limit config", () => {
+  it("is optional and rejects invalid values", () => {
+    expect(checkAdminRateLimits({}).ok).toBe(true);
+    expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_MODIFY_PER_MIN: "5", ADMIN_TRUSTED_PROXY_HOPS: "1" }).ok).toBe(true);
+    expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_MODIFY_PER_MIN: "0" }).ok).toBe(false);
+    expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_READ_PER_MIN: "many" }).ok).toBe(false);
   });
 });
