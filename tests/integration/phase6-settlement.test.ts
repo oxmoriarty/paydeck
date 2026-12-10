@@ -57,7 +57,7 @@ async function invoiceFor(target: number, minimum: number, bps: number | null) {
 async function paymentFor(target: { invoiceId?: string; requestId?: string }, required?: { target: number; minimum: number }) {
   const ref = `pay_p6_${++n}`;
   const body = {
-    ...newPayment({ reference: ref }),
+    ...newPayment({ reference: ref, recipient_wallet_address: RECIPIENT }),
     invoice_id: target.invoiceId ?? null,
     payment_request_id: target.requestId ?? null,
     required_target_usdc_base_units: required ? String(required.target) : null,
@@ -93,7 +93,7 @@ describe("invoice settlement with the 50 bps tolerance (SQL)", () => {
     expect((await invoices.getInvoice(inv.reference))?.status).toBe("underpaid");
     const refunds = await db.query<{ n: string }>("select count(*)::text as n from refunds");
     expect(refunds.rows[0].n).toBe("0");
-    const second = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: `pay_top_${++n}` }), invoice_id: inv.id })]);
+    const second = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: `pay_top_${++n}`, recipient_wallet_address: RECIPIENT }), invoice_id: inv.id })]);
     expect(second[0].r.rejected).toBe("invoice_unavailable");
   });
 
@@ -151,7 +151,7 @@ describe("payment request settlement (SQL)", () => {
     const r = await store.settle(ref, 999_999n);
     expect(r).toMatchObject({ outcome: "settled", settlement_result: "underpaid" });
     expect((await invoices.getRequest(req.reference))?.status).toBe("underpaid");
-    const again = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: `pay_again_${++n}` }), payment_request_id: req.id })]);
+    const again = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: `pay_again_${++n}`, recipient_wallet_address: RECIPIENT }), payment_request_id: req.id })]);
     expect(again[0].r.rejected).toBe("request_unavailable");
   });
 

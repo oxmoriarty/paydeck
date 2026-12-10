@@ -54,7 +54,7 @@ beforeAll(async () => {
     service,
     `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address,
        invoice_id, input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status)
-     values ('pay_ref_1', $1, 'payerwallet', $2, 'recipientwallet', $3, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
+     values ('pay_ref_1', $1, 'payerwallet', $2, 'BB' || repeat('2', 40), $3, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
     [ALICE, MERCH, invoiceId],
   );
   paymentId = pay[0].id;
@@ -172,7 +172,7 @@ describe("invoices", () => {
       service,
       `insert into payments (reference, payer_wallet_address, recipient_wallet_address, invoice_id, input_mint, input_token_program,
          output_mint, output_token_program, payment_status, verification_status)
-       values ('pay_ref_2', 'guestwallet', 'recipientwallet', $1, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
+       values ('pay_ref_2', 'guestwallet', 'BB' || repeat('2', 40), $1, 'in', 'tp', 'out', 'tp', 'awaiting_signature', 'unverified') returning id`,
       [invoiceId],
     );
     const other = await as<{ id: string }>(

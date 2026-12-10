@@ -409,6 +409,52 @@ describe("invariants after a wallet change", () => {
     expect(audit[0].metadata).toMatchObject({ old_address: oldWallet, new_address: next.address });
   });
 
+  it("a pending invoice and request keep their original recipient; new ones use the new wallet", async () => {
+    const m = await makeUser("merchant");
+    const oldWallet = m.w.address;
+    const ins = (ref: string, status = "open") =>
+      as(db, svc, "insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code, settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, status, expires_at) values ($1, $2, 'Pending', 1000, 'USD', 1000000, 990000, $3, now() + interval '1 day')", [ref, m.id, status]);
+    const invWallet = async (ref: string) => (await as<{ w: string | null }>(db, svc, "select invoice_json(i)->>'merchant_wallet' as w from invoices i where reference = $1", [ref]))[0].w;
+    await ins("inv_snap_old");
+    await ins("inv_snap_draft", "draft");
+    await as(db, svc, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at, status) values ('req_snap_old', $1, 5, 'USD', 'fiat', now() + interval '1 day', 'pending')", [m.id]);
+
+    const next = kp();
+    expect(await replace(m, next)).toEqual({ ok: true });
+    expect(await walletOf(m.id)).toBe(next.address);
+
+    await ins("inv_snap_new");
+    await as(db, svc, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at, status) values ('req_snap_new', $1, 5, 'USD', 'fiat', now() + interval '1 day', 'pending')", [m.id]);
+    expect(await invWallet("inv_snap_old")).toBe(oldWallet);
+    expect(await invWallet("inv_snap_new")).toBe(next.address);
+    const reqWallet = async (ref: string) => (await as<{ w: string }>(db, svc, "select request_json(r)->>'requester_wallet' as w from payment_requests r where reference = $1", [ref]))[0].w;
+    expect(await reqWallet("req_snap_old")).toBe(oldWallet);
+    expect(await reqWallet("req_snap_new")).toBe(next.address);
+
+    // A draft has no snapshot until it is published, then it takes the wallet of that moment.
+    expect((await as<{ s: string | null }>(db, svc, "select recipient_wallet_address as s from invoices where reference = 'inv_snap_draft'"))[0].s).toBeNull();
+    await as(db, svc, "select public.publish_invoice('inv_snap_draft', $1, $2::jsonb)", [m.id, JSON.stringify({ settlement_target_usdc_base_units: "1000000", minimum_settlement_usdc_base_units: "990000", expires_at: new Date(Date.now() + 86_400_000).toISOString() })]);
+    expect(await invWallet("inv_snap_draft")).toBe(next.address);
+
+    // Payment orders for the old invoice must pay the original recipient. The new wallet is refused.
+    const create = (ref: string, over: Record<string, unknown>) =>
+      as<{ r: unknown }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: ref, recipient_user_id: m.id }), ...over })]);
+    const oldId = (await as<{ id: string }>(db, svc, "select id from invoices where reference = 'inv_snap_old'"))[0].id;
+    await expect(create("pay_snap_bad", { invoice_id: oldId, recipient_wallet_address: next.address })).rejects.toThrow(/recipient/);
+    await create("pay_snap_ok", { invoice_id: oldId, recipient_wallet_address: oldWallet });
+    expect((await as<{ a: string }>(db, svc, "select recipient_wallet_address as a from payments where reference = 'pay_snap_ok'"))[0].a).toBe(oldWallet);
+    const oldReq = (await as<{ id: string }>(db, svc, "select id from payment_requests where reference = 'req_snap_old'"))[0].id;
+    await expect(create("pay_snap_bad2", { payment_request_id: oldReq, recipient_wallet_address: next.address })).rejects.toThrow(/recipient/);
+
+    // Nobody can edit the snapshot, and a client supplied value on insert is replaced by the trigger.
+    await expect(as(db, svc, "update invoices set recipient_wallet_address = $1 where reference = 'inv_snap_old'", [next.address])).rejects.toThrow(/cannot change/);
+    await expect(as(db, svc, "update payment_requests set recipient_wallet_address = $1 where reference = 'req_snap_old'", [next.address])).rejects.toThrow(/cannot change/);
+    await as(db, svc, "insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code, settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, expires_at, recipient_wallet_address) values ('inv_snap_forged', $1, 'F', 1000, 'USD', 1000000, 990000, now() + interval '1 day', $2)", [m.id, oldWallet]);
+    expect(await invWallet("inv_snap_forged")).toBe(next.address);
+    // Username payments resolve to the new wallet.
+    expect((await as<{ address: string }>(db, svc, "select w.address from profiles p join wallets w on w.user_id = p.id where p.username_normalized = $1", [m.username]))[0].address).toBe(next.address);
+  });
+
   it("keeps the same guarantees after a normal replacement", async () => {
     const m = await makeUser("merchant");
     const payments = new PaymentStore(pgliteRpc(db));

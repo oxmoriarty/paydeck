@@ -105,3 +105,6 @@ Existing limitations: payments already started to the old wallet settle to the o
 ## Email delivery
 
 Configure Supabase custom SMTP with Gmail credentials stored in provider settings/secrets. Verify signup and password-reset flows. Gmail account sending limits are a constraint. SMTP credentials must never appear in client bundles, logs, repository files, or `.env.example` values.
+
+### Effect on invoices, requests and payments
+An invoice or payment request records its settlement wallet when it becomes payable and keeps it. After a replacement or recovery, pending invoices and requests still pay the original wallet and verification compares chain data with that recipient. New invoices, new requests and username payments resolve to the new verified wallet. Payments already started keep their recipient. The recipient of a pending document cannot be edited by users, admins or the service role.

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
 import { MarketService } from "@/lib/market/service";
-import { AdminReviewStore, decideReview, decisionSchema } from "@/lib/admin/review";
+import { AdminReviewStore, decideReview, decisionSchema, releaseFailedInvoice } from "@/lib/admin/review";
 import { createOrder, executePayment, type PaymentDeps } from "@/lib/payments/service";
 import { PaymentStore } from "@/lib/payments/store";
 import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
@@ -258,21 +258,46 @@ describe("decisions", () => {
     expect(await invoiceStatus(invoiceId)).toBe("processing");
     expect((await decisions(ref))[0]).toMatchObject({ action: "verified_failed", resulting_status: "failed" });
 
-    const short = await admin.releaseHeldInvoice(ADMIN, ref, "short").catch((e) => e);
-    expect(short).toBeInstanceOf(Error);
+    // Release needs a reason and conclusive failure evidence from the chain. An admin decision alone is not enough.
+    const REASON = "Checked: no USDC reached the recipient wallet.";
+    const sig = SIG;
+    expect(await releaseFailedInvoice(admin, rpc, ADMIN, ref, { reason: "short" }).catch((e) => e)).toBeInstanceOf(Error);
     expect(await invoiceStatus(invoiceId)).toBe("processing");
-    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "released", invoice_status: "open" });
+    // The transaction did not fail on chain: nothing is released.
+    expect(await releaseFailedInvoice(admin, rpc, ADMIN, ref, { reason: REASON })).toMatchObject({ ok: false });
+    expect(await invoiceStatus(invoiceId)).toBe("processing");
+    const err = { InstructionError: [1, { Custom: 6001 }] };
+    rpc.txs.set(sig, await finalizedTx({ signature: sig, err }));
+    rpc.statuses.set(sig, { confirmationStatus: "finalized", err });
+    expect(await releaseFailedInvoice(admin, rpc, ADMIN, ref, { reason: REASON })).toMatchObject({ ok: true, outcome: "released", invoiceStatus: "open" });
     expect(await invoiceStatus(invoiceId)).toBe("open");
-    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "not_held" });
-    const ev = await db.query<{ event_type: string }>("select e.event_type from payment_events e join payments p on p.id = e.payment_id where p.reference = $1 and e.event_type = 'admin_invoice_released'", [ref]);
+    expect(await releaseFailedInvoice(admin, rpc, ADMIN, ref, { reason: REASON })).toMatchObject({ ok: true, outcome: "already_released" });
+    const ev = await db.query<{ event_type: string }>("select e.event_type from payment_events e join payments p on p.id = e.payment_id where p.reference = $1 and e.event_type = 'admin_failed_invoice_released'", [ref]);
     expect(ev.rows).toHaveLength(1);
   });
 
-  it("releasing a held invoice needs an admin and a payment closed by an admin", async () => {
+  it("the legacy release without chain proof no longer exists for any role", async () => {
     const ref = await inReview();
     const invoiceId = await linkInvoice(ref);
-    await expect(admin.releaseHeldInvoice(DISABLED, ref, "Checked: no USDC reached the recipient wallet.")).rejects.toThrow();
-    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "not_held" });
+    await decideReview(admin, deps, ADMIN, ref, input("verified_failed"));
+    const exists = await db.query("select 1 from pg_proc where proname = 'admin_release_held_invoice'");
+    expect(exists.rows).toHaveLength(0);
+    await expect(as(db, svc, "select public.admin_release_held_invoice($1, $2, 'Checked: no USDC reached the wallet.')", [ADMIN, ref])).rejects.toThrow();
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(as(db, { role, userId: ADMIN }, "select public.admin_release_held_invoice($1, $2, 'Checked: no USDC reached the wallet.')", [ADMIN, ref])).rejects.toThrow();
+    }
+    expect(await invoiceStatus(invoiceId)).toBe("processing");
+  });
+
+  it("releasing a held invoice needs an admin and conclusive chain evidence", async () => {
+    const ref = await inReview();
+    const invoiceId = await linkInvoice(ref);
+    await decideReview(admin, deps, ADMIN, ref, input("verified_failed"));
+    const sig = SIG;
+    const err = { InstructionError: [1, { Custom: 6001 }] };
+    rpc.txs.set(sig, await finalizedTx({ signature: sig, err }));
+    rpc.statuses.set(sig, { confirmationStatus: "finalized", err });
+    await expect(releaseFailedInvoice(admin, rpc, DISABLED, ref, { reason: "Checked: no USDC reached the recipient wallet." })).rejects.toThrow();
     expect(await invoiceStatus(invoiceId)).toBe("processing");
   });
 

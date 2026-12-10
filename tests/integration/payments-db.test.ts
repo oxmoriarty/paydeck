@@ -35,7 +35,7 @@ async function submitted(over: Partial<Parameters<typeof newPayment>[0]> = {}) {
 async function placedForInvoice(invoiceId: string) {
   const ref = `pay_inv_${++n}`;
   // invoice_id is immutable after creation, so it is supplied at creation time through SQL.
-  const created = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: ref }), invoice_id: invoiceId })]);
+  const created = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: ref, recipient_wallet_address: addr(2) }), invoice_id: invoiceId })]);
   expect(created[0].r.rejected).toBeUndefined();
   return ref;
 }

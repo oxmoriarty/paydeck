@@ -97,14 +97,6 @@ export class AdminReviewStore {
       p_detail: a.detail,
     });
   }
-  /** Second explicit step after Verified failed: put a held invoice back on sale. */
-  releaseHeldInvoice(adminId: string, reference: string, explanation: string) {
-    return this.call<{ outcome: "released" | "not_held" | "not_found"; invoice_status?: string }>("admin_release_held_invoice", {
-      p_admin: adminId,
-      p_reference: reference,
-      p_explanation: explanation,
-    });
-  }
   /** Atomic, idempotent release of an invoice held by a conclusively failed payment. Never writes Paid. */
   releaseFailedInvoice(
     adminId: string,
@@ -207,7 +199,7 @@ export async function decideReview(
   } else if (after?.payment_status === "requires_review" && input.action === "verified_failed" && attempt.ran && attempt.result === "review") {
     // The shared verification could not confirm the payment and the evidence is permanent. The admin may close it as failed.
     // The state change and the audit row are one SQL transaction. The invoice stays held (funds may have arrived):
-    // releasing it is a separate admin step (releaseHeldInvoice).
+    // releasing it is a separate admin step that needs chain proof (releaseFailedInvoice).
     const detail = { verification: "failed", attempt_ran: attempt.ran, attempt_outcome: attempt.outcome ?? attempt.skipped ?? null };
     const r = await admin.failAndRecord(adminId, reference, { reason, explanation: input.explanation, evidenceRefs: input.evidenceRefs, detail });
     return { ok: true, resulting: "failed", decisionId: r.id, verification: "failed" };

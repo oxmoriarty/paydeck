@@ -92,7 +92,7 @@ const INVOICE_MESSAGES: Record<string, string> = {
 
 /**
  * Resolves the destination from trusted server data and creates the order. The recipient wallet is
- * always read again from the directory here. Nothing the client sends can choose a wallet.
+ * read again here: from the snapshot on an invoice or request, from the directory for a username payment. Nothing the client sends can choose a wallet.
  */
 export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInput): Promise<OrderCreated | Failure> {
   const base = { inputMint: input.inputMint, inputAmountBaseUnits: input.inputAmountBaseUnits, idempotencyKey: input.idempotencyKey };
@@ -136,8 +136,9 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
   if (req.payer_username && normalizeUsername(req.payer_username) !== normalizeUsername(input.payer.username ?? "")) {
     return fail(403, "request_not_for_you", "This request was sent to someone else.");
   }
-  const requester = await deps.directory.byUserId(req.requester_user_id);
-  if (!requester || !requester.wallet) return RECIPIENT_UNAVAILABLE();
+  // The recipient was recorded when the request was created. A later wallet change does not redirect it.
+  const requesterWallet = req.requester_wallet;
+  if (!requesterWallet) return RECIPIENT_UNAVAILABLE();
   let requirement;
   try {
     requirement = await requestRequirement(deps.invoices, req);
@@ -149,7 +150,7 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
   return createOrder(deps.payments, {
     ...base,
     payer: { userId: input.payer.userId, wallet: input.payer.wallet },
-    recipient: { userId: requester.userId, wallet: requester.wallet },
+    recipient: { userId: req.requester_user_id, wallet: requesterWallet },
     paymentRequestId: req.id,
     requirement,
   });

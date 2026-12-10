@@ -1,19 +1,25 @@
 # Changelog
 
+## 2026-12-24 - Final hardening: recipient snapshot and removal of the unproven release (branch build-paydeck)
+- Invoices and payment requests record the settlement wallet address (`recipient_wallet_address`) when they become payable (invoice: created open or published; request: created). After a wallet replacement or recovery, pending invoices and requests keep paying the original wallet, while new invoices, new requests and username payments resolve to the new verified wallet. Migration `20261224000000`: columns, backfill from the current wallet, triggers that set the value from `wallets` (a client supplied value is overwritten) and reject any later change, a trigger that rejects a payment whose recipient differs from the snapshot, and `invoice_json`/`request_json` that read the snapshot (drafts show the live wallet until published).
+- Payment orders for requests now use the snapshot (`createTargetOrder`). Verification and settlement already compare chain data with `payments.recipient_wallet_address`, which is now always the snapshot for invoice and request payments.
+- `admin_release_held_invoice` released an invoice with no chain proof. It is dropped (no role can call it) and `AdminReviewStore.releaseHeldInvoice` is removed. The only release path is `admin_release_failed_invoice`, which needs conclusive finalized failure evidence. No admin path writes Paid.
+- Tests: new case in `tests/integration/wallet-change.test.ts`. `admin-review.test.ts` release tests now use `releaseFailedInvoice` with chain evidence and assert the legacy function is gone. Fixtures in `payments-db`, `phase6-settlement` and `rls` tests now use the real recipient wallet of the seeded invoice, because payments must match the snapshot.
+
 ## 2026-12-23 - Final hardening: two signature wallet replacement and 48 hour wallet recovery (branch build-paydeck)
 - Normal replacement now needs a signature from the current wallet and one from the new wallet, plus a sign in within 15 minutes. New route `POST /api/wallet/replace`. Challenge purposes `wallet-replace-old` and `wallet-replace-new` replace `wallet-link`. `replace_wallet` takes two challenges and spends both with the wallet swap in one transaction (migration `20261223000000`).
 - Lost wallet recovery: registered email code check, new wallet signature, pending request, 48 hour cooldown, cancel, completion by the owner or a daily cron (`/api/internal/wallet-recovery/complete`), session revocation, audit rows, merchant accounts need an admin decision with evidence (API only, no admin page yet). Never activates on request.
 - Security notifications go through SMTP (`SMTP_*` variables, `nodemailer`). Without SMTP the status is `not_configured` and the UI and API say so. Real delivery was not tested.
 - Settings page: two step replace flow and a recovery section (start, pending view, cancel, complete).
 - Existing `tests/integration/wallet-replacement.test.ts` was updated only to the new `replace_wallet` signature and new purposes (the requirement changed from one to two signatures). No assertion was removed. New tests: `tests/integration/wallet-change.test.ts` (16), `tests/unit/security-email.test.ts` (3).
-- Unpaid invoices and payment requests have no recipient snapshot, so they pay the wallet that is current when a payment starts. Started payments keep their recipient.
+- Gap closed by the 2026-12-24 entry above: invoices and requests now snapshot their recipient.
 
 ## 2026-12-22 - Final hardening: verified failed invoice release (branch build-paydeck)
 - New admin route `POST /api/admin/review/[reference]/release` and Admin Review UI card "Release held invoice" (reason textarea, confirmation dialog, success and error feedback).
 - The backend re-reads the transaction at finalized commitment itself. Only a finalized transaction with `meta.err` set, the matching signature and no contradicting signature status is conclusive. RPC timeout, missing, pending, unconfirmed or ambiguous results never count as failure and change nothing (503 for unavailable RPC, 409 otherwise).
 - New SQL function `admin_release_failed_invoice` (migration `20261222000000`): locks the payment, the invoice and the invoice's other payments `FOR UPDATE`, rechecks state, rejects stale evidence through a version token (`payments.updated_at`), is idempotent, never writes Paid and never changes `expires_at` (a past-expiry invoice becomes `expired`). Success appends a `payment_review_decisions` row (action `invoice_released`) and an `admin_failed_invoice_released` event. Rejected attempts append `admin_failed_invoice_release_rejected` events. Attempt history is never edited.
 - Tests: `tests/integration/failed-invoice-release.test.ts`, `tests/unit/admin-release-route.test.ts`.
-- The older `admin_release_held_invoice` (no chain proof, for payments an admin closed as failed) is unchanged.
+- The older `admin_release_held_invoice` (no chain proof) was removed on 2026-12-24 (see above).
 
 ## 2026-12-21 - Phase 6 review follow-ups (branch build-paydeck)
 Addresses `2026-12-10-150000-review.md`.
