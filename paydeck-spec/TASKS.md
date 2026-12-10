@@ -17,9 +17,9 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | 1 | Email/password and username auth | Kiro | Implemented, live flow unverified | Signup, login by email or username, reset, logout. Needs a Supabase project and Gmail SMTP to run end to end (D-09). |
 | 1 | SIWS challenge and verification | Kiro | Implemented, wallet flow unverified | Server logic unit tested with test keypairs. Not tested with Phantom or Solflare. wallet-link purpose returns 501. |
 | 1 | Five-step onboarding | Kiro | Implemented, live flow unverified | Account, verify email, username, account type, wallet. Not run against a live Supabase project or real wallet. |
-| 2 | CoinGecko adapter and caching | Kiro | Not started | |
-| 2 | Token eligibility rules | Kiro | Not started | |
-| 2 | Token-2022 extension checks | Kiro | Not started | |
+| 2 | CoinGecko adapter and caching | Kiro | Implemented, live access unverified | Typed adapter, retries, TTL cache, freshness policy, FX (D-07). Tested with labelled fixtures only. No key, plan access unverified (D-01). |
+| 2 | Token eligibility rules | Kiro | Implemented, route check pending Phase 3 | All rejection cases and boundaries tested. Market and mint pass returns `pending_route`, never `eligible`. Token selector UI at `/app/tokens`. |
+| 2 | Token-2022 extension checks | Kiro | Implemented, tested on fixtures | Classic and metadata-only pass. Transfer fee, hook, confidential, non-transferable and unknown extensions rejected. Not run against live RPC. |
 | 3 | Jupiter order/execute | Kiro | Not started | |
 | 3 | Receiver and ATA handling | Kiro | Not started | |
 | 3 | Payment state machine/idempotency | Kiro | Not started | |

@@ -54,6 +54,31 @@ For each handoff, record:
 - Known limitations:
 - Decisions required:
 
+### Kiro, Phase 2 (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Stage: Phase 2. Branch `build-paydeck`, local commit, not pushed.
+
+**Completed:** CoinGecko adapter, caching and freshness, token discovery and mint mapping, eligibility rules, Token-2022 inspection, NGN/USD/EUR conversion (D-07), `GET /api/tokens`, `POST /api/tokens/eligibility`, token selector at `/app/tokens`.
+
+**Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (115 tests), `npm run build`. All passed. Market tests use fixtures in `tests/fixtures/market.ts`, labelled as hand written from documented shapes, not real data.
+
+**Provider and tooling evidence**
+- Official docs fetched directly from `docs.coingecko.com` (`.md` pages, endpoint overviews for Demo and paid, endpoint pages for top pools by token, top pools by network, onchain simple price, token data, token info, exchange rates, errors and rate limits) on 2026-12-10. Native MCP tools were not available in this session. `.kiro/skills/coingecko/SKILL.md` was read and followed (docs only from `docs.coingecko.com`, key only in headers to `api.coingecko.com` or `pro-api.coingecko.com`).
+- No CoinGecko call was made with a key. No live CoinGecko or RPC call was made by the Phase 2 code. D-01 stays unverified.
+
+**Gate status:** "actual plan access documented" is NOT met. It needs the user's key.
+
+**Issues and risks**
+- Cache cadences were not readable in the fetched docs. TTLs are conservative choices, see D-01.
+- Free-plan limits: 30 addresses per onchain price call and 100 calls per minute (Demo). A list view costs 1 CoinGecko call and 1 RPC call per 2 minutes. Each eligibility check costs 1 CoinGecko call and 1 RPC call.
+- First page of top Solana pools is a thin discovery set and includes pool tokens that will mostly be rejected. Product may want a curated allowlist on top of CoinGecko checks. Not in spec.
+- Mint inspection uses RPC `jsonParsed` output (`getMultipleAccounts`, finalized) instead of a Solana SDK. Policy says "maintained library". Re-check when D-03 picks the SDK. RPC URL is required (`SOLANA_RPC_URL`), D-02 open.
+- Cache is per serverless instance memory. Fine for correctness (payment checks always refetch), weaker for rate limits. Consider shared caching later.
+- Snapshot rows are written only from the eligibility endpoint and only when price, liquidity and volume are all present.
+- Spec gaps: no rule for last-trade age, no rule for which Solana tokens to discover, no defined cadence, `/api/tokens/eligibility` contract fields are not specified beyond "mint and intended amount".
+
+**User needed steps:** provide `COINGECKO_API_KEY` and `COINGECKO_API_BASE_URL`, set `SOLANA_RPC_URL`, run one live smoke test of `/api/tokens`.
+
 ### Next checkpoint
 - Exact next task:
 - Preconditions:
@@ -126,7 +151,7 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 4. Provide a CoinGecko API key to start Phase 2.
 
 ### Next checkpoint
-- Exact next task: Phase 2, CoinGecko adapter and token eligibility.
-- Preconditions: CoinGecko key and plan confirmed (D-01).
-- Expected tests: adapter response validation, cache, stale data, eligibility thresholds.
-- Stop conditions: required endpoint unavailable on the user's plan.
+- Exact next task: Phase 3, Jupiter `/order` and `/execute` adapters, route check feeding `evaluateEligibility({route})`.
+- Preconditions: D-04 verification, Jupiter key, and (for live use) D-01 CoinGecko key confirmed.
+- Expected tests: order/execute schemas, receiver flow, state machine, RPC verification.
+- Stop conditions: Jupiter receiver flow not verifiable.

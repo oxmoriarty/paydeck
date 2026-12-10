@@ -30,6 +30,8 @@ export const POLICIES = {
   walletChallengeWallet: { name: "wallet-challenge-wallet", windowSeconds: 600, max: 10 },
   walletVerifyIp: { name: "wallet-verify-ip", windowSeconds: 600, max: 30 },
   usernameAvailability: { name: "username-availability", windowSeconds: 60, max: 30 },
+  tokenList: { name: "token-list", windowSeconds: 60, max: 30 },
+  tokenEligibility: { name: "token-eligibility", windowSeconds: 60, max: 20 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

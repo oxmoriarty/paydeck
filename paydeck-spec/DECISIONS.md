@@ -45,6 +45,8 @@ These are explicit gates, not permission to guess.
 ### D-01 — CoinGecko API access
 **Status (2026-12-10): unverified.** No API key exists. The keyless CoinGecko MCP returned a `simple/price` result for `usd-coin` in usd, ngn and eur, which suggests those vs_currencies work on that path, but plan, onchain endpoint access, rate limits and cache rules are not verified. Needs the user's key (Phase 2 gate).
 
+**Phase 2 update (2026-12-10): still unverified, needs the user.** Endpoints were read from the public docs (`https://docs.coingecko.com/demo/reference/endpoint-overview.md` and `https://docs.coingecko.com/reference/endpoint-overview.md`, fetched 2026-12-10). The Demo (free) overview lists these under Onchain: Top Pools by Token Address, Top Pools by Network, Token Price by Token Addresses, Token Data, Token Info. `/exchange_rates` is listed for Demo. The keyless skill notes say `/onchain` needs a key (keyless returns 401). The Phase 1 note about an Analyst+ badge on the "Onchain Price overview" page conflicts with the Demo endpoint overview, so it must be confirmed with a real key. No call was made with a key. Cache and update cadence text did not render in the fetched pages, so cache TTLs in code are conservative choices (list 2 minutes, mint inspection 5 minutes, payment time checks always refetch), not documented cadences. Demo rate limit per docs: 100 calls/min. Required: user's key, `COINGECKO_API_BASE_URL` (`https://api.coingecko.com/api/v3` for Demo, `https://pro-api.coingecko.com/api/v3` for paid) and one live smoke test per endpoint.
+
 Verify the user's actual plan, API key type, supported endpoints, rate limits, cache rules, and whether required Solana on-chain endpoints and fiat currencies are available without a paid upgrade. If an endpoint is unavailable, stop and present options. Do not substitute Jupiter or RPC market data.
 
 ### D-02 — Solana RPC provider
@@ -65,6 +67,8 @@ Original requirement: use the canonical Solana Mainnet USDC mint from an authori
 Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.
 
 ### D-07 — CoinGecko data-to-fiat calculation
+**Phase 2 (2026-12-10):** implemented with `GET /exchange_rates` (BTC-to-currency, listed for Demo and paid). USD to X rate is `value[x] / value[usd]` with exact bigint math, all three must have `type: fiat`. The endpoint documents no source timestamp, so the conversion timestamp is our `fetchedAt`; rates older than 5 minutes are refused and a failed refresh serves cache only while at most 5 minutes old. On-chain values are USD, converted with these rates. Live verification pending a key.
+
 Document which supported CoinGecko endpoints and currency conversion rates are used for NGN, USD, and EUR. Validate timestamps and stale-data behavior. Do not assume every endpoint supports all currencies directly.
 
 ### D-08 — Background reconciliation

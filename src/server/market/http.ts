@@ -1,0 +1,10 @@
+import "server-only";
+import { CoinGeckoError } from "@/lib/market/coingecko-client";
+import { json } from "@/lib/api/respond";
+
+/** Maps adapter failures to a safe response. Internal detail goes to logs as a code only. */
+export function marketFailure(e: unknown) {
+  const code = e instanceof CoinGeckoError ? e.code : "unexpected";
+  console.error("market_data_failure", { code });
+  return json({ error: "market_unavailable", message: "Token data is unavailable right now. Try again shortly." }, 503);
+}

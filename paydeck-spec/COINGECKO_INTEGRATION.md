@@ -74,6 +74,15 @@ Disable a token if:
 
 User-facing reason should be concise and understandable. Internal logs should include diagnostic codes without secrets.
 
+## Implemented design (Phase 2 addendum, 2026-12-10)
+
+- Endpoints: `/onchain/networks/solana/tokens/{mint}/pools` (per token), `/onchain/networks/solana/pools` (discovery), `/exchange_rates` (fiat). Included `base_token` and `quote_token` carry `coingecko_coin_id`, `decimals`, `symbol`.
+- Mint mapping: the included token for `solana_{mint}` must have an exact address match and one non-empty `coingecko_coin_id`. Missing is `MAPPING_MISSING`, conflicting is `MAPPING_AMBIGUOUS`.
+- Pool selection rule: consider only pools containing the mint as base or quote token, pick the highest `reserve_in_usd`, tie-break on smaller pool address. Liquidity and 24h volume come from that one pool. Price is that pool's USD price for the mint. No summing across pools.
+- Freshness uses our fetch time, because the pool endpoints document no source timestamp. A "last trade age" rule is not defined by the spec and is not applied.
+- Discovery is the first page of top Solana pools. The list screens on pool data and mint inspection only. `POST /api/tokens/eligibility` refetches both at the payment amount. Until Jupiter is integrated (Phase 3), a pass is `pending_route`.
+- Price impact: expects a route-provided percent. Negative or non-numeric values are `IMPACT_UNKNOWN` until Phase 3 verifies Jupiter semantics.
+
 ## Official resources
 
 - API documentation: https://docs.coingecko.com/
