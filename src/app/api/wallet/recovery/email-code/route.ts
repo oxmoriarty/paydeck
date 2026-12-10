@@ -1,6 +1,8 @@
 import { errors, json } from "@/lib/api/respond";
 import { logError } from "@/lib/log";
+import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { sessionClient } from "@/lib/supabase/server";
+import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { guardWalletChange } from "@/server/wallet-change/guard";
 
 /**
@@ -12,6 +14,8 @@ export async function POST(request: Request) {
   const g = await guardWalletChange(request, { fresh: true });
   if (g instanceof Response) return g;
   if (!g.user.email) return errors.forbidden();
+  // Each call sends an email to the account owner, so cap it per account regardless of IP.
+  if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.recoveryEmailCodeUser, subject: g.user.id }]))) return errors.rateLimited();
   const supabase = await sessionClient();
   const { error } = await supabase.auth.signInWithOtp({ email: g.user.email, options: { shouldCreateUser: false } });
   if (error) {

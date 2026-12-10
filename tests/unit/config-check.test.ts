@@ -89,6 +89,9 @@ describe("admin rate limit config", () => {
     expect(checkAdminRateLimits({}).ok).toBe(true);
     expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_MODIFY_PER_MIN: "5", ADMIN_TRUSTED_PROXY_HOPS: "1" }).ok).toBe(true);
     expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_MODIFY_PER_MIN: "0" }).ok).toBe(false);
+    expect(checkAdminRateLimits({ NODE_ENV: "production" }).ok).toBe(false);
+    expect(checkAdminRateLimits({ NODE_ENV: "production", VERCEL: "1" }).ok).toBe(true);
+    expect(checkAdminRateLimits({ NODE_ENV: "production", ADMIN_TRUSTED_PROXY_HOPS: "1" }).ok).toBe(true);
     expect(checkAdminRateLimits({ ADMIN_RATE_LIMIT_READ_PER_MIN: "many" }).ok).toBe(false);
   });
 });

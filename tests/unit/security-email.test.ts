@@ -16,6 +16,7 @@ describe("security email", () => {
     const mail = recoveryRequestedEmail({ to: "a@example.test", newAddress: addr, completesAt: "2030-01-01T00:00:00Z", merchantReview: true });
     expect(mail.text).toContain("48 hour");
     expect(mail.text).toContain("cancel");
+    expect(mail.text).toContain("24 hours longer");
     expect(mail.text).toContain("administrator review");
   });
 });

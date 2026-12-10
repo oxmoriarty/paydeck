@@ -31,7 +31,8 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 13 | `20261223000000_final_hardening_wallet_recovery.sql` |
 | 14 | `20261224000000_final_hardening_recipient_snapshot.sql` |
 | 15 | `20261225000000_final_hardening_admin_rate_limit.sql` |
-| 16 | `20261226000000_final_hardening_concurrency_fixes.sql` (latest) |
+| 16 | `20261226000000_final_hardening_concurrency_fixes.sql` |
+| 17 | `20261227000000_final_hardening_review_fixes.sql` (latest) |
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 

@@ -40,7 +40,7 @@ export function recoveryRequestedEmail(args: { to: string; newAddress: string; c
     subject: "Paydeck: wallet recovery requested",
     text: [
       `A request was made to replace the wallet on your Paydeck account with ${shortAddr(args.newAddress)}.`,
-      `Nothing changes before ${args.completesAt} (48 hour waiting period).`,
+      `Nothing changes before ${args.completesAt} (48 hour waiting period). The change is applied by a scheduled job, so it can take up to 24 hours longer.`,
       args.merchantReview ? "Because this is a merchant account, an administrator review is also required." : "",
       "If this was not you, sign in and cancel the request in Settings, then change your password.",
     ].filter(Boolean).join("\n"),

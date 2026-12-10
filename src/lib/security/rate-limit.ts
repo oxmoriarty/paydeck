@@ -29,6 +29,7 @@ export const POLICIES = {
   walletChallengeIp: { name: "wallet-challenge-ip", windowSeconds: 600, max: 30 },
   walletChallengeWallet: { name: "wallet-challenge-wallet", windowSeconds: 600, max: 10 },
   walletVerifyIp: { name: "wallet-verify-ip", windowSeconds: 600, max: 30 },
+  recoveryEmailCodeUser: { name: "recovery-email-code-user", windowSeconds: 600, max: 3 },
   usernameAvailability: { name: "username-availability", windowSeconds: 60, max: 30 },
   tokenList: { name: "token-list", windowSeconds: 60, max: 30 },
   tokenEligibility: { name: "token-eligibility", windowSeconds: 60, max: 20 },

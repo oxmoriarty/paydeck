@@ -2,7 +2,7 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
-import { clientIp, hashIp } from "@/lib/security/ip";
+import { hashIp, trustedClientIp } from "@/lib/security/ip";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { isRecentSignIn, REAUTH_REQUIRED } from "@/lib/security/recent-auth";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
@@ -15,7 +15,7 @@ import { currentUser, isEmailVerified } from "@/server/services/session";
 export async function guardWalletChange(request: Request, opts: { fresh: boolean }): Promise<{ user: User; ipHash: string } | Response> {
   const env = serverEnv();
   if (!sameOrigin(request, env.NEXT_PUBLIC_APP_URL)) return errors.forbidden();
-  const ipHash = hashIp(env.RATE_LIMIT_SECRET, clientIp(request.headers));
+  const ipHash = hashIp(env.RATE_LIMIT_SECRET, trustedClientIp(request.headers));
   if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.walletVerifyIp, subject: ipHash }]))) return errors.rateLimited();
   const user = await currentUser();
   if (!user) return errors.unauthorized();

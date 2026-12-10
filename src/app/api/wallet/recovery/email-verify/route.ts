@@ -1,4 +1,5 @@
 import { errors, json } from "@/lib/api/respond";
+import { logError } from "@/lib/log";
 import { sessionClient } from "@/lib/supabase/server";
 import { emailCodeSchema } from "@/lib/validation/schemas";
 import { supabaseRpc } from "@/server/payments";
@@ -17,6 +18,11 @@ export async function POST(request: Request) {
   if (error || data.user?.id !== g.user.id) {
     return json({ error: "code_invalid", message: "That code is not valid or has expired." }, 400);
   }
-  await recordEmailVerification(supabaseRpc, g.user.id);
+  try {
+    await recordEmailVerification(supabaseRpc, g.user.id);
+  } catch (e) {
+    logError("recovery_email_verify_record_failed", { code: (e as { code?: string })?.code ?? null });
+    return errors.server();
+  }
   return json({ ok: true });
 }
