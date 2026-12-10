@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { DbRpc } from "../payments/store";
 import { runReconcileAttempt, type PaymentDeps } from "../payments/service";
 import { referenceSchema } from "../payments/schemas";
+import { RpcError, type SolanaRpc } from "../solana/rpc";
 
 export const REVIEW_ACTIONS = ["verified_successful", "verified_failed", "unresolved", "potentially_suspicious"] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
@@ -104,6 +105,24 @@ export class AdminReviewStore {
       p_explanation: explanation,
     });
   }
+  /** Atomic, idempotent release of an invoice held by a conclusively failed payment. Never writes Paid. */
+  releaseFailedInvoice(
+    adminId: string,
+    reference: string,
+    a: { signature: string | null; expectedVersion: string | null; reason: string; evidence: Record<string, unknown> },
+  ) {
+    return this.call<{ outcome: "released" | "already_released" | "rejected" | "not_found"; reason?: string; invoice_status?: string; decision_id?: string }>(
+      "admin_release_failed_invoice",
+      {
+        p_admin: adminId,
+        p_reference: reference,
+        p_signature: a.signature,
+        p_expected_version: a.expectedVersion,
+        p_reason: a.reason,
+        p_evidence: a.evidence,
+      },
+    );
+  }
   /** Payments re-verified by an admin with no decision row afterwards (a crash between steps). */
   unrecordedReverifications(adminId: string) {
     return this.call<{ reference: string; status: string; reverified_at: string }[]>("admin_unrecorded_reverifications", { p_admin: adminId });
@@ -195,4 +214,81 @@ export async function decideReview(
   }
   const resulting = after?.payment_status ?? "requires_review";
   return record(resulting, { verification, attempt_ran: attempt.ran, attempt_outcome: attempt.outcome ?? attempt.skipped ?? null });
+}
+
+/** A reason of 10 to 2000 characters is required. Nothing else is accepted from the client. */
+export const releaseSchema = z.object({ reason: z.string().trim().min(10).max(2000) }).strict();
+export type ReleaseInput = z.infer<typeof releaseSchema>;
+
+export type ReleaseResult =
+  | { ok: true; outcome: "released" | "already_released"; invoiceStatus: string | null }
+  | { ok: false; status: number; error: string; message: string };
+
+const RELEASE_MESSAGES: Record<string, string> = {
+  not_an_invoice_payment: "This payment does not belong to an invoice.",
+  invoice_settled: "The invoice is already settled and cannot be released.",
+  invoice_cancelled: "The invoice was cancelled and cannot be released.",
+  invoice_not_held: "The invoice is not held by this payment.",
+  payment_not_releasable: "This payment is not in a state that allows release.",
+  contradictory_success_evidence: "Stored evidence shows this payment may have succeeded. It cannot be released.",
+  other_attempt_settled: "Another payment attempt already settled this invoice.",
+  other_attempt_in_flight: "Another payment attempt for this invoice is still in progress.",
+  no_signature: "This payment has no transaction signature, so a failure cannot be proven.",
+  signature_mismatch: "The transaction signature does not match the payment.",
+  stale_evidence: "The payment changed while the chain was being checked. Reload and try again.",
+  evidence_rpc_unavailable: "Solana RPC is unavailable. Nothing was changed. Try again later.",
+  evidence_not_finalized_or_unavailable: "The transaction is not available at finalized commitment yet. Nothing was changed.",
+  evidence_ambiguous: "The chain data is incomplete. Nothing was changed.",
+  evidence_tx_succeeded: "The transaction succeeded on chain. It cannot be released as failed.",
+  evidence_status_contradicts: "The signature status does not show a failure. Nothing was changed.",
+  evidence_signature_mismatch: "The chain returned a different transaction. Nothing was changed.",
+  evidence_not_conclusive: "The failure could not be proven. Nothing was changed.",
+};
+
+const rejectStatus = (reason: string) => (reason === "evidence_rpc_unavailable" ? 503 : 409);
+
+type ChainEvidence = { conclusive: boolean; reason?: string; commitment?: "finalized"; signature?: string; slot?: number; err?: string };
+
+/**
+ * The backend, not the admin, establishes the evidence: it re-reads the transaction at finalized
+ * commitment. A timeout, a missing transaction, a pending status or any ambiguous answer is NOT
+ * treated as a failure. Only a finalized transaction whose meta.err is set, with no contradicting
+ * signature status, is conclusive. The database function then re-checks all state under row locks.
+ * This function can never mark a payment or invoice Paid.
+ */
+export async function establishFailureEvidence(rpc: SolanaRpc, signature: string): Promise<ChainEvidence> {
+  try {
+    const tx = await rpc.getFinalizedTransaction(signature);
+    if (!tx) return { conclusive: false, reason: "not_finalized_or_unavailable" };
+    if (!tx.meta) return { conclusive: false, reason: "ambiguous" };
+    if (tx.transaction.signatures[0] !== signature) return { conclusive: false, reason: "signature_mismatch" };
+    if (tx.meta.err === null || tx.meta.err === undefined) return { conclusive: false, reason: "tx_succeeded" };
+    const status = await rpc.getSignatureStatus(signature);
+    if (status && (status.err === null || status.err === undefined)) return { conclusive: false, reason: "status_contradicts" };
+    return { conclusive: true, commitment: "finalized", signature, slot: tx.slot, err: JSON.stringify(tx.meta.err).slice(0, 500) };
+  } catch (e) {
+    if (e instanceof RpcError) return { conclusive: false, reason: "rpc_unavailable" };
+    throw e;
+  }
+}
+
+export async function releaseFailedInvoice(
+  admin: AdminReviewStore,
+  rpc: SolanaRpc,
+  adminId: string,
+  reference: string,
+  input: ReleaseInput,
+): Promise<ReleaseResult> {
+  const detail = await admin.detail(adminId, reference);
+  if (!detail) return { ok: false, status: 404, error: "not_found", message: "Payment not found." };
+  const signature = detail.payment.signature;
+  const version = typeof detail.payment.updated_at === "string" ? detail.payment.updated_at : null;
+  const evidence: ChainEvidence = signature ? await establishFailureEvidence(rpc, signature) : { conclusive: false, reason: "no_signature" };
+  const r = await admin.releaseFailedInvoice(adminId, reference, { signature, expectedVersion: version, reason: input.reason, evidence });
+  if (r.outcome === "not_found") return { ok: false, status: 404, error: "not_found", message: "Payment not found." };
+  if (r.outcome === "rejected") {
+    const reason = r.reason ?? "evidence_not_conclusive";
+    return { ok: false, status: rejectStatus(reason), error: reason, message: RELEASE_MESSAGES[reason] ?? "The release was rejected. Nothing was changed." };
+  }
+  return { ok: true, outcome: r.outcome, invoiceStatus: r.invoice_status ?? null };
 }

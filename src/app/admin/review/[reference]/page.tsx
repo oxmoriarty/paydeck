@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { DecisionForm } from "@/features/admin/decision-form";
+import { ReleaseForm } from "@/features/admin/release-form";
 import { referenceSchema } from "@/lib/admin/review";
 import { adminReviewStore, requireAdminPage } from "@/server/admin";
 
@@ -21,6 +22,8 @@ export default async function AdminReviewDetailPage({ params }: { params: Promis
   if (!d) notFound();
   const p = d.payment;
   const inReview = p.status === "requires_review";
+  const releasable =
+    p.payment_type === "invoice" && Boolean(p.signature) && (inReview || (p.status === "failed" && p.review_reason === "admin_verified_failed"));
   return (
     <PageShell>
       <Card className="space-y-3">
@@ -49,6 +52,12 @@ export default async function AdminReviewDetailPage({ params }: { params: Promis
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold">Record a decision</h2>
           <DecisionForm reference={String(p.reference)} />
+        </Card>
+      )}
+      {releasable && (
+        <Card className="space-y-3">
+          <h2 className="text-lg font-semibold">Release held invoice</h2>
+          <ReleaseForm reference={String(p.reference)} />
         </Card>
       )}
     </PageShell>

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-22 - Final hardening: verified failed invoice release (branch build-paydeck)
+- New admin route `POST /api/admin/review/[reference]/release` and Admin Review UI card "Release held invoice" (reason textarea, confirmation dialog, success and error feedback).
+- The backend re-reads the transaction at finalized commitment itself. Only a finalized transaction with `meta.err` set, the matching signature and no contradicting signature status is conclusive. RPC timeout, missing, pending, unconfirmed or ambiguous results never count as failure and change nothing (503 for unavailable RPC, 409 otherwise).
+- New SQL function `admin_release_failed_invoice` (migration `20261222000000`): locks the payment, the invoice and the invoice's other payments `FOR UPDATE`, rechecks state, rejects stale evidence through a version token (`payments.updated_at`), is idempotent, never writes Paid and never changes `expires_at` (a past-expiry invoice becomes `expired`). Success appends a `payment_review_decisions` row (action `invoice_released`) and an `admin_failed_invoice_released` event. Rejected attempts append `admin_failed_invoice_release_rejected` events. Attempt history is never edited.
+- Tests: `tests/integration/failed-invoice-release.test.ts`, `tests/unit/admin-release-route.test.ts`.
+- The older `admin_release_held_invoice` (no chain proof, for payments an admin closed as failed) is unchanged.
+
 ## 2026-12-21 - Phase 6 review follow-ups (branch build-paydeck)
 Addresses `2026-12-10-150000-review.md`.
 - Admin "Verified failed" no longer reopens the invoice: the invoice stays `processing` until an admin runs the second step `admin_release_held_invoice` (`AdminReviewStore.releaseHeldInvoice`). Tests assert the invoice state. Corrected the misleading SQL comment (migration `20261221000000`).
