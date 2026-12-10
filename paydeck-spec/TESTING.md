@@ -58,6 +58,8 @@
 
 Test desktop and mobile independently. Wallet Standard auto-discovery is preferred where supported but is not proof of compatibility. Mobile may require Mobile Wallet Adapter or documented deep-link behavior. Record actual versions/devices and outcomes.
 
+Refund compatibility results for each wallet are recorded in the matrix in `AUTH_WALLET.md`. Automated coverage is `tests/unit/refund-capability.test.ts` (capability detection, unsupported methods, signer authorization, error mapping), `tests/unit/refund-transfer.test.ts` and `tests/integration/refunds.test.ts` (transaction build, refund validation, full and partial limits, references and audit). Real wallet tests: all Not tested.
+
 ## Mainnet verification
 
 Before claiming live payment functionality:

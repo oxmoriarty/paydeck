@@ -134,6 +134,12 @@ Confirm the intended use is permitted under the chosen Vercel and Supabase plan 
 - **Unresolved and Potentially suspicious** only append an audit row. The payment stays in Requires Review. The latest decision is shown in the queue.
 - **Out of scope by design:** setting Paid directly, manual invoice settlement, admin refunds.
 
+## D-11 Refund signing for sign only wallets (2026-12-10)
+
+- Options: (a) require `solana:signAndSendTransaction` only; (b) accept `solana:signTransaction` and relay through the server; (c) accept it and broadcast from the browser.
+- Chosen: (a). (b) is a signing relay and is forbidden. (c) needs a public browser RPC endpoint that does not exist and adds an unverified path.
+- Revisit when a mandatory wallet is shown to lack signAndSendTransaction in testing. Approval owner: user.
+
 ## Decision process
 
 For every unresolved item, document:

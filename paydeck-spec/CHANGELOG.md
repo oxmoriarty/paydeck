@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 - Phase 6 FEAT-008 refund wallet compatibility (branch build-paydeck)
+- `src/lib/wallet/refund-capability.ts`: capability detection (`supported`, `sign_only`, `no_connect`, `unsupported`), actionable unsupported errors, signer authorization check, wallet error mapping. `signAndSendRefund` asserts capability first.
+- Refund panel lists sign capable wallets, disables unsupported ones with an explanation, verifies the connected account is the bound merchant wallet before signing. No relay, no custody, no wallet substitution. API contracts unchanged.
+- Per wallet matrix with vendor sources in AUTH_WALLET.md. All wallets Not tested. Decision D-11.
+- Tests: `tests/unit/refund-capability.test.ts` (9).
+
 ## 2026-12-19 - Phase 6 FEAT-006 wallet replacement (branch build-paydeck)
 - Migration `supabase/migrations/20261219000000_phase6_wallet_replacement.sql`: SECURITY DEFINER `replace_wallet` (service role only) that locks the wallet row, rejects same or already linked addresses, consumes the single use `wallet-link` challenge (bound to the account, new address, expiry), replaces the address and writes a `wallet_replaced` audit row in one transaction. Trigger `wallets_guard` blocks any change to `address` or `user_id` outside that function, even for service role.
 - `POST /api/wallet/challenge` and `POST /api/wallet/verify` no longer return 501 for `wallet-link`. They need a session and a verified email. Verification rebuilds the SIWS message (domain, nonce, expiry, address) and defers consumption to SQL (`deferConsumeFor` in `verifyChallenge`).

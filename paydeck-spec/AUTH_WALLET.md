@@ -45,6 +45,24 @@ Wallet connection alone is not proof of ownership. Require a signed challenge.
 - Reconnect and request a fresh order if disconnected before signing.
 - If transaction was signed/submitted, continue reconciliation rather than treating disconnection as failure.
 
+## Refund signing and wallet compatibility matrix
+
+Researched 2026-12-10 UTC from official vendor documentation. "Documented" means the vendor docs describe the capability. "Tested" means a person ran it in a real wallet. **Nothing has been tested.** No wallet or credentials exist in the build environment, so every Tested cell is `Not tested`.
+
+Refund method: Paydeck needs the Wallet Standard feature `solana:signAndSendTransaction` on the merchant wallet. The server builds an unsigned USDC TransferChecked, the merchant wallet signs and broadcasts it, and the server verifies the finalized transfer by RPC inspection. A wallet that only offers `solana:signTransaction` is reported as `sign_only` and is refused with an actionable error. Reason: signing without sending would need either a server relay or a client broadcast path, and the first is forbidden (no RPC signing relay, no custody) while the second does not exist in the integration. Detection code: `src/lib/wallet/refund-capability.ts`. A wallet is never substituted for another.
+
+| Wallet | Priority | Vendor documentation (checked 2026-12-10) | Connection | Authentication (SIWS/message) | Transaction signing | Refunds |
+|---|---|---|---|---|---|---|
+| Phantom | Mandatory | [Sending a transaction](https://docs.phantom.com/solana/sending-a-transaction) documents `signAndSendTransaction` and signing without sending. [Wallet Standard](https://docs.phantom.com/developer-powertools/wallet-standard) states that `solana:signTransaction` and `solana:signAndSendTransaction` are separate features and a wallet can advertise one and omit the other. | Documented, not tested | Documented (message signing), not tested | Documented, not tested | Documented (send), not tested |
+| Solflare | Mandatory | [Solflare developer docs](https://docs.solflare.com/solflare/technical/integrate-solflare) list SignAndSendTransaction and SignTransaction provider methods (deeplink section). The fetched pages did not state the Wallet Standard feature list. | Not confirmed in docs fetched, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
+| Jupiter Wallet | Target | [Jupiter user docs](https://docs.jup.ag/) describe the wallet for users. No dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
+| Backpack | Target | [Backpack docs](https://docs.backpack.app/) list SignAndSendTransaction and SignTransaction (deeplink section). No Wallet Standard feature list found in fetched pages. | Not confirmed, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
+| Trust Wallet | Target | [Trust Wallet developer docs](https://developer.trustwallet.com/) state Solana support for the wallet. No Solana dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
+
+Reading the table: for any wallet, the runtime check is what decides. If a wallet advertises `solana:signAndSendTransaction` Paydeck offers the refund button for it. If it advertises only `solana:signTransaction`, the button is disabled and the panel explains why. Mobile wallets (Mobile Wallet Adapter or deeplinks) are not covered by this flow and are untested.
+
+Owner action: run each wallet through connect, message sign, pay, and refund (full and partial) on Mainnet with small amounts, then record the result and wallet version in HANDOFF.md. Until then no wallet may be described as verified.
+
 ## Wallet replacement
 
 Require:

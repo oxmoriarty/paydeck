@@ -185,6 +185,12 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Record commit hashes and verification evidence.
 - If another agent has changed the same area, reconcile before editing.
 
+## Phase 6 FEAT-008 refund wallet compatibility (2026-12-10 UTC)
+
+- Added `src/lib/wallet/refund-capability.ts`. Refunds need `solana:signAndSendTransaction`. Sign only wallets are refused with an actionable error. No server relay, no custody, no substitution of another wallet. The refund panel lists wallets that can sign, disables unsupported ones with a reason, checks the connected account equals the bound merchant wallet before signing, and maps wallet rejections.
+- Vendor documentation research for Phantom, Solflare, Jupiter Wallet, Backpack and Trust Wallet is in the `AUTH_WALLET.md` matrix. Every wallet is Not tested. Solflare, Backpack, Jupiter Wallet and Trust Wallet Wallet Standard feature lists were not confirmed from the docs fetched.
+- Open: real wallet runs (owner), a client side broadcast path for sign only wallets (would need a public RPC decision and a new D-item).
+
 ## Handoff log
 
 ### Kiro, Phase 0 and Phase 1 (2026-12-10 UTC)

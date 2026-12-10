@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
-import { connectWallet, listSendingWallets, onWalletsChange, signAndSendRefund, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectWallet, listRefundWallets, onWalletsChange, signAndSendRefund, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { assertRefundSigner, detectRefundCapability, mapWalletError, unsupportedRefundMessage } from "@/lib/wallet/refund-capability";
 import { usdc } from "@/lib/format/usdc";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import { REFUND_STATUS_LABEL } from "@/lib/refunds/types";
@@ -29,7 +30,7 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
   const [unavailable, setUnavailable] = useState(false);
   const polling = useRef(false);
 
-  const refreshWallets = useCallback(() => setWallets(listSendingWallets()), []);
+  const refreshWallets = useCallback(() => setWallets(listRefundWallets()), []);
   useEffect(() => {
     const t = setTimeout(refreshWallets, 0);
     const off = onWalletsChange(refreshWallets);
@@ -58,16 +59,24 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
 
   async function start(wallet: SolanaWallet) {
     setError("");
+    const cap = detectRefundCapability(wallet);
+    if (cap.status !== "supported") {
+      setError(unsupportedRefundMessage(wallet.name, cap.status));
+      return;
+    }
     setBusy(true);
     try {
       const created = await postJson("/api/refunds", { paymentReference, ...(mode === "full" ? { full: true } : { amount: amount.trim() }) });
       if (!created.ok) throw new Error(created.data.message ?? "Could not start the refund.");
       const { account } = await connectWallet(wallet);
-      if (account.address !== created.data.signerWallet) {
-        throw new Error(`Connect the wallet that received this payment (${short(created.data.signerWallet)}) to refund it. Nothing was sent.`);
-      }
+      assertRefundSigner(account.address, created.data.signerWallet);
       setRefund(created.data.refund);
-      const signature = await signAndSendRefund(wallet, account, created.data.transaction);
+      let signature: string;
+      try {
+        signature = await signAndSendRefund(wallet, account, created.data.transaction);
+      } catch (e) {
+        throw mapWalletError(e);
+      }
       const verified = await postJson(`/api/refunds/${created.data.refund.reference}/verify`, { signature });
       if (!verified.ok) throw new Error(verified.data.message ?? "The refund could not be verified yet.");
       setRefund(verified.data.refund);
@@ -119,13 +128,16 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       {refund?.status === "failed" && <Notice tone="error">{refund.failure ?? "The refund did not go through."}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {wallets.length === 0 ? (
-        <Notice tone="info">No wallet that can send transactions was detected. Open Paydeck in a browser with your wallet extension, then reload.</Notice>
+        <Notice tone="info">No wallet that can sign Solana transactions was detected. Open Paydeck in a browser with your wallet extension, then reload.</Notice>
       ) : (
         <div className="flex flex-wrap gap-2">
           {wallets.map((w) => (
-            <Button key={w.name} loading={busy} disabled={mode === "partial" && amount.trim() === ""} onClick={() => start(w)}>
-              Refund with {w.name}
-            </Button>
+            <div key={w.name} className="space-y-1">
+              <Button loading={busy} disabled={mode === "partial" && amount.trim() === "" || detectRefundCapability(w).status !== "supported"} onClick={() => start(w)}>
+                Refund with {w.name}
+              </Button>
+              {detectRefundCapability(w).status !== "supported" && <p className="max-w-xs text-xs text-muted">{unsupportedRefundMessage(w.name, detectRefundCapability(w).status as "sign_only")}</p>}
+            </div>
           ))}
         </div>
       )}

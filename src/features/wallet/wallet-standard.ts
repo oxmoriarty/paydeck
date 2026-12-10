@@ -4,6 +4,7 @@ import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import type { SolanaSignAndSendTransactionFeature, SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
 import bs58 from "bs58";
+import { assertRefundCapable } from "@/lib/wallet/refund-capability";
 
 export type SolanaWallet = Wallet;
 
@@ -65,11 +66,11 @@ export async function signOrderTransaction(wallet: SolanaWallet, account: Wallet
   return btoa(binary);
 }
 
-/** Wallets that can connect and sign and send a transaction. Needed for refunds, which the wallet broadcasts. */
-export function listSendingWallets(): SolanaWallet[] {
+/** Every connectable Solana wallet that can sign transactions or send them. Refund capability is shown per wallet, never substituted. */
+export function listRefundWallets(): SolanaWallet[] {
   return getWallets()
     .get()
-    .filter((w) => "standard:connect" in w.features && "solana:signAndSendTransaction" in w.features);
+    .filter((w) => "standard:connect" in w.features && ("solana:signAndSendTransaction" in w.features || "solana:signTransaction" in w.features));
 }
 
 /**
@@ -77,6 +78,7 @@ export function listSendingWallets(): SolanaWallet[] {
  * base58. The backend still verifies the finalized transfer independently, so this value only says where to look.
  */
 export async function signAndSendRefund(wallet: SolanaWallet, account: WalletAccount, transactionBase64: string): Promise<string> {
+  assertRefundCapable(wallet.name, wallet);
   const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)["solana:signAndSendTransaction"];
   if (!feature) throw new Error("Wallet cannot send transactions");
   const bytes = Uint8Array.from(atob(transactionBase64), (c) => c.charCodeAt(0));
