@@ -30,6 +30,12 @@
 - `vercel.json` unchanged (daily cron, Hobby limit). Scheduler research recorded in DEPLOYMENT.md and DECISIONS.md D-08. No scheduler is configured.
 - Tests: `tests/unit/retry-policy.test.ts`, `tests/integration/reconcile-retries.test.ts`.
 
+## 2026-12-20 - Phase 6 FEAT-007 Admin Review dashboard (branch build-paydeck)
+- Migration `supabase/migrations/20261220000000_phase6_admin_review.sql`: `admin_users`, append only `payment_review_decisions`, service role admin functions.
+- `src/lib/admin/review.ts`, `src/server/admin`, routes under `src/app/api/admin/review`, pages `/admin/review` and `/admin/review/[reference]`, `src/features/admin/decision-form.tsx`.
+- Verified successful and Verified failed re-run the shared verification and settlement path. No direct Paid, manual settlement or admin refund.
+- Tests: `tests/integration/admin-review.test.ts`, `tests/unit/admin-routes.test.ts`.
+
 ## 2026-12-15 - Phase 6 FEAT-002 transaction level verification and shared settlement (branch build-paydeck)
 - Rewrote SOL payment verification. New pure module `src/lib/solana/tx-evidence.ts` derives the real swap input from the finalized transaction (fee, recipient ATA rent, parsed system and token instructions including inner instructions, token balances) and rejects an input above the Jupiter order's authorized amount, unrelated transfers, unexplained SOL debits and other tokens leaving the payer. Insufficient evidence yields Requires Review, never Paid. SPL input gets equivalent checks. The RPC schema now carries `fee`, instructions and inner instructions.
 - Added migration `supabase/migrations/20261215000000_phase6_settlement_verification.sql`: `payments.required_target_usdc_base_units`, `required_minimum_usdc_base_units`, `settlement_evidence`; `invoices.settlement_tolerance_bps`; request status `underpaid`; `settle_payment` now enforces the minimum for payment requests and records expected, actual, tolerance and minimum; one confirmed payment per request.

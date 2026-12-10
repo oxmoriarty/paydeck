@@ -128,6 +128,18 @@ Merchant owner initiates a full or partial refund for a verified original paymen
 ### `POST /api/refunds/:reference/verify`
 Backend independently verifies the submitted refund signature and finalized transfer.
 
+## Admin Review (Phase 6, FEAT-007)
+All routes require a signed in user listed in `admin_users`. Everyone else, including merchants and anonymous callers, receives 404.
+
+### `GET /api/admin/review`
+Payments in Requires Review: reference, signature, sender, recipient, expected and detected USDC base units (strings), input mint and amount, settlement mint, payment type, verification status, review reason, last attempt time and outcome, latest decision.
+
+### `GET /api/admin/review/:reference`
+Payment, Jupiter request id and router, sanitized execute evidence, settlement evidence, status events, reconciliation attempts and decisions. Never returns the order transaction, quote or secrets.
+
+### `POST /api/admin/review/:reference/decision`
+Body `{ action, explanation, evidenceRefs }` (strict schema; action is `verified_successful`, `verified_failed`, `unresolved` or `potentially_suspicious`). Same origin required. Returns `{ ok, resultingStatus, verification, decisionId }`. 409 `not_in_review` when the payment is not in Requires Review. A status field in the body is rejected (400). The route cannot set Paid.
+
 ## API-wide requirements
 
 - Validate all request bodies with schemas.

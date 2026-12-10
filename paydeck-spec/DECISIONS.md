@@ -127,6 +127,13 @@ Confirm the intended use is permitted under the chosen Vercel and Supabase plan 
 - **Partial limits:** any amount from 0.000001 USDC up to the remaining refundable amount. No minimum, no per day limit.
 - **Mainnet wallet network note:** the chain id sent to the wallet is `solana:mainnet`.
 
+### D-13: Admin Review dashboard (approved internal feature, Kiro, 2026-12-20)
+- **Authorization:** `admin_users` table, not an env allowlist, so an admin can be disabled without a deploy and the check is auditable in SQL. Non admins get 404. No admin UI to grant admin yet: insert rows with the service role.
+- **Verified successful** never trusts the admin: it re-runs the shared verification and settlement path. If evidence is insufficient or the chain is unreadable, the payment stays in Requires Review and the decision is recorded with that result.
+- **Verified failed** also re-runs verification first. If the chain proves the payment, the result is confirmed. If the chain is temporarily unreadable, it stays in review. Only a permanently unverifiable payment is closed as `failed` (`admin_verified_failed`). Invoices are not touched.
+- **Unresolved and Potentially suspicious** only append an audit row. The payment stays in Requires Review. The latest decision is shown in the queue.
+- **Out of scope by design:** setting Paid directly, manual invoice settlement, admin refunds.
+
 ## Decision process
 
 For every unresolved item, document:

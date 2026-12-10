@@ -108,6 +108,9 @@ Use current stable, mutually compatible versions at implementation time. Record 
 11. Only after required finality and validation does backend settle the payment/invoice.
 12. Reconciliation job repairs state if an execution response or webhook-like signal is missed.
 
+### Admin Review (Phase 6, FEAT-007)
+Internal tool at `/admin/review` (pages) and `/api/admin/review` (routes). `src/server/admin` resolves the session user and checks `is_payment_admin` through the service role. `src/lib/admin/review.ts` holds `AdminReviewStore` and `decideReview`. Verified successful and Verified failed call `admin_reopen_for_verification`, then the shared `runReconcileAttempt(..., "manual")` (RPC verification and `settle_payment`), then record the audit row with the real resulting state. Inconclusive results go back to Requires Review through `admin_restore_review`.
+
 ## 6. Deployment topology
 
 - Vercel hosts the Next.js application and server routes.
