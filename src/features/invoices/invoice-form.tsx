@@ -1,0 +1,85 @@
+"use client";
+
+import { useState } from "react";
+import { Button, Field, Notice } from "@/components/ui";
+import { CopyLink } from "@/features/account/copy-link";
+
+const EXPIRY = [
+  ["15m", "15 minutes"],
+  ["1h", "1 hour"],
+  ["24h", "24 hours"],
+] as const;
+
+export function InvoiceForm() {
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [expiry, setExpiry] = useState("15m");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [created, setCreated] = useState<{ link: string; reference: string; target: string; minimum: string } | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setCreated(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/invoices", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ description: description.trim(), amount: amount.trim(), currency, expiry }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message ?? "Could not create the invoice.");
+      setCreated({
+        link: data.link,
+        reference: data.invoice.reference,
+        target: data.invoice.settlementTargetUsdcBaseUnits,
+        minimum: data.invoice.minimumSettlementUsdcBaseUnits,
+      });
+      setDescription("");
+      setAmount("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the invoice.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field id="inv-desc" label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={280} />
+      <div className="grid grid-cols-[1fr_7rem] gap-3">
+        <Field id="inv-amount" label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <div className="space-y-1.5">
+          <label htmlFor="inv-currency" className="text-sm font-medium">Currency</label>
+          <select id="inv-currency" className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            <option>USD</option>
+            <option>NGN</option>
+            <option>EUR</option>
+          </select>
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="inv-expiry" className="text-sm font-medium">Expires in</label>
+        <select id="inv-expiry" className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+          {EXPIRY.map(([v, l]) => (
+            <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+      </div>
+      <Button type="submit" loading={busy} disabled={!description.trim() || !amount.trim()}>Create invoice</Button>
+      {error && <Notice tone="error">{error}</Notice>}
+      {created && (
+        <div className="space-y-2">
+          <Notice tone="success">Invoice created. Each invoice can be paid once.</Notice>
+          <CopyLink value={created.link} />
+          <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/app/invoices/${created.reference}`}>
+            Open invoice and QR
+          </a>
+        </div>
+      )}
+    </form>
+  );
+}

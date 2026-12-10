@@ -19,7 +19,7 @@ const env = z.object({
 
 const DEFAULT_ORDER_EXPIRY_SECONDS = 60;
 
-const supabaseRpc: DbRpc = async (fn, args) => {
+export const supabaseRpc: DbRpc = async (fn, args) => {
   const { data, error } = await adminClient().rpc(fn, args);
   if (error) {
     console.error("payment_db_error", { fn, code: error.code });

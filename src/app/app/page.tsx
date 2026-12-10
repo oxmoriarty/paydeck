@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
+import { UpgradeForm } from "@/features/account/upgrade-form";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
@@ -26,10 +27,31 @@ export default async function AppHome() {
           <dt className="text-muted">Verified wallet</dt>
           <dd className="tabular-nums">{short}</dd>
         </dl>
-        <p className="text-sm text-muted">Requests and invoices are not available yet.</p>
-        <Link href="/app/pay" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">
-          Pay a username
-        </Link>
+        <nav aria-label="Account" className="grid gap-1 text-sm font-semibold text-primary">
+          {[
+            ["/app/pay", "Pay a username"],
+            ["/app/receive", "Receive: your QR and link"],
+            ["/app/requests", "Request a payment"],
+            ["/app/activity", "Activity"],
+            ...(state.accountType === "merchant"
+              ? [
+                  ["/app/invoices", "Invoices"],
+                  ["/app/sales", "Sales"],
+                ]
+              : []),
+          ].map(([href, label]) => (
+            <Link key={href} href={href} className="inline-flex min-h-11 items-center underline">
+              {label}
+            </Link>
+          ))}
+        </nav>
+        {state.accountType === "personal" && (
+          <div className="space-y-2 border-t border-border pt-4">
+            <h2 className="text-lg font-semibold">Accept invoices</h2>
+            <p className="text-sm text-muted">Switch this account to Merchant to create invoices and see sales. No second account is needed.</p>
+            <UpgradeForm />
+          </div>
+        )}
         <LogoutButton />
       </Card>
     </PageShell>

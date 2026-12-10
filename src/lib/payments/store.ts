@@ -4,7 +4,11 @@ import type { PaymentRow, PaymentStatus, VerificationStatus } from "./types";
 export type DbRpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 
 export class StoreError extends Error {
-  constructor(public code: "unique_violation" | "db_error") {
+  constructor(
+    public code: "unique_violation" | "db_error" | "rejected",
+    /** For `rejected`: the SQL reason, for example invoice_unavailable. */
+    public detail?: string,
+  ) {
     super(code);
   }
 }
@@ -12,6 +16,8 @@ export class StoreError extends Error {
 export interface Applied {
   applied: boolean;
   payment: PaymentRow;
+  /** Set by record_submission when an invoice or request no longer accepts this payment. */
+  blocked?: "invoice_unavailable" | "request_unavailable";
 }
 
 export interface SettleResult {
@@ -27,6 +33,7 @@ export interface NewPayment {
   recipient_user_id: string | null;
   recipient_wallet_address: string;
   invoice_id?: string | null;
+  payment_request_id?: string | null;
   input_mint: string;
   input_token_program: string;
   input_amount_base_units: string;
@@ -63,7 +70,9 @@ export class PaymentStore {
   }
 
   async createPayment(input: NewPayment): Promise<PaymentRow> {
-    return (await this.rpc("create_payment", { p: input })) as PaymentRow;
+    const r = (await this.rpc("create_payment", { p: input })) as PaymentRow | { rejected: string };
+    if ("rejected" in r) throw new StoreError("rejected", r.rejected);
+    return r;
   }
 
   async get(reference: string): Promise<PaymentRow | null> {

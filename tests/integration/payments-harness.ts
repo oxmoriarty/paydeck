@@ -1,5 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { as } from "./db-harness";
+import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc } from "@/lib/solana/rpc";
 import { StoreError, type DbRpc, type NewPayment } from "@/lib/payments/store";
 
 /** Calls SQL functions as service_role with named `p_*` arguments, mirroring Supabase `.rpc()`. */
@@ -70,3 +71,45 @@ export function newPayment(over: Partial<NewPayment> & { reference: string }): N
     ...over,
   };
 }
+
+/** Test doubles for Jupiter and Solana RPC. Nothing here talks to a network. */
+export class FakeRpc implements SolanaRpc {
+  statuses = new Map<string, SignatureStatus>();
+  txs = new Map<string, ParsedTx>();
+  recent: string[] = [];
+  blockhashValid = true;
+  ataExists = false;
+  down = false;
+  private check() {
+    if (this.down) throw new RpcError("unavailable");
+  }
+  async getSignatureStatus(s: string) {
+    this.check();
+    return this.statuses.get(s) ?? null;
+  }
+  async getFinalizedTransaction(s: string) {
+    this.check();
+    return this.txs.get(s) ?? null;
+  }
+  async isBlockhashValid() {
+    this.check();
+    return this.blockhashValid;
+  }
+  async getRecentSignatures() {
+    this.check();
+    return this.recent;
+  }
+  async accountExists() {
+    this.check();
+    return this.ataExists;
+  }
+  async getMinimumBalanceForRentExemption() {
+    this.check();
+    return 2_039_280n;
+  }
+  finalize(sig: string, tx: ParsedTx) {
+    this.statuses.set(sig, { confirmationStatus: "finalized", err: null });
+    this.txs.set(sig, tx);
+  }
+}
+

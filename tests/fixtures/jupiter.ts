@@ -9,10 +9,11 @@ import { BLOCKHASH, buildTx, PAYER, RECIPIENT, TOKEN_PROGRAM, USDC, GAS_PAYER } 
 
 export const WSOL = "So11111111111111111111111111111111111111112";
 
-export async function orderFixture(over: Partial<OrderResponse> & { gasless?: boolean; salt?: number; blockhash?: string; inputMint?: string; inAmount?: string } = {}): Promise<OrderResponse> {
-  const ata = await deriveAta(RECIPIENT, TOKEN_PROGRAM, USDC);
+export async function orderFixture(over: Partial<OrderResponse> & { gasless?: boolean; salt?: number; blockhash?: string; inputMint?: string; inAmount?: string; recipient?: string } = {}): Promise<OrderResponse> {
+  const ata = await deriveAta(over.recipient ?? RECIPIENT, TOKEN_PROGRAM, USDC);
+  const payer = over.taker ?? PAYER;
   const gasless = over.gasless ?? false;
-  const keys = gasless ? [GAS_PAYER, PAYER, ata] : [PAYER, ata, GAS_PAYER];
+  const keys = gasless ? [GAS_PAYER, payer, ata] : [payer, ata, GAS_PAYER];
   const transaction = buildTx({
     keys,
     numSigs: gasless ? 2 : 1,
@@ -45,5 +46,6 @@ export async function orderFixture(over: Partial<OrderResponse> & { gasless?: bo
     requestId: "fixture-request-id-1",
     taker: PAYER,
     ...over,
+    recipient: undefined,
   } as OrderResponse;
 }

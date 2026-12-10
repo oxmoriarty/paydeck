@@ -5,54 +5,12 @@ import { JupiterError, type ExecuteOutcome } from "@/lib/jupiter/client";
 import { MarketService } from "@/lib/market/service";
 import { createOrder, executePayment, reconcilePayment, reconcileStale, type PaymentDeps } from "@/lib/payments/service";
 import { PaymentStore } from "@/lib/payments/store";
-import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc } from "@/lib/solana/rpc";
 import { parseTransaction } from "@/lib/solana/transaction";
 import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
 import { orderFixture, WSOL } from "../fixtures/jupiter";
 import { addr, BLOCKHASH, buildTx, finalizedTx, GAS_PAYER, PAYER, RECIPIENT, sigOf, TOKEN_PROGRAM, USDC } from "../fixtures/solana";
 import { createDb } from "./db-harness";
-import { IDS, pgliteRpc, seedUsers } from "./payments-harness";
-
-/** Test doubles for Jupiter and Solana RPC. Nothing here talks to a network. */
-class FakeRpc implements SolanaRpc {
-  statuses = new Map<string, SignatureStatus>();
-  txs = new Map<string, ParsedTx>();
-  recent: string[] = [];
-  blockhashValid = true;
-  ataExists = false;
-  down = false;
-  private check() {
-    if (this.down) throw new RpcError("unavailable");
-  }
-  async getSignatureStatus(s: string) {
-    this.check();
-    return this.statuses.get(s) ?? null;
-  }
-  async getFinalizedTransaction(s: string) {
-    this.check();
-    return this.txs.get(s) ?? null;
-  }
-  async isBlockhashValid() {
-    this.check();
-    return this.blockhashValid;
-  }
-  async getRecentSignatures() {
-    this.check();
-    return this.recent;
-  }
-  async accountExists() {
-    this.check();
-    return this.ataExists;
-  }
-  async getMinimumBalanceForRentExemption() {
-    this.check();
-    return 2_039_280n;
-  }
-  finalize(sig: string, tx: ParsedTx) {
-    this.statuses.set(sig, { confirmationStatus: "finalized", err: null });
-    this.txs.set(sig, tx);
-  }
-}
+import { FakeRpc, IDS, pgliteRpc, seedUsers } from "./payments-harness";
 
 let db: PGlite;
 let store: PaymentStore;

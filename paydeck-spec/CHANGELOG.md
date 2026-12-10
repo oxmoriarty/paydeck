@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-10 - Phase 4 username payments, requests, QR, invoices, guest checkout (branch build-paydeck)
+- Added `supabase/migrations/20261213000000_phase4_invoices_requests.sql`: invoice and request lifecycle triggers, `create_payment` and `record_submission` with invoice and request locking, invoice, request, receipt, activity and sales functions, `upgrade_to_merchant`. All server only.
+- Added recipient resolution (`POST /api/recipients/resolve`) with expiring HMAC recipient references. `POST /api/payments/order` now accepts `recipientReference`, `invoiceReference` or `paymentRequestReference`, never a username or wallet.
+- Added payment requests, merchant invoices (NGN, USD, EUR), invoice cancel, Personal to Merchant upgrade, guest invoice checkout, receipts, activity and the merchant sales dashboard, with pages under `/app`, `/i/<reference>`, `/u/<username>` and `/receipt/<reference>`.
+- Added permanent receive QR and invoice QR (`qrcode` package). QR content is an application URL only.
+- Added D-06 conservative settlement defaults (target rounded up, minimum equals target, optional `INVOICE_SETTLEMENT_TOLERANCE_BPS`). Pending user approval.
+- Guest payments are executed, reconciled and read through the existing payment routes using the unguessable payment reference.
+- Phase 3 settle tests now bypass the new submission lock explicitly, so `settle_payment` stays tested as a second line of defense.
+
 ## 2026-12-10 - Phase 3 Jupiter execution and independent verification (branch build-paydeck)
 - Added Jupiter Swap API V2 adapter (`src/lib/jupiter/`): Zod validated `/order` and `/execute`, per process throttle, 429 backoff using `x-ratelimit-reset`, no retry of ambiguous `/execute`, keyless or keyed.
 - Added the receiver flow: `POST /api/payments/order` resolves payer and recipient wallets server side, validates the order, checks the recipient USDC ATA and rent from RPC, and returns a fee and cost breakdown.

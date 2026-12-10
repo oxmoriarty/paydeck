@@ -1,0 +1,321 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Field, Notice } from "@/components/ui";
+import { TokenSelector } from "@/features/tokens/token-selector";
+import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { fromBaseUnitsString, toBaseUnits } from "@/lib/payments/amount";
+import { fiatToUsdcBaseUnits, tokenAmountForUsdc } from "@/lib/payments/estimate";
+import type { QuoteBreakdown } from "@/lib/payments/quote";
+import type { PaymentView, RequirementCheck } from "@/lib/payments/service";
+
+type Token = { mint: string; symbol: string | null; decimals: number | null; priceUsd: string | null };
+type OrderPayload = {
+  payment: PaymentView;
+  transaction: string | null;
+  requestId: string | null;
+  quote: QuoteBreakdown | null;
+  requirement?: RequirementCheck;
+  payerWallet: string;
+};
+
+export type CheckoutConfig = {
+  /** Endpoint that creates the order. */
+  orderUrl: string;
+  /** Extra body fields that name the target (a server issued reference). Never a wallet address for the recipient. */
+  target: Record<string, string>;
+  /** Guest checkout: the connected wallet is the payer. Account checkout: it must match the verified wallet. */
+  guest: boolean;
+  /** When set, the amount is fixed by an invoice or request (USDC base units owed) and the input amount is suggested. */
+  owedUsdcBaseUnits?: string;
+  /** Fiat amount entry for a plain username payment. */
+  fiatEntry?: boolean;
+  /** Short label for what is being paid, shown above the form. */
+  summary?: string;
+};
+type Connected = { wallet: SolanaWallet; account: Parameters<typeof signOrderTransaction>[1] };
+
+async function postJson(url: string, body: unknown) {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  awaiting_signature: "Waiting for your signature",
+  submitted: "Submitted. Waiting for the network",
+  confirming: "Confirming on Solana. This can take a short while",
+  requires_review: "This payment needs review. Do not pay again",
+  failed: "The payment did not go through",
+  expired: "The order expired",
+};
+
+const POLL_MS = 3000;
+const POLL_MAX = 60;
+
+export function Checkout({ config }: { config: CheckoutConfig }) {
+  const [token, setToken] = useState<Token | null>(null);
+  const [amount, setAmount] = useState("");
+  const [fiatAmount, setFiatAmount] = useState("");
+  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">("USD");
+  const [rates, setRates] = useState<Record<string, string> | null>(null);
+  const [wallets, setWallets] = useState<SolanaWallet[]>([]);
+  const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
+  const [error, setError] = useState("");
+  const [order, setOrder] = useState<OrderPayload | null>(null);
+  const [payment, setPayment] = useState<PaymentView | null>(null);
+  const connected = useRef<Connected | null>(null);
+  const executeKey = useRef<string>("");
+  const polling = useRef(false);
+
+  const refresh = useCallback(() => setWallets(listPayingWallets()), []);
+  useEffect(() => {
+    const t = setTimeout(refresh, 0);
+    const off = onWalletsChange(refresh);
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!config.fiatEntry) return;
+    let live = true;
+    fetch("/api/fx/rates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("rates"))))
+      .then((d) => live && setRates(d.perUsd))
+      .catch(() => live && setRates(null));
+    return () => {
+      live = false;
+    };
+  }, [config.fiatEntry]);
+
+  // A suggestion only. The server checks the real quote against what is owed.
+  const suggested = (() => {
+    if (!token || token.decimals === null || !token.priceUsd) return null;
+    const owed = config.fiatEntry
+      ? rates?.[currency] && fiatAmount ? fiatToUsdcBaseUnits(fiatAmount, rates[currency]) : null
+      : config.owedUsdcBaseUnits ? BigInt(config.owedUsdcBaseUnits) : null;
+    return owed === null ? null : tokenAmountForUsdc(owed, token.priceUsd, token.decimals);
+  })();
+  const suggestedText = suggested !== null && token?.decimals != null ? fromBaseUnitsString(suggested.toString(), token.decimals, token.decimals) : "";
+
+  async function getQuote(wallet: SolanaWallet) {
+    setError("");
+    setOrder(null);
+    setPayment(null);
+    if (!token || token.decimals === null) return setError("Choose a token first.");
+    const base = toBaseUnits(amount, token.decimals);
+    if (base === null) return setError(`Enter an amount with at most ${token.decimals} decimal places.`);
+    setBusy("quote");
+    try {
+      const { account } = await connectWallet(wallet);
+      connected.current = { wallet, account };
+      const res = await postJson(config.orderUrl, {
+        ...config.target,
+        ...(config.guest ? { payerWallet: account.address } : {}),
+        inputMint: token.mint,
+        inputAmountBaseUnits: base.toString(),
+        idempotencyKey: crypto.randomUUID(),
+      });
+      if (!res.ok) {
+        const reason = res.data.reasons?.[0]?.message;
+        throw new Error(reason ?? res.data.message ?? "Could not get a quote.");
+      }
+      const data = res.data as OrderPayload;
+      if (!config.guest && account.address !== data.payerWallet) {
+        throw new Error("Connect the wallet linked to your Paydeck account to pay.");
+      }
+      executeKey.current = crypto.randomUUID();
+      setOrder(data);
+      setPayment(data.payment);
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "Could not get a quote.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const poll = useCallback(async (reference: string) => {
+    if (polling.current) return;
+    polling.current = true;
+    try {
+      for (let i = 0; i < POLL_MAX; i++) {
+        const res = await postJson(`/api/payments/${reference}/reconcile`, {});
+        if (res.ok) {
+          const p = res.data.payment as PaymentView;
+          setPayment(p);
+          if (["confirmed", "failed", "expired", "requires_review"].includes(p.status)) return;
+        }
+        await new Promise((r) => setTimeout(r, POLL_MS));
+      }
+    } finally {
+      polling.current = false;
+    }
+  }, []);
+
+  async function signAndPay() {
+    if (!order?.transaction || !order.requestId || !connected.current) return;
+    setError("");
+    setBusy("sign");
+    try {
+      const signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
+      const res = await postJson("/api/payments/execute", {
+        reference: order.payment.reference,
+        requestId: order.requestId,
+        signedTransaction: signed,
+        idempotencyKey: executeKey.current,
+      });
+      if (!res.ok) throw new Error(res.data.message ?? "The payment could not be submitted.");
+      setPayment(res.data.payment);
+      setOrder({ ...order, transaction: null });
+      void poll(order.payment.reference);
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "Signing was cancelled or failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const q = order?.quote ?? null;
+  const sol = (lamports: string | number) => fromBaseUnitsString(String(lamports), 9, 9);
+  const confirmed = payment?.status === "confirmed";
+
+  return (
+    <div className="space-y-5">
+      {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
+      {!order && !payment && (
+        <>
+          <TokenSelector onSelect={(t) => setToken(t)} />
+          {config.fiatEntry && (
+            <div className="grid grid-cols-[1fr_6rem] gap-3">
+              <Field
+                id="fiat"
+                label="Amount to send"
+                inputMode="decimal"
+                value={fiatAmount}
+                onChange={(e) => setFiatAmount(e.target.value)}
+                hint={rates ? "Estimated with CoinGecko rates. The recipient receives USDC." : "Exchange rates are unavailable. Enter the token amount below."}
+              />
+              <div className="space-y-1.5">
+                <label htmlFor="currency" className="text-sm font-medium">
+                  Currency
+                </label>
+                <select id="currency" className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm" value={currency} onChange={(e) => setCurrency(e.target.value as typeof currency)}>
+                  <option>USD</option>
+                  <option>NGN</option>
+                  <option>EUR</option>
+                </select>
+              </div>
+            </div>
+          )}
+          <Field
+            id="amount"
+            label={`Token amount${token?.symbol ? ` (${token.symbol})` : ""}`}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            hint={config.fiatEntry ? "You can edit the suggested amount." : "The recipient receives USDC."}
+          />
+          {suggestedText && suggestedText !== amount && (
+            <Button variant="secondary" onClick={() => setAmount(suggestedText)}>
+              Use suggested amount: {suggestedText} {token?.symbol ?? ""}
+            </Button>
+          )}
+          {wallets.length === 0 ? (
+            <Notice tone="info">No Solana wallet that can sign transactions was found. Install Phantom or Solflare, then reload.</Notice>
+          ) : (
+            <ul className="space-y-2">
+              {wallets.map((w) => (
+                <li key={w.name}>
+                  <Button variant="secondary" className="w-full justify-start" loading={busy === "quote"} disabled={busy !== null} onClick={() => getQuote(w)}>
+                    Get quote with {w.name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      {q && order?.transaction && (
+        <div className="space-y-3">
+          <p className="text-sm text-muted">Estimates. The final amount is confirmed on Solana after you pay.</p>
+          {order.requirement && (
+            <Notice tone={order.requirement.worstCaseMeetsMinimum ? "info" : "error"}>
+              {order.requirement.worstCaseMeetsMinimum
+                ? `This invoice needs at least ${fromBaseUnitsString(order.requirement.minimumUsdcBaseUnits, 6)} USDC.`
+                : `This invoice needs at least ${fromBaseUnitsString(order.requirement.minimumUsdcBaseUnits, 6)} USDC. If the price moves, you may send slightly less and the invoice would be Underpaid. It cannot be topped up. Consider a larger amount.`}
+            </Notice>
+          )}
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <dt className="text-muted">Recipient gets (est.)</dt>
+            <dd className="tabular-nums">{fromBaseUnitsString(q.expectedOutputUsdcBaseUnits, 6)} USDC</dd>
+            <dt className="text-muted">Network and account costs (est.)</dt>
+            <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+          </dl>
+          <details className="rounded-lg border border-border p-3 text-sm">
+            <summary className="min-h-11 cursor-pointer py-2 font-medium">Cost details</summary>
+            <dl className="grid grid-cols-2 gap-2">
+              <dt className="text-muted">Minimum after slippage</dt>
+              <dd className="tabular-nums">{q.minimumOutputUsdcBaseUnits ? `${fromBaseUnitsString(q.minimumOutputUsdcBaseUnits, 6)} USDC` : "Not provided"}</dd>
+              <dt className="text-muted">Slippage</dt>
+              <dd>{q.slippageBps === null ? "Set by Jupiter" : `${q.slippageBps / 100}%`}</dd>
+              <dt className="text-muted">Price impact</dt>
+              <dd>{q.priceImpactPct === null ? "Unknown" : `${q.priceImpactPct}%`}</dd>
+              <dt className="text-muted">Swap fee</dt>
+              <dd>{q.fee.totalBps === null ? "Not provided" : `${q.fee.totalBps / 100}%`}</dd>
+              <dt className="text-muted">Fee token</dt>
+              <dd className="break-all">{q.fee.mint ?? "Not provided"}</dd>
+              <dt className="text-muted">Route</dt>
+              <dd>{q.router}</dd>
+              <dt className="text-muted">Network fees</dt>
+              <dd className="tabular-nums">
+                {sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)} SOL{q.network.paidBySender ? "" : " (not paid by you)"}
+              </dd>
+              <dt className="text-muted">Recipient USDC account</dt>
+              <dd>{q.ata.recipientUsdcAccountExists ? "Exists" : `New. Rent ${sol(q.ata.rentLamports)} SOL${q.ata.senderPays ? " paid by you" : ""}`}</dd>
+            </dl>
+            <p className="mt-2 text-muted">{q.fee.note}</p>
+            {!q.ata.recipientUsdcAccountExists && (
+              <p className="mt-2 text-muted">The recipient owns the new account. Rent is not returned to you.</p>
+            )}
+          </details>
+          <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
+            Sign and pay
+          </Button>
+        </div>
+      )}
+
+      {payment && !(order?.transaction) && (
+        <div className="space-y-2" aria-live="polite">
+          {confirmed ? (
+            <Notice tone="success">
+              Payment confirmed on Solana. Received {payment.receivedUsdcBaseUnits ? fromBaseUnitsString(payment.receivedUsdcBaseUnits, 6) : ""} USDC.
+            </Notice>
+          ) : (
+            <Notice tone={payment.status === "failed" || payment.status === "expired" ? "error" : "info"}>
+              {payment.failure ?? STATUS_TEXT[payment.status] ?? "Working on it"}
+            </Notice>
+          )}
+          {payment.status === "confirmed" && (
+            <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/receipt/${payment.reference}`}>
+              View receipt
+            </a>
+          )}
+          {payment.signature && (
+            <p className="break-all text-xs text-muted">
+              Transaction {payment.signature}
+            </p>
+          )}
+          {["submitted", "confirming"].includes(payment.status) && (
+            <Button variant="secondary" onClick={() => void poll(payment.reference)}>
+              Check status
+            </Button>
+          )}
+        </div>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </div>
+  );
+}

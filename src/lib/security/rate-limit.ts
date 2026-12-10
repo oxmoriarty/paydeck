@@ -35,6 +35,14 @@ export const POLICIES = {
   paymentOrder: { name: "payment-order", windowSeconds: 60, max: 10 },
   paymentExecute: { name: "payment-execute", windowSeconds: 60, max: 10 },
   paymentReconcile: { name: "payment-reconcile", windowSeconds: 60, max: 30 },
+  recipientResolve: { name: "recipient-resolve", windowSeconds: 60, max: 15 },
+  recipientResolveIp: { name: "recipient-resolve-ip", windowSeconds: 600, max: 60 },
+  invoiceCreate: { name: "invoice-create", windowSeconds: 60, max: 20 },
+  requestCreate: { name: "request-create", windowSeconds: 60, max: 20 },
+  publicInvoice: { name: "public-invoice", windowSeconds: 60, max: 60 },
+  publicInvoiceOrder: { name: "public-invoice-order", windowSeconds: 60, max: 10 },
+  publicPaymentRead: { name: "public-payment-read", windowSeconds: 60, max: 60 },
+  fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

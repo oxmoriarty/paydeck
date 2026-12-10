@@ -69,13 +69,24 @@ export const newReference = () => `pay_${randomBytes(18).toString("base64url")}`
 // Order creation
 // ---------------------------------------------------------------------------
 
+/** A payment that must deliver at least `minimumUsdcBaseUnits` (an invoice or a payment request). */
+export interface Requirement {
+  minimumUsdcBaseUnits: bigint;
+  targetUsdcBaseUnits: bigint;
+}
+
 export interface CreateOrderInput {
-  payer: { userId: string; wallet: string };
+  /** userId is null for guest invoice checkout. The guest wallet is the payer identity for this payment only. */
+  payer: { userId: string | null; wallet: string };
   /** Resolved server side from the verified wallet table. Never taken from the client. */
   recipient: { userId: string; wallet: string };
   inputMint: string;
   inputAmountBaseUnits: bigint;
   idempotencyKey: string;
+  /** Server resolved links. Never taken from the client as ids. */
+  invoiceId?: string;
+  paymentRequestId?: string;
+  requirement?: Requirement;
 }
 
 export interface OrderCreated {
@@ -86,6 +97,17 @@ export interface OrderCreated {
   transaction: string | null;
   requestId: string | null;
   quote: QuoteBreakdown | null;
+  /** Present for invoice and request orders. */
+  requirement?: RequirementCheck;
+}
+
+/** Strings so the client never rounds base units. */
+export interface RequirementCheck {
+  targetUsdcBaseUnits: string;
+  minimumUsdcBaseUnits: string;
+  expectedUsdcBaseUnits: string;
+  /** True when even the worst case after slippage still meets the minimum. */
+  worstCaseMeetsMinimum: boolean;
 }
 
 export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
@@ -93,14 +115,16 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
   if (input.recipient.wallet === input.payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
   if (input.inputMint === config.usdcMint) return fail(422, "unsupported_token", "Paying with USDC is not supported yet.");
 
-  const scope = `payment-order:${input.payer.userId}`;
-  const hash = sha256(JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString()]));
+  const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
+  const hash = sha256(
+    JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString(), input.invoiceId ?? null, input.paymentRequestId ?? null]),
+  );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
   if (!claim.created) {
     if (claim.requestHash !== hash) return fail(422, "idempotency_conflict", "This key was already used for a different request.");
     if (!claim.responseReference) return fail(409, "in_progress", "This request is already being processed.");
     const existing = await store.get(claim.responseReference);
-    if (!existing || existing.payer_user_id !== input.payer.userId) return fail(404, "not_found", "Payment not found.");
+    if (!existing || existing.payer_user_id !== input.payer.userId || existing.payer_wallet_address !== input.payer.wallet) return fail(404, "not_found", "Payment not found.");
     const live = existing.payment_status === "awaiting_signature" && existing.order_transaction && !isExpired(deps, existing);
     return {
       ok: true,
@@ -191,6 +215,21 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
   if (!valid.ok) return fail(422, `order_${valid.reason}`, ORDER_REJECTION_TEXT[valid.reason]);
 
   // 4. Route aware eligibility using the real order's price impact (reuses the gate's market data).
+  let requirement: RequirementCheck | undefined;
+  if (input.requirement) {
+    const expected = BigInt(order.outAmount);
+    if (expected < input.requirement.minimumUsdcBaseUnits) {
+      return fail(422, "amount_below_requirement", "This amount is too low to cover what is owed. Increase the amount and get a new quote.");
+    }
+    requirement = {
+      targetUsdcBaseUnits: input.requirement.targetUsdcBaseUnits.toString(),
+      minimumUsdcBaseUnits: input.requirement.minimumUsdcBaseUnits.toString(),
+      expectedUsdcBaseUnits: expected.toString(),
+      worstCaseMeetsMinimum:
+        order.otherAmountThreshold !== undefined && BigInt(order.otherAmountThreshold) >= input.requirement.minimumUsdcBaseUnits,
+    };
+  }
+
   const withRoute = evaluateEligibility({
     market: gate.market,
     mint: gate.inspection,
@@ -204,12 +243,16 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
   const cap = nowOf(deps) + config.orderExpirySeconds * 1000;
   const expiresAt = new Date(valid.expireAtMs === null ? cap : Math.min(cap, valid.expireAtMs));
   const quote = buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent });
-  const payment = await store.createPayment({
+  let payment: PaymentRow;
+  try {
+    payment = await store.createPayment({
     reference: newReference(),
     payer_user_id: input.payer.userId,
     payer_wallet_address: input.payer.wallet,
     recipient_user_id: input.recipient.userId,
     recipient_wallet_address: input.recipient.wallet,
+    invoice_id: input.invoiceId ?? null,
+    payment_request_id: input.paymentRequestId ?? null,
     input_mint: input.inputMint,
     input_token_program: inputProgram,
     input_amount_base_units: amount,
@@ -222,8 +265,14 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     order_expires_at: expiresAt.toISOString(),
     order_transaction: order.transaction as string,
     quote,
-  });
-  return { ok: true, replayed: false, payment: toView(payment), transaction: order.transaction as string, requestId: order.requestId, quote };
+    });
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "rejected") {
+      return fail(409, "target_unavailable", e.detail === "request_unavailable" ? "This request can no longer be paid." : "This invoice can no longer be paid.");
+    }
+    throw e;
+  }
+  return { ok: true, replayed: false, payment: toView(payment), transaction: order.transaction as string, requestId: order.requestId, quote, requirement };
 }
 
 // ---------------------------------------------------------------------------
@@ -251,7 +300,8 @@ function sanitizeEvidence(outcome: ExecuteOutcome): Record<string, unknown> {
 }
 
 export interface ExecuteInput {
-  userId: string;
+  /** Null for a guest. Guest payments (no payer account) are authorized by the unguessable reference and the payer wallet signature. */
+  userId: string | null;
   reference: string;
   requestId: string;
   /** Base64 signed transaction. Used for validation and forwarding only, never stored. */
@@ -262,7 +312,7 @@ export interface ExecuteInput {
 export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Promise<{ ok: true; payment: PaymentView } | Failure> {
   const { store, jupiter } = deps;
   const payment = await store.get(input.reference);
-  if (!payment || payment.payer_user_id !== input.userId) return fail(404, "not_found", "Payment not found.");
+  if (!payment || (payment.payer_user_id !== null && payment.payer_user_id !== input.userId)) return fail(404, "not_found", "Payment not found.");
 
   const scope = `payment-execute:${input.reference}`;
   const hash = sha256(JSON.stringify([input.requestId, sha256(input.signedTransaction)]));
@@ -311,6 +361,12 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     await release();
     if (e instanceof StoreError && e.code === "unique_violation") return fail(409, "signature_in_use", "This transaction was already used.");
     throw e;
+  }
+  if (submitted?.blocked) {
+    // Another attempt holds the invoice or request, or it expired or was cancelled. Nothing was sent to Jupiter.
+    await store.transition(payment.reference, ["awaiting_signature"], "failed", "order_blocked", { failureCode: "order_blocked", meta: { reason: submitted.blocked } });
+    await release();
+    return fail(409, "target_unavailable", failureText("order_blocked") ?? "This payment can no longer be submitted.");
   }
   if (!submitted || !submitted.applied) return { ok: true, payment: toView(submitted?.payment ?? payment) };
   await store.completeIdempotency(scope, input.idempotencyKey, payment.reference);

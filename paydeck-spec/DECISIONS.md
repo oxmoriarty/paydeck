@@ -68,6 +68,21 @@ Original requirement: use the canonical Solana Mainnet USDC mint from an authori
 ### D-06 — Minimum acceptable invoice settlement
 Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.
 
+**Phase 4 (2026-12-10): NOT APPROVED. Conservative default implemented, awaiting user decision.**
+
+Options considered:
+1. **Zero tolerance, minimum equals target (implemented default).** Any shortfall, even 1 base unit, makes the invoice Underpaid and consumes it. Simplest to explain, safest for the merchant. Cost: normal slippage (Jupiter default is around 0.5%) can make a payer who sent the suggested amount Underpaid, and an Underpaid invoice cannot be topped up. The UI mitigates this with a payer side buffer suggestion (1.5%, estimate only) and a visible warning when the quote's worst case is below the minimum. The server also refuses an order whose expected output is below the minimum.
+2. **Small fixed tolerance, for example 0.5% to 1% (50 to 100 bps).** Fewer Underpaid outcomes from slippage. The merchant may receive up to that share less than the invoice. Needs a business decision on who absorbs it.
+3. **Per invoice merchant chosen tolerance within a cap.** Most flexible, adds UI and an extra stored field, and makes merchant support harder.
+
+Rounding (implemented): 1 USDC is treated as 1 USD (no separate USDC price lookup). The target is the fiat amount converted with the D-07 rates and rounded UP to the next USDC base unit. The minimum is `ceil(target * (10000 - bps) / 10000)`, never above the target and never below 1.
+
+Configuration: `INVOICE_SETTLEMENT_TOLERANCE_BPS` (0 to 100, default 0). Invalid values fall back to 0. The value is applied when an invoice is created and stored on the invoice as an integer minimum, so changing it never alters existing invoices.
+
+Recommendation: option 2 at 50 bps (0.5%), applied to the minimum only, because it matches the price impact warn threshold and removes most slippage caused Underpaid outcomes without hiding a large shortfall. Keep the target at the full amount. This is a recommendation, not a decision. Approval owner: user. Until approved, deployments should keep the default of 0.
+
+Open sub-question: should the USDC price depeg be handled by a CoinGecko USDC price lookup instead of the 1 USDC = 1 USD assumption? Not implemented.
+
 ### D-07 — CoinGecko data-to-fiat calculation
 **Phase 2 (2026-12-10):** implemented with `GET /exchange_rates` (BTC-to-currency, listed for Demo and paid). USD to X rate is `value[x] / value[usd]` with exact bigint math, all three must have `type: fiat`. The endpoint documents no source timestamp, so the conversion timestamp is our `fetchedAt`; rates older than 5 minutes are refused and a failed refresh serves cache only while at most 5 minutes old. On-chain values are USD, converted with these rates. Live verification pending a key.
 
@@ -81,6 +96,15 @@ Verify sending limits and test verification and reset emails. Do not expose SMTP
 
 ### D-10 — Production terms
 Confirm the intended use is permitted under the chosen Vercel and Supabase plan terms. The initial deployment is a hackathon target, not a claim of unrestricted commercial production suitability.
+
+### D-11 — Phase 4 behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
+- **Draft invoices:** the status exists in the vocabulary but invoices are created directly as Awaiting Payment. No draft editing flow exists.
+- **Token denominated requests:** supported for USDC only (`currency_code = 'USDC'`). Requests for other tokens are not supported.
+- **Request payer rules:** a request with a named payer can be read and paid only by that account. A request without a named payer is payable by any signed in account (not by guests). One confirmed payment closes the request.
+- **Order amount rule:** invoices and requests reject an order whose expected USDC output (Jupiter `outAmount`) is below the minimum. The worst case (`otherAmountThreshold`) below the minimum is shown to the payer as an Underpaid risk but is not blocked.
+- **Guest payments:** guest payer authorization is the unguessable payment reference plus the payer wallet signature on the exact ordered transaction. Guests are treated as guests even if signed in on the public invoice route, so these payments do not appear in an account's activity.
+- **Recipient lookup:** username lookup requires a signed in account. Unknown, wallet less and own accounts return the same response. A signed in user can still confirm that a username exists when it is valid, which the payment flow needs. Rate limits apply.
+- **Recipient reference:** stateless HMAC token (10 minute life) keyed from `RATE_LIMIT_SECRET` with a purpose label. Rotating that secret invalidates open references.
 
 ## Decision process
 

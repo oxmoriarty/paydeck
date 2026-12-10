@@ -228,3 +228,34 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Preconditions: D-04 verification, Jupiter key, and (for live use) D-01 CoinGecko key confirmed.
 - Expected tests: order/execute schemas, receiver flow, state machine, RPC verification.
 - Stop conditions: Jupiter receiver flow not verifiable.
+
+
+### Kiro, Phase 4 (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Stage: Phase 4. Branch `build-paydeck`, local commit, not pushed.
+
+**Completed in code (PGlite integration tests and labelled doubles, none on Mainnet or hosted Supabase):** username recipient resolution with expiring references, Personal/Merchant payment combinations, payment requests with 15m/1h/24h/7d expiry, permanent receive QR and link (`/u/<username>`), merchant profile upgrade, invoices in NGN/USD/EUR with server computed integer target and minimum, invoice links and QR (`/i/<reference>`), guest checkout for merchant invoices only, one attempt locking at submission, Paid/Underpaid/overpaid settlement, merchant sales dashboard (`/app/sales`), receipts (`/receipt/<reference>`), activity (`/app/activity`).
+
+**Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (277 tests), `npm run build`. All passed. New: `tests/integration/phase4.test.ts` (34), `tests/unit/invoices-settlement.test.ts` (22). Fixtures are labelled. FX rates in tests are fixtures, not market data.
+
+**Concurrency design:** `record_submission` locks the payment row, then the invoice (or request) row, and refuses with `blocked` when the invoice is not open, expired, or already has an in flight or confirmed payment. The refused payment goes to `failed` (`order_blocked`) and nothing is sent to Jupiter. Triggers move the invoice open to processing on submission and back to open (or expired) if the only in flight payment fails. `settle_payment` (Phase 3) remains the second line of defense: a verified transfer that cannot be attached goes to `requires_review`. PGlite runs one connection, so truly parallel transactions were not exercised. Re-test with parallel connections on hosted Postgres.
+
+**NOT verified:** any live payment, guest wallet flow in Phantom or Solflare, hosted Supabase RLS, CoinGecko live rates, QR scanning on devices.
+
+**Decisions required from the user**
+- **D-06 invoice tolerance** is NOT approved. Default is 0 bps (minimum equals target). Options and a recommendation (50 bps) are in DECISIONS.md. Do not launch on the default without reading the Underpaid consequence.
+- D-11 lists the Phase 4 choices the spec did not fix. Please confirm or correct.
+
+**Known gaps and risks**
+- Clients can still insert an `invoices` row directly under the Phase 1 RLS policy (`invoices_insert_own`) with their own target and minimum. It only affects that merchant, but the supported path is `POST /api/invoices`. Recommend revoking the insert grant in Phase 5 hardening and updating the RLS tests.
+- Merchant initiated refunds are Phase 5. The receipt page states that a refund is a separate payment but no refund flow exists yet.
+- The stale invoice sweep is lazy (invoices and requests expire when read). `list_reconcilable_payments` still drives payment reconciliation. No scheduler exists (D-08).
+- Payment request `currency` in the order request body from API_CONTRACTS.md is not used. The fiat amount is derived from the request or invoice on the server.
+- Draft invoices are not implemented (D-11).
+- Wallet link (wallet replacement) is still not implemented.
+
+### Next checkpoint
+- Exact next task: Phase 5, refunds (full and partial, new USDC transfer signed by the merchant), refund verification, operational hardening.
+- Preconditions: Phase 3 and 4 gates still need live Mainnet proof and a Supabase project, which need the user.
+- Expected tests: refund limits, refund verification, recipient is the verified payer wallet.
+- Stop conditions: refund transaction builder cannot be verified without a funded wallet.

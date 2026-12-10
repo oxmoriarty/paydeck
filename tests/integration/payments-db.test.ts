@@ -27,14 +27,28 @@ async function submitted(over: Partial<Parameters<typeof newPayment>[0]> = {}) {
   return ref;
 }
 
-async function submittedForInvoice(invoiceId: string) {
-  const k = ++n;
-  const ref = `pay_inv_${k}`;
+/**
+ * Puts a payment for an invoice into `submitted` by bypassing the Phase 4 submission lock (superuser
+ * trigger toggle). Phase 3 settlement must stay safe even if the lock were ever bypassed, so these
+ * tests exercise settle_payment directly. The lock itself is tested in phase4.test.ts.
+ */
+async function placedForInvoice(invoiceId: string) {
+  const ref = `pay_inv_${++n}`;
   // invoice_id is immutable after creation, so it is supplied at creation time through SQL.
-  await as(db, svc, "select public.create_payment($1::jsonb)", [JSON.stringify({ ...newPayment({ reference: ref }), invoice_id: invoiceId })]);
-  const r = await store.recordSubmission(ref, sigOf(100 + k));
-  expect(r?.applied).toBe(true);
+  const created = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: ref }), invoice_id: invoiceId })]);
+  expect(created[0].r.rejected).toBeUndefined();
   return ref;
+}
+
+async function forceSubmitted(ref: string) {
+  await db.exec("alter table payments disable trigger payments_guard");
+  await db.query("update payments set payment_status = 'submitted', transaction_signature = $2, submitted_at = now(), order_transaction = null where reference = $1", [ref, sigOf(100 + ++n)]);
+  await db.exec("alter table payments enable trigger payments_guard");
+  return ref;
+}
+
+async function submittedForInvoice(invoiceId: string) {
+  return forceSubmitted(await placedForInvoice(invoiceId));
 }
 
 describe("transition map", () => {
@@ -152,18 +166,22 @@ describe("settle_payment", () => {
 
   it("marks the invoice Underpaid below the minimum and consumes it", async () => {
     const inv = await seedInvoice(db, "inv_under", 1_000_000, 990_000);
-    const ref = await submittedForInvoice(inv);
+    const ref = await placedForInvoice(inv);
+    const second = await placedForInvoice(inv);
+    await forceSubmitted(ref);
     expect(await store.settle(ref, 989_999n)).toMatchObject({ outcome: "settled", invoice_status: "underpaid" });
     const [row] = await as<{ status: string }>(db, svc, "select status from invoices where id = $1", [inv]);
     expect(row.status).toBe("underpaid");
     // a second payment cannot settle the consumed invoice
-    const second = await submittedForInvoice(inv);
+    await forceSubmitted(second);
     expect((await store.settle(second, 1_000_000n))?.outcome).toBe("invoice_conflict");
   });
 
   it("lets exactly one of several concurrent payments settle an invoice; the rest need review", async () => {
     const inv = await seedInvoice(db, "inv_race", 1_000_000, 990_000);
-    const refs = await Promise.all([1, 2, 3, 4].map(() => submittedForInvoice(inv)));
+    const refs: string[] = [];
+    for (let i = 0; i < 4; i++) refs.push(await placedForInvoice(inv));
+    for (const r of refs) await forceSubmitted(r);
     const results = await Promise.all(refs.map((r) => store.settle(r, 1_000_000n)));
     expect(results.filter((r) => r?.outcome === "settled")).toHaveLength(1);
     const conflicts = results.filter((r) => r?.outcome === "invoice_conflict");
@@ -177,8 +195,8 @@ describe("settle_payment", () => {
 
   it("does not settle onto a cancelled invoice", async () => {
     const inv = await seedInvoice(db, "inv_cancelled");
-    await as(db, svc, "update invoices set status = 'cancelled' where id = $1", [inv]);
     const ref = await submittedForInvoice(inv);
+    await as(db, svc, "update invoices set status = 'cancelled' where id = $1", [inv]);
     expect((await store.settle(ref, 1_000_000n))?.outcome).toBe("invoice_conflict");
   });
 
