@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
+import { isOwnRequest, submitDecision, validateDecision } from "./recovery-decision";
 
 type RecoveryRequest = {
   id: string;
@@ -51,7 +52,7 @@ const fmt = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 };
 
-function RecoveryRow({ r, own, onDone }: { r: RecoveryRequest; own: boolean; onDone: (m: Msg, reload: boolean) => void }) {
+export function RecoveryRow({ r, own, onDone }: { r: RecoveryRequest; own: boolean; onDone: (m: Msg, reload: boolean) => void }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [explanation, setExplanation] = useState("");
   const [evidence, setEvidence] = useState("");
@@ -61,29 +62,16 @@ function RecoveryRow({ r, own, onDone }: { r: RecoveryRequest; own: boolean; onD
 
   async function confirm() {
     if (!pending || inFlight.current) return;
-    const evidenceRefs = evidence.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (explanation.trim().length < 10) return setError(pending.decision === "rejected" ? "A rejection reason of at least 10 characters is required." : "An explanation of at least 10 characters is required.");
-    if (evidenceRefs.length === 0) return setError("Add at least one evidence reference.");
+    const v = validateDecision({ decision: pending.decision, explanation, evidence });
+    if (!v.ok) return setError(v.error);
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    try {
-      const res = await fetch(`/api/admin/wallet-recovery/${encodeURIComponent(r.id)}/decision`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: pending.decision, explanation: explanation.trim(), evidenceRefs }),
-      });
-      if (res.ok) return onDone({ tone: "success", text: `Recovery request ${pending.decision}.` }, true);
-      if (res.status === 409) return onDone({ tone: "info", text: "This request changed state and can no longer be reviewed. The list was refreshed." }, true);
-      if (res.status === 429) return setError("Too many requests. Wait a moment and try again.");
-      if (res.status === 404) return setError("Not found or not authorized.");
-      setError("The decision was not recorded. Check the fields and try again.");
-    } catch {
-      setError("Network error. The decision may not have been recorded. Reload the list to check.");
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
+    const out = await submitDecision(r.id, { decision: pending.decision, explanation, evidence });
+    inFlight.current = false;
+    setBusy(false);
+    if (out.kind === "done") return onDone(out.message, out.reload);
+    setError(out.error);
   }
 
   return (
@@ -145,7 +133,7 @@ function RecoveryRow({ r, own, onDone }: { r: RecoveryRequest; own: boolean; onD
   );
 }
 
-function HistoryList({ items }: { items: HistoryItem[] }) {
+export function HistoryList({ items }: { items: HistoryItem[] }) {
   if (items.length === 0) return <p className="text-sm text-muted">No recent merchant recovery requests.</p>;
   return (
     <ul className="divide-y divide-border text-sm">
@@ -171,6 +159,7 @@ function HistoryList({ items }: { items: HistoryItem[] }) {
 export function RecoveryReview({ adminId }: { adminId: string }) {
   const [items, setItems] = useState<RecoveryRequest[] | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyUnavailable, setHistoryUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<Msg | null>(null);
 
@@ -179,9 +168,10 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
       setLoadError(null);
       const res = await fetch("/api/admin/wallet-recovery", { cache: "no-store" });
       if (!res.ok) throw new Error("bad_status");
-      const body = (await res.json()) as { requests?: RecoveryRequest[]; history?: HistoryItem[] };
+      const body = (await res.json()) as { requests?: RecoveryRequest[]; history?: HistoryItem[]; history_available?: boolean };
       setItems(Array.isArray(body.requests) ? body.requests : []);
       setHistory(Array.isArray(body.history) ? body.history : []);
+      setHistoryUnavailable(body.history_available === false);
     } catch {
       setItems(null);
       setLoadError("Could not load recovery requests.");
@@ -218,7 +208,7 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
             <RecoveryRow
               key={r.id}
               r={r}
-              own={r.user_id === adminId}
+              own={isOwnRequest(r.user_id, adminId)}
               onDone={(m, reload) => {
                 setMessage(m);
                 if (reload) void load();
@@ -230,7 +220,7 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
       {items !== null && (
         <>
           <h3 className="pt-2 font-semibold">Recent history</h3>
-          <HistoryList items={history} />
+          {historyUnavailable ? <Notice tone="info">Recent history is unavailable right now. Pending requests are shown above.</Notice> : <HistoryList items={history} />}
         </>
       )}
     </div>

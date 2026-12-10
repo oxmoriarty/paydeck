@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 - Review fixes: sweep failures, history coupling, UI tests
+- Sweep: `sweepDueRecoveries` now returns `failed` (requests that threw). The internal route returns HTTP 500 with the counts when `failed > 0`, so the five minute `recovery` job fails instead of staying green. Other requests are still completed and failed ones are retried. Response shape is now `{ completed, skipped, failed }`. Tests updated, plus a total failure test.
+- `GET /api/admin/wallet-recovery`: a failing or missing history function no longer fails the pending queue. It returns `history: []`, `history_available: false` and logs `admin_wallet_recovery_history_failed`. The UI shows a notice instead of an empty history. Unit test added.
+- UI: decision validation, request and response mapping moved into `src/features/admin/recovery-decision.ts` (behavior unchanged) so it can be tested without a DOM (no new dependencies). New `tests/unit/recovery-review-ui.test.ts` covers the own request lock, validation, 409, 429, 404, 5xx and network handling, the request body, and history states.
+- Not changed, by decision: no CI workflow for `npm run pg:test` (needs an embedded PostgreSQL download that cannot be verified here; manual run recorded in TESTING.md, 44 passed). The overlapping sweep pg test keeps calling the SQL function to target idempotency, now stated in a comment. `PAYDECK_RECOVERY_URL` stays optional with a warning annotation, documented in DEPLOYMENT.md.
+- Verification: typecheck, lint, `npm test` (764 passed, 34 skipped), `npm run build`, `npm run pg:test` (44 passed). No double submit or interactive component test exists (no DOM environment); the in flight guard remains untested.
+
 ## 2026-12-28 - Scheduler coordination verification
 - Reviewed immediate reconcile, persisted backoff, 5 minute GitHub Actions and daily Vercel jobs for reconcile and recovery. Jobs are independent, sweeps are idempotent (atomic SQL claim, `complete_wallet_recovery` re-checks), curl POST retry is safe, exit codes and logs are correct. Repeated and manual runs are safe. No backoff, rate limit, payment or recovery logic changed.
 - Workflow: a missing `PAYDECK_RECOVERY_URL` now emits a `::warning::` annotation instead of a notice. Test updated. Architecture documented in DEPLOYMENT.md, HANDOFF.md, DECISIONS.md (D-16), TESTING.md.

@@ -11,7 +11,10 @@ const authorized = (request: Request) =>
 async function sweep(request: Request) {
   if (!authorized(request)) return errors.forbidden();
   try {
-    return json(await sweepDueRecoveries(walletChangeDeps(), {}));
+    const result = await sweepDueRecoveries(walletChangeDeps(), {});
+    // Any per request failure returns 500 (with the counts) so the scheduled job turns red. The other
+    // requests in the batch were still processed, and failed ones are retried by the next sweep.
+    return json(result, result.failed > 0 ? 500 : 200);
   } catch {
     logError("wallet_recovery_sweep_failed");
     return errors.server();

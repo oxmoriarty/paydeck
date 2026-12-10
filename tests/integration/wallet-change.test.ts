@@ -311,7 +311,7 @@ describe("lost wallet recovery", () => {
     const t0 = new Date();
     const { r } = await startRecovery(u, kp(), t0);
     if (!r.ok) throw new Error("request failed");
-    expect(await sweepDueRecoveries(rdeps(), { now: new Date(t0.getTime() + 24 * HOUR) })).toEqual({ completed: 0, skipped: 0 });
+    expect(await sweepDueRecoveries(rdeps(), { now: new Date(t0.getTime() + 24 * HOUR) })).toEqual({ completed: 0, skipped: 0, failed: 0 });
     const out = await sweepDueRecoveries(rdeps(), { now: new Date(t0.getTime() + 49 * HOUR) });
     expect(out.completed).toBeGreaterThanOrEqual(1);
   });

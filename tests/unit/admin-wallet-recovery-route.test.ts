@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
 
-const state = { user: null as { id: string } | null, admins: new Set<string>(), calls: [] as string[] };
+const state = { user: null as { id: string } | null, admins: new Set<string>(), calls: [] as string[], historyFails: false };
 const pending = [{ id: "p1", merchant_review_state: "pending" }];
 const history = [
   { id: "p1", state: "pending_review" },
@@ -19,7 +19,10 @@ vi.mock("@/server/payments", () => ({
     state.calls.push(fn);
     if (fn === "is_payment_admin") return state.admins.has(String(args.p_user));
     if (fn === "admin_wallet_recovery_queue") return pending;
-    if (fn === "admin_wallet_recovery_history") return history;
+    if (fn === "admin_wallet_recovery_history") {
+      if (state.historyFails) throw new Error("function does not exist");
+      return history;
+    }
     throw new Error(`unexpected ${fn}`);
   },
 }));
@@ -35,6 +38,7 @@ beforeEach(() => {
   state.user = null;
   state.admins = new Set(["admin-1"]);
   state.calls = [];
+  state.historyFails = false;
   setAdminLimitStoreForTests(new MemoryAdminLimitStore());
   for (const k of ["READ", "PREAUTH_IP"]) process.env[`ADMIN_RATE_LIMIT_${k}_PER_MIN`] = "1000";
 });
@@ -53,6 +57,15 @@ describe("GET /api/admin/wallet-recovery", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.requests).toEqual(pending);
+    expect(body.history_available).toBe(true);
     expect(body.history.map((h: { state: string }) => h.state)).toEqual(["pending_review", "awaiting_cooldown", "rejected", "completed", "cancelled"]);
+  });
+
+  it("still returns the pending queue with an empty history when the history function fails", async () => {
+    state.user = { id: "admin-1" };
+    state.historyFails = true;
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ requests: pending, history: [], history_available: false });
   });
 });

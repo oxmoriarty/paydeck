@@ -276,6 +276,9 @@ describe.skipIf(!pgUrlConfigured)("real PostgreSQL concurrency: wallets", () => 
     const reviewAudits = (id: string) =>
       count(env.pool, "select 1 from audit_events where event_type like 'wallet_recovery_review_%' and metadata->>'request_id' = $1", [id]);
 
+    // Scope: this targets the idempotency of complete_wallet_recovery under overlap, so it calls the SQL function
+    // directly. The route and sweepDueRecoveries under overlap are covered on PGlite in
+    // tests/integration/recovery-hardening.test.ts (single connection, so not a true race).
     it("overlapping sweeps: each completes every due request in its own transaction, each wallet changes once", async () => {
       for (let i = 0; i < 4; i++) {
         const users = await Promise.all([seedAccount(env.pool), seedAccount(env.pool), seedAccount(env.pool)]);

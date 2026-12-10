@@ -183,5 +183,7 @@ Failure behavior: the two jobs have no `needs`, separate concurrency groups (`ca
 
 Retry behavior: `curl --max-time 60 --retry 2 --retry-delay 5` retries only transient failures (timeouts, connection errors, HTTP 408, 429, 500, 502, 503, 504). Retrying the POST is safe because both routes are idempotent as described above. Worst case is about 3 x 60 s + 10 s, inside the 4 minute job timeout. Manual `workflow_dispatch` runs and the five minute schedule can overlap safely: the same concurrency group queues them and the SQL claims make any overlap harmless.
 
+Recovery sweep failures: the route returns HTTP 500 when any completion throws, so the `recovery` job fails and GitHub notifies you. `PAYDECK_RECOVERY_URL` stays optional on purpose (existing deployments keep working and the daily cron is a fallback, at most about 24 hours late); the warning annotation appears on every run. Set it to get five minute completion.
+
 Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
 

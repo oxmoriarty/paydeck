@@ -381,13 +381,13 @@ describe("internal sweep route", () => {
       for (const method of ["POST", "GET"] as const) {
         const res = await (method === "POST" ? sweepPost : sweepGet)(sweepReq(method, bearer(s)));
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual({ completed: 0, skipped: 0 });
+        expect(await res.json()).toEqual({ completed: 0, skipped: 0, failed: 0 });
       }
     }
   });
 
   it("returns zero counts when nothing is eligible", async () => {
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0, failed: 0 } });
   });
 
   it("completes one eligible personal request and exposes only counts", async () => {
@@ -398,7 +398,7 @@ describe("internal sweep route", () => {
     const res = await sweepPost(sweepReq("POST", bearer(RECONCILE_SECRET)));
     const text = await res.text();
     expect(res.status).toBe(200);
-    expect(JSON.parse(text)).toEqual({ completed: 1, skipped: 0 });
+    expect(JSON.parse(text)).toEqual({ completed: 1, skipped: 0, failed: 0 });
     for (const secret of [u.id, next.address, u.w.address, id, RECONCILE_SECRET]) expect(text).not.toContain(secret);
     expect(await walletOf(u.id)).toBe(next.address);
     expect((await reqRow(id)).status).toBe("completed");
@@ -410,7 +410,7 @@ describe("internal sweep route", () => {
     const users = await Promise.all([makeUser("personal"), makeUser("personal"), makeUser("personal")]);
     const nexts = users.map(() => kp());
     for (let i = 0; i < users.length; i++) await startRecovery(users[i], nexts[i], ago(50 + i));
-    expect(await sweep("GET")).toEqual({ status: 200, body: { completed: 3, skipped: 0 } });
+    expect(await sweep("GET")).toEqual({ status: 200, body: { completed: 3, skipped: 0, failed: 0 } });
     for (let i = 0; i < users.length; i++) expect(await walletOf(users[i].id)).toBe(nexts[i].address);
   });
 
@@ -424,7 +424,7 @@ describe("internal sweep route", () => {
     expect((await completeAt(did, ago(1), done.id)).ok).toBe(true);
     const doneWallet = await walletOf(done.id);
     const fid = await startRecovery(fresh, kp(), ago(47));
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0, failed: 0 } });
     expect((await reqRow(cid)).status).toBe("cancelled");
     expect((await reqRow(fid)).status).toBe("pending");
     expect(await walletOf(cancelled.id)).toBe(cancelled.w.address);
@@ -436,7 +436,7 @@ describe("internal sweep route", () => {
   it("does not complete a merchant request that awaits admin approval, even after the cooldown", async () => {
     const m = await makeUser("merchant");
     const id = await startRecovery(m, kp(), ago(60));
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0, failed: 0 } });
     expect(await reqRow(id)).toMatchObject({ status: "pending", merchant_review_state: "pending" });
     expect(await walletOf(m.id)).toBe(m.w.address);
     // Even the SQL function itself refuses.
@@ -448,7 +448,7 @@ describe("internal sweep route", () => {
     const m = await makeUser("merchant");
     const id = await startRecovery(m, kp(), ago(10));
     expect(await review(admin.id, id, "approved", ago(9))).toEqual({ ok: true, decision: "approved" });
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 0, skipped: 0, failed: 0 } });
     expect((await reqRow(id)).status).toBe("pending");
     expect(await walletOf(m.id)).toBe(m.w.address);
   });
@@ -459,7 +459,7 @@ describe("internal sweep route", () => {
     const next = kp();
     const id = await startRecovery(m, next, ago(50));
     await review(admin.id, id, "approved", ago(40));
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 1, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 1, skipped: 0, failed: 0 } });
     expect(await walletOf(m.id)).toBe(next.address);
     const a = await as<{ metadata: Record<string, unknown> }>(db, svc, "select metadata from audit_events where actor_user_id=$1 and event_type='wallet_recovery_approved'", [m.id]);
     expect(a[0].metadata).toMatchObject({ basis: "cooldown_and_admin_review" });
@@ -468,9 +468,9 @@ describe("internal sweep route", () => {
   it("repeated sweeps complete each request once", async () => {
     const u = await makeUser("personal");
     await startRecovery(u, kp(), ago(49));
-    expect((await sweep()).body).toEqual({ completed: 1, skipped: 0 });
-    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0 });
-    expect((await sweep("GET")).body).toEqual({ completed: 0, skipped: 0 });
+    expect((await sweep()).body).toEqual({ completed: 1, skipped: 0, failed: 0 });
+    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0, failed: 0 });
+    expect((await sweep("GET")).body).toEqual({ completed: 0, skipped: 0, failed: 0 });
     expect(await eventCount(u.id, "wallet_recovery_completed")).toBe(1);
   });
 
@@ -515,7 +515,7 @@ describe("internal sweep route", () => {
     await failAuditInsert("wallet_recovery_completed", failing.id);
 
     const res = await sweep();
-    expect(res).toEqual({ status: 200, body: { completed: 2, skipped: 2 } });
+    expect(res).toEqual({ status: 500, body: { completed: 2, skipped: 2, failed: 1 } });
     expect(await walletOf(good1.id)).toBe(g1.address);
     expect(await walletOf(good2.id)).toBe(g2.address);
     expect(await sessionCount(good1.id)).toBe(0);
@@ -531,8 +531,20 @@ describe("internal sweep route", () => {
     expect((await reqRow(id2)).status).toBe("completed");
     // The recoverable failure is retried by the next sweep.
     await clearFailure();
-    expect((await sweep()).body).toEqual({ completed: 1, skipped: 1 });
+    expect((await sweep()).body).toEqual({ completed: 1, skipped: 1, failed: 0 });
     expect((await reqRow(failId)).status).toBe("completed");
+  });
+
+  it("returns 500 with the failure count when every completion fails, so the scheduled job turns red", async () => {
+    const u = await makeUser("personal");
+    const id = await startRecovery(u, kp(), ago(60));
+    await failAuditInsert("wallet_recovery_completed", u.id);
+    const res = await sweepPost(sweepReq("POST", bearer(RECONCILE_SECRET)));
+    await clearFailure();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ completed: 0, skipped: 1, failed: 1 });
+    expect((await reqRow(id)).status).toBe("pending");
+    expect((await sweep()).body).toEqual({ completed: 1, skipped: 0, failed: 0 });
   });
 
   it("returns a plain 500 without internals when the sweep cannot read the due list", async () => {
@@ -599,7 +611,7 @@ describe("merchant recovery admin routes", () => {
     expect(d[0]).toMatchObject({ admin_user_id: admin.id, decision: "approved", explanation: good.explanation, evidence_refs: ["ticket-123"] });
     expect(await eventCount(admin.id, "wallet_recovery_review_approved")).toBe(1);
     // Approval does not shorten the cooldown, and the sweep does not take it early.
-    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0 });
+    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0, failed: 0 });
   });
 
   it("rejects an eligible request: terminal state, audit recorded, never completes", async () => {
@@ -610,7 +622,7 @@ describe("merchant recovery admin routes", () => {
     expect(await decideReq(id, { ...good, decision: "rejected", explanation: "Evidence does not match the business" })).toEqual({ status: 200, body: { ok: true, decision: "rejected" } });
     expect(await reqRow(id)).toMatchObject({ status: "rejected", merchant_review_state: "rejected", rejected_reason: "admin_rejected" });
     expect(await eventCount(admin.id, "wallet_recovery_review_rejected")).toBe(1);
-    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0 });
+    expect((await sweep()).body).toEqual({ completed: 0, skipped: 0, failed: 0 });
     expect(await completeAt(id, new Date(), m.id)).toEqual({ ok: false, reason: "not_pending" });
     expect(await walletOf(m.id)).toBe(m.w.address);
   });
@@ -713,11 +725,11 @@ describe("merchant recovery admin routes", () => {
     const next = kp();
     const id = await startRecovery(m, next, ago(60));
     expect(await completeAt(id, new Date(), m.id)).toEqual({ ok: false, reason: "review_required" });
-    expect(await sweepDueRecoveries(rdeps(), {})).toEqual({ completed: 0, skipped: 0 });
+    expect(await sweepDueRecoveries(rdeps(), {})).toEqual({ completed: 0, skipped: 0, failed: 0 });
     expect(await walletOf(m.id)).toBe(m.w.address);
     h.user = { id: admin.id };
     expect((await decideReq(id)).status).toBe(200);
-    expect(await sweep()).toEqual({ status: 200, body: { completed: 1, skipped: 0 } });
+    expect(await sweep()).toEqual({ status: 200, body: { completed: 1, skipped: 0, failed: 0 } });
     expect(await walletOf(m.id)).toBe(next.address);
   });
 });

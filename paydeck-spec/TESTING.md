@@ -183,6 +183,7 @@ PGlite is a single connection, so it cannot show lock waits, deadlocks or unique
 - `npm run pg:test` (`scripts/pg-test.sh`): installs `@embedded-postgres/linux-x64@19.0.0-beta.20` into `.pg-test/` (git ignored) when missing, runs `initdb`, starts a server on `127.0.0.1:54329`, runs `npm run test:pg`, then stops the server. When run as root it runs PostgreSQL as `nobody` through `runuser`, because PostgreSQL refuses to run as root. Variables: `PG_TEST_HOME`, `PG_TEST_PORT`, `PG_TEST_BIN` (use your own binaries).
 - Your own server: `PG_TEST_URL=postgres://user:pass@localhost:5432/paydeck_test npm run test:pg`. The role needs `CREATEDB` and permission to create roles. Each run creates its own database named `<name>_<random>` and drops it afterwards.
 - Safety: the suite refuses to run unless the host is `localhost`, `127.0.0.1` or `::1` and the database name contains `test` (`tests/pg-concurrency/guard.ts`, tested in `guard.test.ts`).
+- CI: no workflow runs this suite. It needs an embedded PostgreSQL download, so run `npm run pg:test` on a workstation or runner before relying on a new migration set. Last run: 44 passed (2026-12-28). The overlapping sweep test calls `complete_wallet_recovery` directly on purpose, to target SQL idempotency; the route and `sweepDueRecoveries` under overlap are covered on PGlite in `recovery-hardening.test.ts`.
 - Plain `npm test` includes the suite files but they are skipped (`describe.skipIf`) without `PG_TEST_URL` and are reported as skipped, not passed.
 
 ### Scenarios and invariants

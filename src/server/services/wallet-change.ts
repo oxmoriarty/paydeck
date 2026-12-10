@@ -185,20 +185,23 @@ export async function completeRecovery(
   return { ok: true, notification };
 }
 
-export async function sweepDueRecoveries(deps: RecoveryDeps, a: { now?: Date; limit?: number }): Promise<{ completed: number; skipped: number }> {
+export async function sweepDueRecoveries(deps: RecoveryDeps, a: { now?: Date; limit?: number }): Promise<{ completed: number; skipped: number; failed: number }> {
   const ids = ((await deps.rpc("due_wallet_recoveries", { p_limit: a.limit ?? 50, ...iso(a.now) })) as string[] | null) ?? [];
   let completed = 0;
+  let failed = 0;
   for (const id of ids) {
     // A database or notification failure on one request must not stop the others. The failed request
-    // stays as the transaction left it and is retried by the next sweep. Failures count as skipped.
+    // stays as the transaction left it and is retried by the next sweep. Failures count as skipped and as failed,
+    // so the route can report them with a 5xx status.
     try {
       const r = await completeRecovery(deps, { requestId: id, ipHash: "scheduled", now: a.now });
       if (r.ok) completed += 1;
     } catch {
+      failed += 1;
       logError("wallet_recovery_complete_failed");
     }
   }
-  return { completed, skipped: ids.length - completed };
+  return { completed, skipped: ids.length - completed, failed };
 }
 
 // ---------------------------------------------------------------------------
