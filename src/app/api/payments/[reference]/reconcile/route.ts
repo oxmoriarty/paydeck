@@ -1,8 +1,9 @@
 import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
-import { reconcilePayment } from "@/lib/payments/service";
+import { runReconcileAttempt } from "@/lib/payments/service";
 import { referenceSchema } from "@/lib/payments/schemas";
 import { clientIp, hashIp } from "@/lib/security/ip";
+import { toView } from "@/lib/payments/service";
 import { canView } from "@/lib/payments/access";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
@@ -26,9 +27,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ reference:
     if (!payment || !canView(payment, user?.id ?? null)) {
       return json({ error: "not_found", message: "Payment not found." }, 404);
     }
-    const result = await reconcilePayment(deps, reference.data);
-    if (!result.ok) return json({ error: result.error, message: result.message }, result.status);
-    return json({ payment: result.payment, verificationUnavailable: result.verificationUnavailable ?? false });
+    // Goes through the same persisted claim and backoff as every other path. If another worker holds
+    // the payment or the next attempt is not due yet, the current state is returned unchanged.
+    const attempt = await runReconcileAttempt(deps, reference.data, "manual");
+    const current = attempt.payment ?? toView(payment);
+    return json({ payment: current, verificationUnavailable: attempt.outcome === "rpc_error" });
   } catch (e) {
     if (e instanceof PaymentsNotConfigured) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
     logError("payment_reconcile_failure", { name: e instanceof Error ? e.name : "unknown" });

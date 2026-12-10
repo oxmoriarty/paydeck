@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 - Phase 6 FEAT-003 persisted immediate and scheduled reconciliation (branch build-paydeck)
+- Execute now persists the signature and evidence, then verifies immediately through `runReconcileAttempt` (primary). The scheduled sweep and opportunistic processing after status polls are the backup and use the same code.
+- Migration `supabase/migrations/20261216000000_phase6_reconcile_retries.sql`: retry columns on `payments`, append only `payment_reconcile_attempts`, atomic `claim_payment_reconcile` with a lease, `finish_payment_reconcile`, bounded due lists.
+- `src/lib/payments/retry-policy.ts`: deterministic capped exponential backoff (30s doubling to 3600s), 12 attempts then Requires Review (`reconcile_exhausted`).
+- Reconcile route: constant time bearer check on hashes (`src/lib/security/bearer.ts`), bounded batch, ignores client input. Manual reconcile route uses the same claim and schedule.
+- `vercel.json` unchanged (daily cron, Hobby limit). Scheduler research recorded in DEPLOYMENT.md and DECISIONS.md D-08. No scheduler is configured.
+- Tests: `tests/unit/retry-policy.test.ts`, `tests/integration/reconcile-retries.test.ts`.
+
 ## 2026-12-15 - Phase 6 FEAT-002 transaction level verification and shared settlement (branch build-paydeck)
 - Rewrote SOL payment verification. New pure module `src/lib/solana/tx-evidence.ts` derives the real swap input from the finalized transaction (fee, recipient ATA rent, parsed system and token instructions including inner instructions, token balances) and rejects an input above the Jupiter order's authorized amount, unrelated transfers, unexplained SOL debits and other tokens leaving the payer. Insufficient evidence yields Requires Review, never Paid. SPL input gets equivalent checks. The RPC schema now carries `fee`, instructions and inner instructions.
 - Added migration `supabase/migrations/20261215000000_phase6_settlement_verification.sql`: `payments.required_target_usdc_base_units`, `required_minimum_usdc_base_units`, `settlement_evidence`; `invoices.settlement_tolerance_bps`; request status `underpaid`; `settle_payment` now enforces the minimum for payment requests and records expected, actual, tolerance and minimum; one confirmed payment per request.

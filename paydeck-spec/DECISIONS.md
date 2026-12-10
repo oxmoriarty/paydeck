@@ -97,6 +97,8 @@ Select a no-cost scheduling/reconciliation mechanism compatible with deployment 
 
 **Phase 5 (2026-12-10): fallback implemented, scheduler needs the user.** Vercel Hobby cron runs at most once per day (docs checked 2026-12-10), so `vercel.json` ships a daily sweep that also covers refunds. On demand reconciliation (checkout polling, refund verify polling, receipt re-check) is the primary path. Frequent sweeps need a GitHub Actions schedule, an external cron or `pg_cron`. Options and limits are in DEPLOYMENT.md. Not run on Vercel. Approval owner: user.
 
+**Phase 6 (2026-12-10): persisted reconciliation.** Immediate verification after `/execute` is primary, the scheduled sweep is backup, retry state is persisted (attempts, `next_retry_at`, attempt log), backoff is `min(30 * 2^(n-1), 3600)` seconds without jitter, 12 attempts then Requires Review. Chosen external scheduler candidate: cron-job.org (free, every minute possible, custom headers; sources and caveats in DEPLOYMENT.md, checked 2026-12-10, not assumed permanent). GitHub Actions is the alternative where a real secret store matters. Neither is configured; Vercel Hobby keeps its daily cron. Approval owner: user (account creation and secret entry).
+
 ### D-09 — Gmail SMTP
 Verify sending limits and test verification and reset emails. Do not expose SMTP credentials to the browser.
 

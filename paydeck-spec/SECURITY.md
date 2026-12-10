@@ -53,6 +53,10 @@
 **Threat:** transfer fee/hook/confidential/non-transferable behavior breaks execution/accounting.  
 **Mitigation:** enumerate extensions, explicit allowlist, reject unsupported/unrecognized extensions, test actual net output.
 
+### Reconcile endpoint abuse and double settlement (Phase 6)
+**Threat:** an attacker calls the sweep endpoint, forges a status, or two schedulers run at once.
+**Mitigation:** `RECONCILE_SECRET` (at least 24 characters) is compared with `crypto.timingSafeEqual` on SHA-256 digests (`src/lib/security/bearer.ts`), so length and content do not leak through timing. Unauthorized calls get 403 before any work. The request body is never read, so client status is ignored. Work is bounded (25 per call). An atomic SQL claim with a lease means concurrent or duplicate runs cannot process the same payment twice, and `settle_payment` stays idempotent underneath. Retry state is in the database, there are no in-process timers. Unresolved payments end in Requires Review, never Paid. The external scheduler must hold the secret in its own secret store where one exists (see DEPLOYMENT.md for the cron-job.org caveat).
+
 ### API abuse and provider exhaustion
 **Threat:** quote/login/public invoice endpoints are spammed.  
 **Mitigation:** per-IP/user rate limits, throttling, caching, bounded retries, request size limits, abuse monitoring.

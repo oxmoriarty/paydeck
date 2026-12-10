@@ -1,3 +1,4 @@
+import type { AttemptTrigger } from "./retry-policy";
 import type { PaymentRow, PaymentStatus, VerificationStatus } from "./types";
 
 /** Calls a SQL function with named `p_*` arguments. Supabase RPC in production, PGlite in tests. */
@@ -132,5 +133,40 @@ export class PaymentStore {
       reference: string;
       payment_status: PaymentStatus;
     }[];
+  }
+
+  /** Atomic claim of one payment for one reconciliation attempt. See claim_payment_reconcile. */
+  async claimReconcile(reference: string, leaseSeconds: number) {
+    return (await this.rpc("claim_payment_reconcile", { p_reference: reference, p_lease_seconds: leaseSeconds })) as
+      | { claimed: true; attempt_no: number; payment: PaymentRow }
+      | { claimed: false; reason: "not_found" | "not_eligible" | "leased" | "not_due"; payment?: PaymentRow };
+  }
+
+  async finishReconcile(
+    reference: string,
+    attemptNo: number,
+    source: AttemptTrigger,
+    result: "retry" | "resolved" | "review",
+    outcome: string,
+    delaySeconds: number | null,
+    detail: Record<string, unknown> = {},
+  ): Promise<PaymentRow | null> {
+    return (await this.rpc("finish_payment_reconcile", {
+      p_reference: reference,
+      p_attempt_no: attemptNo,
+      p_source: source,
+      p_result: result,
+      p_outcome: outcome,
+      p_delay_seconds: delaySeconds,
+      p_detail: detail,
+    })) as PaymentRow | null;
+  }
+
+  async listDueReconciliations(limit: number) {
+    return (await this.rpc("list_due_payment_reconciliations", { p_limit: limit })) as { reference: string; payment_status: PaymentStatus }[];
+  }
+
+  async listExpiredUnsigned(limit: number) {
+    return (await this.rpc("list_expired_unsigned_payments", { p_limit: limit })) as { reference: string; payment_status: PaymentStatus }[];
   }
 }

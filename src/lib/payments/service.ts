@@ -9,6 +9,7 @@ import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } f
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { ORDER_REJECTION_TEXT, validateOrder } from "./order";
 import { buildQuote, type QuoteBreakdown } from "./quote";
+import { backoffSeconds, MAX_RECONCILE_ATTEMPTS, RECONCILE_LEASE_SECONDS, type AttemptTrigger, type TemporaryReason } from "./retry-policy";
 import { StoreError, type PaymentStore } from "./store";
 import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
 import { logError } from "../log";
@@ -413,15 +414,27 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
       });
     }
   }
-  const settled = await reconcilePayment(deps, ref);
-  return settled.ok ? { ok: true, payment: settled.payment } : { ok: true, payment: toView(payment) };
+  // Primary path: verify immediately, using the same shared verifier the scheduled backup uses.
+  // The signature and execute evidence are already persisted above, so nothing is lost if this
+  // attempt cannot finish: the persisted retry schedule picks the payment up.
+  const settled = await runReconcileAttempt(deps, ref, "immediate");
+  return settled.payment ? { ok: true, payment: settled.payment } : { ok: true, payment: toView((await store.get(ref)) ?? payment) };
 }
 
 // ---------------------------------------------------------------------------
 // Reconciliation and independent verification
 // ---------------------------------------------------------------------------
 
-export type ReconcileResult = { ok: true; payment: PaymentView; settled?: boolean; verificationUnavailable?: boolean } | Failure;
+export type ReconcileResult =
+  | {
+      ok: true;
+      payment: PaymentView;
+      settled?: boolean;
+      verificationUnavailable?: boolean;
+      /** Set when the payment is still unresolved for a temporary reason, so a later attempt can succeed. */
+      temporary?: TemporaryReason;
+    }
+  | Failure;
 
 /** Safe to call repeatedly. Reads chain state and applies at most one state change per call. */
 export async function reconcilePayment(deps: PaymentDeps, reference: string): Promise<ReconcileResult> {
@@ -459,11 +472,14 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
       if (p.recent_blockhash && !(await rpc.isBlockhashValid(p.recent_blockhash))) {
         // Re-check after the validity read so a transaction that landed just before expiry is not missed.
         const late = await locateSignatureByBlockhash(rpc, p.payer_wallet_address, p.recent_blockhash);
-        if (!late) await store.transition(reference, ["submitted", "confirming", "requires_review"], "failed", "not_landed", { failureCode: "not_landed" });
+        if (!late) {
+          await store.transition(reference, ["submitted", "confirming", "requires_review"], "failed", "not_landed", { failureCode: "not_landed" });
+          return { ok: true, payment: await view() };
+        }
       } else if (p.payment_status === "submitted") {
         await store.transition(reference, ["submitted"], "confirming", "awaiting_chain", {});
       }
-      return { ok: true, payment: await view() };
+      return { ok: true, payment: await view(), temporary: "no_signature" };
     }
 
     const expectation: VerificationExpectation = {
@@ -510,11 +526,11 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
       case "pending":
       case "not_found":
         if (p.payment_status === "submitted") await store.transition(reference, ["submitted"], "confirming", "awaiting_finality", {});
-        break;
+        return { ok: true, payment: await view(), temporary: result.kind === "pending" ? "not_finalized" : "not_found" };
     }
     return { ok: true, payment: await view() };
   } catch (e) {
-    if (e instanceof RpcError) return { ok: true, payment: await view(), verificationUnavailable: true };
+    if (e instanceof RpcError) return { ok: true, payment: await view(), verificationUnavailable: true, temporary: "rpc_error" };
     throw e;
   }
 }
@@ -525,6 +541,119 @@ async function markReview(deps: PaymentDeps, p: PaymentRow, code: string, mismat
     failureCode: code,
     verification: mismatch ? "mismatch" : undefined,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Persisted retries
+// ---------------------------------------------------------------------------
+
+export interface AttemptReport {
+  /** False when nothing ran: not found, not eligible, leased by another worker, or not yet due. */
+  ran: boolean;
+  skipped?: "not_found" | "not_eligible" | "leased" | "not_due";
+  attemptNo?: number;
+  result?: "resolved" | "retry" | "review";
+  outcome?: string;
+  payment?: PaymentView;
+}
+
+/**
+ * One persisted reconciliation attempt. The claim is atomic in SQL, so a duplicate scheduler run, a
+ * concurrent poll or a second instance gets `ran: false` instead of repeating the work. Every
+ * attempt is logged with its outcome. Temporary conditions (not found, not finalized, RPC errors)
+ * schedule `next_retry_at` with capped exponential backoff. Permanent verification problems, and
+ * running out of attempts, move the payment to Requires Review. Never creates a payment and never
+ * trusts a client status: the outcome comes from reconcilePayment, which reads the chain.
+ */
+export async function runReconcileAttempt(deps: PaymentDeps, reference: string, source: AttemptTrigger): Promise<AttemptReport> {
+  const { store } = deps;
+  const claim = await store.claimReconcile(reference, RECONCILE_LEASE_SECONDS);
+  if (!claim.claimed) {
+    return { ran: false, skipped: claim.reason, payment: claim.payment ? toView(claim.payment) : undefined };
+  }
+  const attemptNo = claim.attempt_no;
+  let outcome: string;
+  let result: "resolved" | "retry" | "review";
+  let detail: Record<string, unknown> = {};
+  try {
+    const r = await reconcilePayment(deps, reference);
+    const after = r.ok ? await store.get(reference) : null;
+    const status = after?.payment_status;
+    if (!r.ok) {
+      outcome = "not_found";
+      result = "resolved";
+    } else if (status === "confirmed") {
+      outcome = "settled";
+      result = "resolved";
+    } else if (status === "failed" || status === "expired") {
+      outcome = after?.failure_code ?? status;
+      result = "resolved";
+    } else if (status === "requires_review") {
+      // A permanent verification problem: retrying cannot change the evidence.
+      outcome = after?.failure_code ?? "needs_review";
+      result = "review";
+    } else {
+      outcome = r.temporary ?? "not_finalized";
+      result = "retry";
+    }
+  } catch (e) {
+    // Unexpected error (database, bug). Treated as temporary so the persisted schedule retries it.
+    outcome = "internal_error";
+    result = "retry";
+    detail = { error: e instanceof Error ? e.name : "unknown" };
+    logError("reconcile_attempt_failed", { reference, attempt: attemptNo });
+  }
+
+  let delay: number | null = null;
+  if (result === "retry") {
+    if (attemptNo >= MAX_RECONCILE_ATTEMPTS) {
+      // Retry limit reached with the payment still unresolved. A person must review it.
+      await store.transition(reference, ["submitted", "confirming"], "requires_review", "retries_exhausted", {
+        failureCode: "reconcile_exhausted",
+        meta: { attempts: attemptNo, last: outcome },
+      });
+      detail = { ...detail, exhausted: true, last: outcome };
+      outcome = "retries_exhausted";
+      result = "review";
+    } else {
+      delay = backoffSeconds(attemptNo);
+    }
+  }
+  const row = await store.finishReconcile(reference, attemptNo, source, result, outcome, delay, detail);
+  return { ran: true, attemptNo, result, outcome, payment: row ? toView(row) : undefined };
+}
+
+/**
+ * Processes due reconciliations, bounded by `limit`. Used by the scheduled backup and by
+ * opportunistic processing on backend activity. Also expires unsigned orders that ran out of time.
+ */
+export async function processDueReconciliations(
+  deps: PaymentDeps,
+  opts: { limit: number; source: Extract<AttemptTrigger, "scheduled" | "opportunistic"> },
+) {
+  const expired = opts.source === "scheduled" ? await deps.store.listExpiredUnsigned(opts.limit) : [];
+  for (const r of expired) {
+    try {
+      await reconcilePayment(deps, r.reference);
+    } catch {
+      logError("reconcile_failed", { reference: r.reference });
+    }
+  }
+  const due = await deps.store.listDueReconciliations(opts.limit);
+  const tally = { found: due.length, ran: 0, skipped: 0, resolved: 0, retry: 0, review: 0, expiredUnsigned: expired.length };
+  for (const r of due) {
+    try {
+      const a = await runReconcileAttempt(deps, r.reference, opts.source);
+      if (!a.ran) tally.skipped += 1;
+      else {
+        tally.ran += 1;
+        if (a.result) tally[a.result] += 1;
+      }
+    } catch {
+      logError("reconcile_failed", { reference: r.reference });
+    }
+  }
+  return tally;
 }
 
 /** Reconciles stale payments. Used by the protected sweep endpoint and by any scheduler the operator configures. */

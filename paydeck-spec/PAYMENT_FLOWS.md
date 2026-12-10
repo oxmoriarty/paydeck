@@ -84,6 +84,18 @@ If Jupiter `/execute` or the client times out:
 
 Background reconciliation must process stale `Submitted`, `Confirming`, and `Requires Review` payments. If scheduled jobs are not available under free constraints, document the fallback and do not imply automatic background processing exists.
 
+### Phase 6: immediate primary reconciliation, scheduled backup
+
+1. **Primary.** As soon as Jupiter `/execute` returns (success, failure or timeout), the backend persists the signature and sanitized execute evidence, then runs one verification attempt through the shared verifier (`runReconcileAttempt(..., "immediate")`). Jupiter's response is evidence only. Paid needs the finalized on-chain verification.
+2. **Persisted retries.** Every attempt takes an atomic claim in SQL (`claim_payment_reconcile`), is logged in `payment_reconcile_attempts` and updates `payments.reconcile_attempts`, `last_attempt_at`, `next_retry_at`, `last_error`, `reconcile_state`. Nothing lives in process memory and no request waits for a retry, so a restart or a new serverless instance continues from the database.
+3. **Backoff.** After failed attempt `n`, the next attempt is due `min(30 * 2^(n-1), 3600)` seconds later: 30s, 60s, 120s, 240s, 480s, 960s, 1920s, then 3600s. No jitter. Constants are in `src/lib/payments/retry-policy.ts`.
+4. **Temporary versus permanent.** Temporary and retried: transaction not found, seen but not finalized, RPC error or rate limit, internal error. Resolved and never retried: Paid (`confirmed`), failed on chain, not landed after the blockhash expired. Permanent and sent to Requires Review without retrying: signature mismatch or conflict, wrong signer, mint, recipient or over-authorized input, insufficient evidence, invoice conflict.
+5. **Exhaustion.** After 12 unresolved attempts (about 5 hours with the schedule above) the payment moves to `requires_review` with `failure_code = reconcile_exhausted` and `reconcile_state = review`. Resolved and review payments are excluded from later sweeps.
+6. **Backup.** The scheduled endpoint and opportunistic processing (a status poll schedules a bounded batch of 2 due payments after its response) call the same `runReconcileAttempt`. A payment is claimed only if it is `submitted` or `confirming`, `reconcile_state = pending`, due, and not under a live 60 second lease. Duplicate or overlapping scheduler runs get "not claimed" and do nothing. A crashed worker's lease expires, so the payment is picked up again. A second payment is never created: reconciliation only reads the chain and applies `settle_payment`, which is idempotent per payment.
+7. **Manual re-check** (`POST /api/payments/:reference/reconcile`) uses the same claim and schedule. If the next attempt is not due or another worker holds the claim, it returns the current state.
+
+Limit: without an external scheduler on Hobby (daily cron only), retries after the immediate attempt depend on user polling or other backend activity, plus the daily sweep.
+
 ## Fee and amount presentation
 
 Before wallet signing, show a concise total and expandable details:

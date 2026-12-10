@@ -50,5 +50,5 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | Token-denominated requests | Not started | |
 | 50 bps invoice tolerance | Completed (FEAT-002) | Default 50, validated 0 to 10000, D-06 approved. |
 | Refund wallet compatibility | Not started | |
-| Immediate and scheduled reconciliation with persisted retries | Not started | |
+| Immediate and scheduled reconciliation with persisted retries | Completed (FEAT-003) | Migration `20261216000000`, `retry-policy.ts`, `runReconcileAttempt` in `service.ts`, `tests/integration/reconcile-retries.test.ts`. No external scheduler configured. |
 | Config and live verification docs | Not started | |

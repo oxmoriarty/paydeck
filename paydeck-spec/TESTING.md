@@ -78,6 +78,8 @@ Do not publish secrets or unnecessary personal information in test evidence.
 - `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, request zero tolerance, BigInt range, bps parsing.
 - `tests/unit/rpc-fallback.test.ts`: fallback only on unreachable or non-2xx primary.
 - `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices and requests, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
+- `tests/unit/retry-policy.test.ts`: backoff values 30 to 3600 and cap, determinism, `bearerMatches` (constant time compare, disabled when unset or short).
+- `tests/integration/reconcile-retries.test.ts` (PGlite): immediate success, tx not yet available, not finalized, temporary RPC failure, repeated attempts with exact backoff, simulated restart (new store and deps, state only in the database), scheduled recovery, opportunistic processing, bounded batch, duplicate concurrent scheduler runs, lease expiry, resolved payments excluded, permanent failure to Requires Review, exhaustion to Requires Review, attempt log access (service role only, append only), unauthorized and authorized endpoint calls.
 - Fixtures are hand built jsonParsed shapes, not live Mainnet transactions. Live verification is still blocked (no RPC, wallet or funds).
 
 ## Critical acceptance criteria

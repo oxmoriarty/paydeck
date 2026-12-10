@@ -79,6 +79,11 @@ Returns safe payment status and verified details to authorized participant or gu
 ### `POST /api/payments/:reference/reconcile`
 Triggers safe server-side verification/reconciliation. Rate limit and authorize appropriately.
 
+Phase 6 (retries): the call goes through the same atomic claim and persisted backoff as every other path. If the next attempt is not yet due, or another worker holds the claim, it returns the current state without a new RPC read. `verificationUnavailable` is true when the attempt hit an RPC error.
+
+### `GET|POST /api/internal/payments/reconcile`
+Scheduled backup. Requires `Authorization: Bearer <RECONCILE_SECRET>` (or `CRON_SECRET`), compared in constant time on SHA-256 digests, secrets under 24 characters are never accepted. Unauthorized: 403 with no work done. Any body or client supplied status is ignored. Processes at most 25 due payments (`submitted` or `confirming`, `reconcile_state = pending`, `next_retry_at` due, no live lease) plus expired unsigned orders, then refunds. Response: `{ payments: { found, ran, skipped, resolved, retry, review, expiredUnsigned }, refunds }`. Safe to call repeatedly and concurrently.
+
 Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices and requests. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`. A payment request settled below its minimum has request status `underpaid`.
 
 ## Invoices

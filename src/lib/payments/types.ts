@@ -65,6 +65,12 @@ export interface PaymentRow {
   failure_detail_safe: string | null;
   created_at: string;
   updated_at: string;
+  /** Persisted reconciliation schedule (see retry-policy.ts). */
+  reconcile_attempts: number;
+  last_attempt_at: string | null;
+  next_retry_at: string | null;
+  last_error: string | null;
+  reconcile_state: "pending" | "resolved" | "review";
 }
 
 const FAILURE_TEXT: Record<string, string> = {
@@ -74,6 +80,7 @@ const FAILURE_TEXT: Record<string, string> = {
   jupiter_rejected: "The swap provider rejected the transaction. No payment was made.",
   execute_ambiguous: "We are checking the network to confirm what happened. Do not pay again yet.",
   order_blocked: "This invoice or request can no longer accept a payment. Nothing was sent.",
+  reconcile_exhausted: "We could not confirm this payment on the network yet. Review is required.",
   invoice_unavailable: "The payment was received but the invoice could not accept it. Review is required.",
 };
 
