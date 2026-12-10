@@ -79,3 +79,8 @@ Insert the Supabase auth user id into `admin_users` using the SQL editor (servic
 ## 8. Record results
 
 In HANDOFF.md, under "Hosted Supabase test results", record for each step above: date, operator, pass or fail, and any error text with secrets removed. Do not mark any hosted Supabase item as tested without that record.
+
+## 9. Concurrency check before go live (optional, local)
+Migration `20261226000000_final_hardening_concurrency_fixes.sql` follows `20261225000000`. It changes three functions (`admin_release_failed_invoice`, `replace_wallet`, `complete_wallet_recovery`) without changing their signatures or grants. Apply it with the other migrations in filename order.
+
+Before relying on a new migration set, run `npm run pg:test` on a workstation or CI runner. It applies all migrations to a throwaway local PostgreSQL and runs the concurrency scenarios. It never connects to hosted Supabase and refuses any database that is not on localhost with `test` in its name. Do not point `PG_TEST_URL` at a hosted project. See TESTING.md.

@@ -174,3 +174,34 @@ If `meta.preTokenBalances` or `meta.postTokenBalances` was missing, the verifier
 
 ### Capture instructions
 See `tests/fixtures/jupiter-mainnet/README.md`. For acceptance fixtures, run MAINNET_ACCEPTANCE.md, then save each Paid transaction JSON in `paydeck-acceptance/` with its payment reference and expected amounts.
+
+## Real PostgreSQL concurrency suite (FEAT-006, 2026-12-26)
+
+PGlite is a single connection, so it cannot show lock waits, deadlocks or unique constraint races. `tests/pg-concurrency` does. It applies every file in `supabase/migrations` to a fresh database on a real PostgreSQL server, after creating stubs for what plain PostgreSQL lacks: the `anon`, `authenticated` and `service_role` roles, the `auth` schema with `auth.users`, `auth.uid()` and `auth.sessions`. Test workers use separate connections, open their transactions first and release them together, so the statements overlap. Calls run as `service_role`, like the server.
+
+### Running it
+- `npm run pg:test` (`scripts/pg-test.sh`): installs `@embedded-postgres/linux-x64@19.0.0-beta.20` into `.pg-test/` (git ignored) when missing, runs `initdb`, starts a server on `127.0.0.1:54329`, runs `npm run test:pg`, then stops the server. When run as root it runs PostgreSQL as `nobody` through `runuser`, because PostgreSQL refuses to run as root. Variables: `PG_TEST_HOME`, `PG_TEST_PORT`, `PG_TEST_BIN` (use your own binaries).
+- Your own server: `PG_TEST_URL=postgres://user:pass@localhost:5432/paydeck_test npm run test:pg`. The role needs `CREATEDB` and permission to create roles. Each run creates its own database named `<name>_<random>` and drops it afterwards.
+- Safety: the suite refuses to run unless the host is `localhost`, `127.0.0.1` or `::1` and the database name contains `test` (`tests/pg-concurrency/guard.ts`, tested in `guard.test.ts`).
+- Plain `npm test` includes the suite files but they are skipped (`describe.skipIf`) without `PG_TEST_URL` and are reported as skipped, not passed.
+
+### Scenarios and invariants
+| # | Scenario | Asserted |
+|---|---|---|
+| 1 | Several workers settle one payment; two payments of one invoice both reach settlement | one `settled` event, one `invoice_paid`, others `already_settled`; second payment gets `invoice_conflict` and `requires_review`; one confirmed payment per invoice |
+| 2 | Same signature on two payments; same payment submitted twice | signature bound once, loser rolled back (no signature, no event); one `submitted` event |
+| 3 | Submission versus reconcile claim and settlement; submission versus unsigned expiry | one consistent final state, invoice follows the payment, never confirmed without a signature |
+| 4 | Two cancellations; cancel versus submission; two submissions; identical transitions | one winner, no cancelled invoice with a submitted payment, one audit event |
+| 5 | Admin release versus settlement; two admins; release versus signing of a second order | exactly one of settled or released, one decision row, no double release, rejected attempts audited, no deadlock |
+| 6 | Two replacements; same challenges twice; two recovery requests; two completions; recovery versus replacement; cancel versus complete; two admin reviews | one wallet change, one audit record, challenges spent once, sessions revoked once, one pending request, one decision |
+| 7 | Two accounts register the same wallet (direct, replacement, recovery) | one owner per address, loser keeps its own wallet, loser audit rows rolled back or the request rejected and audited |
+
+Most scenarios repeat 12 rounds with fresh data. The deadlock case is forced deterministically (one transaction holds the second order's row lock while the release starts, polled through `pg_stat_activity`).
+
+### Findings
+The first run on a real server failed three tests and exposed two real defects, both fixed in migration `20261226000000` (see CHANGELOG.md): a deadlock between `admin_release_failed_invoice` and `record_submission`, and a raw unique violation instead of `wallet_unavailable` when two accounts took one address at the same time. No duplicate settlement, duplicate signature processing, double release or unauthorized wallet reassignment was found.
+
+### Limits
+- Local PostgreSQL 19 beta from an npm package, not hosted Supabase. Supabase specific behavior (PostgREST, real `auth` schema, pooler, replication) is stubbed or absent.
+- Statement level timing differs from production latency. The barrier makes overlap likely, not guaranteed, except in the forced deadlock case. Repeated rounds raise the odds of catching a rare interleaving.
+- Application code that sits above the SQL functions (retry, RPC error mapping) is not covered here.

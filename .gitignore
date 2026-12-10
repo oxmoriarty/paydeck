@@ -12,3 +12,6 @@ next-env.d.ts
 .DS_Store
 supabase/.temp/
 supabase/.branches/
+
+# local throwaway PostgreSQL for npm run pg:test
+.pg-test/
