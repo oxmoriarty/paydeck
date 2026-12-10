@@ -2,6 +2,7 @@ import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { clientIp, hashIp } from "@/lib/security/ip";
+import { isRecentSignIn, REAUTH_REQUIRED } from "@/lib/security/recent-auth";
 import { isValidSolanaAddress } from "@/lib/solana/siws";
 import { adminClient } from "@/lib/supabase/admin";
 import { challengeRequestSchema } from "@/lib/validation/schemas";
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
     const user = await currentUser();
     if (!user) return errors.unauthorized();
     if (!isEmailVerified(user)) return errors.forbidden();
+    if (!isRecentSignIn(user.last_sign_in_at, Date.now())) return json(REAUTH_REQUIRED, 403);
     const db = adminClient();
     const { data: current } = await db.from("wallets").select("address").eq("user_id", user.id).maybeSingle();
     if (!current) return errors.forbidden();

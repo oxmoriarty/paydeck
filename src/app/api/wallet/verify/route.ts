@@ -1,6 +1,7 @@
 import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
+import { isRecentSignIn, REAUTH_REQUIRED } from "@/lib/security/recent-auth";
 import { clientIp, hashIp } from "@/lib/security/ip";
 import { adminClient } from "@/lib/supabase/admin";
 import { sessionClient } from "@/lib/supabase/server";
@@ -104,6 +105,10 @@ export async function POST(request: Request) {
     if (!user || !isEmailVerified(user) || user.id !== challenge.user_id) {
       await recordAudit({ type: "wallet_verify_failed", ipHash, metadata: { purpose: "wallet-link" } });
       return json(FAILED, 400);
+    }
+    if (!isRecentSignIn(user.last_sign_in_at, Date.now())) {
+      await recordAudit({ type: "wallet_replace_failed", actorUserId: user.id, ipHash, metadata: { reason: "reauth_required" } });
+      return json(REAUTH_REQUIRED, 403);
     }
     let outcome: string;
     try {

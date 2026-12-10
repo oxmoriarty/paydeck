@@ -18,6 +18,12 @@ describe("backoffSeconds", () => {
     }
   });
 
+  it("keeps retrying for more than a day before sending a payment to review", () => {
+    let total = 0;
+    for (let n = 1; n < MAX_RECONCILE_ATTEMPTS; n++) total += backoffSeconds(n);
+    expect(total).toBeGreaterThan(24 * 3600);
+  });
+
   it("treats invalid attempt numbers as the first", () => {
     expect(backoffSeconds(0)).toBe(30);
     expect(backoffSeconds(-4)).toBe(30);

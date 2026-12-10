@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-21 - Phase 6 review follow-ups (branch build-paydeck)
+Addresses `2026-12-10-150000-review.md`.
+- Admin "Verified failed" no longer reopens the invoice: the invoice stays `processing` until an admin runs the second step `admin_release_held_invoice` (`AdminReviewStore.releaseHeldInvoice`). Tests assert the invoice state. Corrected the misleading SQL comment (migration `20261221000000`).
+- Tolerance cap lowered from 10000 to 100 bps in `settlement.ts`, `env.ts` (via the parser), `config-check.ts` and the `invoices` check constraint. Default stays 50. Tests updated (10000 is now rejected).
+- Verified failed and its audit row are one SQL transaction (`admin_fail_and_record`). `admin_unrecorded_reverifications` lists re-verifications without a later decision row.
+- Wallet replacement requires a sign in within the last 15 minutes (`src/lib/security/recent-auth.ts`, challenge and verify routes). Old wallet proof, email notification and cool-down are not added (see SECURITY.md).
+- Retry limit raised from 12 to 36 attempts (about 29 hours) before Requires Review.
+- A request is never expired while its payment is in flight (existing guard), now covered by a test. There is no request cancel path.
+- Not changed: real mainnet fixtures (no credentials), real Postgres concurrency (documented in TESTING.md).
+
 ## 2026-12-10 - Phase 6 FEAT-009 configuration check, runbooks and acceptance checklist (branch build-paydeck)
 - `src/lib/config-check.ts` and `scripts/check-config.mjs` (`npm run config:check`): read only presence and shape check for app, Supabase, CoinGecko, Jupiter, Solana RPC primary and fallback, payments, tolerance and reconcile secrets. Never prints values. Tests: `tests/unit/config-check.test.ts` (9).
 - New `SUPABASE_RUNBOOK.md` (hosted setup, migrations 1 to 10, auth, email verification, password recovery, `/auth/callback` allow-list, Gmail SMTP app password handling) and `MAINNET_ACCEPTANCE.md` (user performed low value Mainnet procedure and untested result tables).
@@ -37,7 +47,7 @@
 ## 2026-12-10 - Phase 6 FEAT-003 persisted immediate and scheduled reconciliation (branch build-paydeck)
 - Execute now persists the signature and evidence, then verifies immediately through `runReconcileAttempt` (primary). The scheduled sweep and opportunistic processing after status polls are the backup and use the same code.
 - Migration `supabase/migrations/20261216000000_phase6_reconcile_retries.sql`: retry columns on `payments`, append only `payment_reconcile_attempts`, atomic `claim_payment_reconcile` with a lease, `finish_payment_reconcile`, bounded due lists.
-- `src/lib/payments/retry-policy.ts`: deterministic capped exponential backoff (30s doubling to 3600s), 12 attempts then Requires Review (`reconcile_exhausted`).
+- `src/lib/payments/retry-policy.ts`: deterministic capped exponential backoff (30s doubling to 3600s), 12 attempts then Requires Review (`reconcile_exhausted`). Raised to 36 attempts on 2026-12-21, see the review follow-up entry.
 - Reconcile route: constant time bearer check on hashes (`src/lib/security/bearer.ts`), bounded batch, ignores client input. Manual reconcile route uses the same claim and schedule.
 - `vercel.json` unchanged (daily cron, Hobby limit). Scheduler research recorded in DEPLOYMENT.md and DECISIONS.md D-08. No scheduler is configured.
 - Tests: `tests/unit/retry-policy.test.ts`, `tests/integration/reconcile-retries.test.ts`.

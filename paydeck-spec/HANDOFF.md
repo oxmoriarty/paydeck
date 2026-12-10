@@ -287,7 +287,7 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 | D-02 RPC provider | Not chosen. Public RPC answered a dev query only. | Pick a free no card provider, confirm finalized `getTransaction`, `getSignaturesForAddress`, `getSignatureStatuses` with history and `getLatestBlockhash`, record limits. `SOLANA_RPC_FALLBACK_URL` is used for RPC reads only (Phase 6). |
 | D-03 Wallet compatibility | Not tested. | Phantom and Solflare on desktop and mobile: connect, sign message, `solana:signTransaction` for payments, `solana:signAndSendTransaction` for refunds. The other three target wallets are untested and not release blocking. |
 | D-04 Jupiter receiver and Mainnet proof | Docs verified, no Mainnet transaction. | Low value payment to a wallet without a USDC account, then with one. Confirm which routers create the ATA. Confirm co-signed transaction signing in both wallets and keyless taker orders. |
-| D-06 Invoice tolerance | Approved: 50 bps default (Phase 6). | Optionally set `INVOICE_SETTLEMENT_TOLERANCE_BPS` (integer 0 to 10000). Apply the new migration `20261215000000`. |
+| D-06 Invoice tolerance | Approved: 50 bps default (Phase 6). | Optionally set `INVOICE_SETTLEMENT_TOLERANCE_BPS` (integer 0 to 100). Apply the new migration `20261215000000`. |
 | D-08 Reconciliation | Persisted immediate and backup reconciliation implemented (Phase 6, apply migration `20261216000000`). No external scheduler running. | Create a cron-job.org job or a GitHub Actions schedule (DEPLOYMENT.md, sources checked 2026-12-10) calling the reconcile route with `RECONCILE_SECRET`. Live behavior on Mainnet and under real parallel scheduler runs is untested (PGlite is single connection). Choose a scheduler (DEPLOYMENT.md). Vercel Hobby cron is daily at best. Set `RECONCILE_SECRET` and `CRON_SECRET`. |
 | D-09 Gmail SMTP | Not configured. | Configure in Supabase Auth, send and receive verification and reset emails, record sending limits. |
 | D-10 Production terms | Not reviewed. | Check Vercel Hobby and Supabase Free terms for the intended use. |
@@ -352,7 +352,7 @@ Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: 
 - Defect 1: `src/lib/solana/tx-evidence.ts` computes the swap input from the finalized transaction (fee, recipient ATA rent, system program debits and inner instructions, token balances) and `verify-payment.ts` rejects an input above the order's authorized amount. Unexplained or unrelated debits are a mismatch. Missing fee, instructions or inner instructions, or an unparsed system instruction, is `insufficient_evidence` and goes to Requires Review, never Paid. SPL input gets the same checks (no other token leaving the payer, no SOL debit beyond fee and permitted rent).
 - Defect 2: migration `20261215000000_phase6_settlement_verification.sql` extends `settle_payment`. The minimum for a request is stored on the payment at order time (`required_*`, server derived) and compared with the measured on-chain USDC. A request below it becomes `underpaid` (new status). A request payment with no stored minimum goes to Requires Review.
 - Defect 5: `SOLANA_RPC_FALLBACK_URL` is wired for RPC reads only.
-- Defect 10: default 50 bps, validated 0 to 10000.
+- Defect 10: default 50 bps, validated 0 to 100.
 - Limits: a Jito tip or any other payer SOL transfer to an unrelated account is treated as a mismatch (Requires Review), which may need an operator decision on first Mainnet runs. Evidence parsing is verified only against hand built jsonParsed fixtures, not live Mainnet transactions. The fee payer is taken as the first account key; co-signers are not restricted because RFQ routers add their own signers.
 
 
@@ -404,7 +404,7 @@ Allowed statuses: Completed and tested / Implemented but external testing pendin
 | 7 | Admin authorization and audit trail tested | Completed and tested | PGlite and route unit tests (non admin 404, append only audit). Hosted RLS not tested |
 | 8 | Draft invoice | Completed and tested | PGlite |
 | 9 | Non-USDC requests | Implemented but external testing pending | Fake CoinGecko only. Needs live CoinGecko and a real swap |
-| 10 | Tolerance 50 bps | Completed and tested | Default 50, validated 0 to 10000, boundary tests |
+| 10 | Tolerance 50 bps | Completed and tested | Default 50, validated 0 to 100, boundary tests |
 | 11 | Refund signing compatibility for five wallets | Blocked by missing credentials or infrastructure | Capability detection tested. Phantom, Solflare, Jupiter Wallet, Backpack and Trust Wallet are all untested |
 | 12 | Immediate reconciliation primary | Implemented but external testing pending | `runReconcileAttempt(..., "immediate")` after execute. PGlite and fakes only |
 | 13 | Persisted retries | Completed and tested | Backoff, lease, exhaustion, restart simulation on PGlite. True parallel connections not exercised |
@@ -429,11 +429,15 @@ Not implemented (known gaps, no checklist item changes status for them): wallet 
 | Wallet | Not tested (five wallets) |
 | Mainnet | Not tested |
 
+##### Review follow-ups (2026-12-21)
+
+Fixed: admin Verified failed holds the invoice (second step `admin_release_held_invoice`, no UI yet, call it with the service role through `AdminReviewStore.releaseHeldInvoice`), tolerance cap 100 bps, atomic fail and audit row, recent sign-in for wallet replacement, retry limit 36 attempts. Apply migration `20261221000000`. Still open: old wallet proof and email notification for wallet replacement, real Postgres concurrency check, real mainnet transaction fixtures, a UI button for releasing a held invoice, and an operator routine that runs `admin_unrecorded_reverifications`.
+
 #### Exact user actions to finish external testing
 
 1. Create `.env.local` values (never commit them): `COINGECKO_API_KEY` and `COINGECKO_API_BASE_URL` (Demo `https://api.coingecko.com/api/v3` or paid `https://pro-api.coingecko.com/api/v3`), `SOLANA_RPC_URL` (and optionally `SOLANA_RPC_FALLBACK_URL`), `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN`, `SIWS_URI`, `RATE_LIMIT_SECRET` (16+ characters), `RECONCILE_SECRET` (24+ characters, letters and numbers if reused as `CRON_SECRET`), Supabase URL, anon key and service role key, USDC mint and token program. Optional: `JUPITER_API_KEY`, `JUPITER_API_BASE_URL`.
 2. Run `npm run config:check` until it exits 0. Fix each reported variable by name.
-3. Follow SUPABASE_RUNBOOK.md: create the project, apply the ten migrations in order, check RLS, set the redirect allow-list, set up Gmail SMTP with an app password, test signup, verification and password recovery. Record results in this file.
+3. Follow SUPABASE_RUNBOOK.md: create the project, apply the eleven migrations in order, check RLS, set the redirect allow-list, set up Gmail SMTP with an app password, test signup, verification and password recovery. Record results in this file.
 4. Create the first admin by inserting your auth user id into `admin_users` (SQL editor).
 5. Deploy to Vercel with the same variables. Call the reconcile endpoint with and without the bearer secret and record 200 and 403. Decide on a frequent scheduler (D-08) or accept the daily cron.
 6. Follow MAINNET_ACCEPTANCE.md by hand with small amounts. Fill in the wallet table (Phantom and Solflare first) and the scenario table. Record signatures.

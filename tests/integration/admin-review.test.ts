@@ -9,7 +9,7 @@ import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
 import { orderFixture, WSOL } from "../fixtures/jupiter";
 import { addr, finalizedTx, PAYER, RECIPIENT, TOKEN_PROGRAM, USDC } from "../fixtures/solana";
 import { as, createDb, expectDenied } from "./db-harness";
-import { FakeRpc, IDS, pgliteRpc, seedUsers } from "./payments-harness";
+import { FakeRpc, IDS, pgliteRpc, seedInvoice, seedUsers } from "./payments-harness";
 
 vi.mock("server-only", () => ({}));
 
@@ -237,6 +237,70 @@ describe("decisions", () => {
     expect(r).toMatchObject({ ok: true, resulting: "failed" });
     expect(await store.get(ref)).toMatchObject({ payment_status: "failed", failure_code: "admin_verified_failed", verification_status: expect.not.stringMatching(/^verified$/) });
     expect((await decisions(ref))[0]).toMatchObject({ action: "verified_failed", previous_status: "requires_review", resulting_status: "failed" });
+  });
+
+  /** Links a review payment to an invoice that is held as processing, like a real in-flight invoice payment. */
+  async function linkInvoice(ref: string) {
+    const id = await seedInvoice(db, `inv_admin_${++n}`);
+    await db.exec("alter table payments disable trigger payments_guard");
+    await db.query("update payments set invoice_id = $2 where reference = $1", [ref, id]);
+    await db.exec("alter table payments enable trigger payments_guard");
+    await db.query("update invoices set status = 'processing' where id = $1", [id]);
+    return id;
+  }
+  const invoiceStatus = async (id: string) => (await db.query<{ status: string }>("select status from invoices where id = $1", [id])).rows[0].status;
+
+  it("Verified failed keeps the invoice held (not payable again) until a second explicit admin step", async () => {
+    const ref = await inReview();
+    const invoiceId = await linkInvoice(ref);
+    const r = await decideReview(admin, deps, ADMIN, ref, input("verified_failed"));
+    expect(r).toMatchObject({ ok: true, resulting: "failed" });
+    expect(await invoiceStatus(invoiceId)).toBe("processing");
+    expect((await decisions(ref))[0]).toMatchObject({ action: "verified_failed", resulting_status: "failed" });
+
+    const short = await admin.releaseHeldInvoice(ADMIN, ref, "short").catch((e) => e);
+    expect(short).toBeInstanceOf(Error);
+    expect(await invoiceStatus(invoiceId)).toBe("processing");
+    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "released", invoice_status: "open" });
+    expect(await invoiceStatus(invoiceId)).toBe("open");
+    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "not_held" });
+    const ev = await db.query<{ event_type: string }>("select e.event_type from payment_events e join payments p on p.id = e.payment_id where p.reference = $1 and e.event_type = 'admin_invoice_released'", [ref]);
+    expect(ev.rows).toHaveLength(1);
+  });
+
+  it("releasing a held invoice needs an admin and a payment closed by an admin", async () => {
+    const ref = await inReview();
+    const invoiceId = await linkInvoice(ref);
+    await expect(admin.releaseHeldInvoice(DISABLED, ref, "Checked: no USDC reached the recipient wallet.")).rejects.toThrow();
+    expect(await admin.releaseHeldInvoice(ADMIN, ref, "Checked: no USDC reached the recipient wallet.")).toMatchObject({ outcome: "not_held" });
+    expect(await invoiceStatus(invoiceId)).toBe("processing");
+  });
+
+  it("a payment failed by the system (not an admin) still releases its invoice", async () => {
+    const ref = await inReview();
+    const invoiceId = await linkInvoice(ref);
+    await store.transition(ref, ["requires_review"], "failed", "not_landed", { failureCode: "not_landed" });
+    expect(await invoiceStatus(invoiceId)).toBe("open");
+  });
+
+  it("Verified failed and its audit row are one transaction: a rejected audit row rolls back the failure", async () => {
+    const ref = await inReview();
+    await expect(
+      admin.failAndRecord(ADMIN, ref, { reason: null, explanation: "short", evidenceRefs: EVIDENCE, detail: {} }),
+    ).rejects.toThrow();
+    expect(await status(ref)).toBe("requires_review");
+    expect(await decisions(ref)).toHaveLength(0);
+  });
+
+  it("lists re-verifications that have no decision row after them", async () => {
+    const ref = await inReview();
+    await admin.reopen(ADMIN, ref);
+    const list = await admin.unrecordedReverifications(ADMIN);
+    expect(list.map((x) => x.reference)).toContain(ref);
+    await admin.restore(ADMIN, ref, null);
+    await admin.record(ADMIN, ref, { action: "unresolved", resulting: "requires_review", reason: null, explanation: EXPLAIN, evidenceRefs: EVIDENCE, detail: {} });
+    expect((await admin.unrecordedReverifications(ADMIN)).map((x) => x.reference)).not.toContain(ref);
+    await expect(admin.unrecordedReverifications(DISABLED)).rejects.toThrow();
   });
 
   it("Verified failed cannot fail a payment that verification proves was paid", async () => {

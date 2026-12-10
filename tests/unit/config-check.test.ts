@@ -72,7 +72,7 @@ describe("config check", () => {
   });
 
   it("tolerance validation matches the runtime parser", () => {
-    for (const v of ["0", "50", "10000", "10001", "-1", "1.5", "abc", "007", "100000"]) {
+    for (const v of ["0", "50", "100", "101", "10000", "10001", "-1", "1.5", "abc", "007", "100000"]) {
       let runtimeOk = true;
       try {
         parseToleranceBps(v);

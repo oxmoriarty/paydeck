@@ -25,7 +25,8 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 7 | `20261217000000_phase6_invoice_drafts.sql` |
 | 8 | `20261218000000_phase6_token_requests.sql` |
 | 9 | `20261219000000_phase6_wallet_replacement.sql` |
-| 10 | `20261220000000_phase6_admin_review.sql` (latest) |
+| 10 | `20261220000000_phase6_admin_review.sql` |
+| 11 | `20261221000000_phase6_review_followups.sql` (latest) |
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 

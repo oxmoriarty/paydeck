@@ -63,7 +63,7 @@ Repeat for Phantom and Solflare (mandatory), then Jupiter Wallet, Backpack and T
 ## H. Ambiguous response reconciliation
 
 1. This is hard to trigger on purpose. If a real timeout or network drop happens at execute, expect status Confirming with `execute_ambiguous`.
-2. Expected: the backend verifies on chain immediately and again on the persisted retry schedule (30 seconds, doubling, up to 3600 seconds, 12 attempts). It becomes Paid only if finalized and matching, Failed only if the blockhash expired with no transaction, otherwise Requires Review.
+2. Expected: the backend verifies on chain immediately and again on the persisted retry schedule (30 seconds, doubling, up to 3600 seconds, 36 attempts). It becomes Paid only if finalized and matching, Failed only if the blockhash expired with no transaction, otherwise Requires Review.
 3. If you cannot trigger it, record `Not tested`. Do not simulate by editing database rows on the production project.
 
 ## I. Scheduled reconciliation

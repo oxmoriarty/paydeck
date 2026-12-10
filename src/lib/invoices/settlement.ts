@@ -14,13 +14,17 @@ const SCALE = 10n ** BigInt(SCALE_DIGITS);
  * Payment requests always require the full target. Underpaid is terminal: no top-up, no automatic refund.
  */
 export const DEFAULT_TOLERANCE_BPS = 50;
-export const MAX_TOLERANCE_BPS = 10_000;
+/**
+ * Upper bound for the tolerance setting: 100 bps (1%), the top of the 50 to 100 bps range the D-06 options
+ * considered. A larger value is almost certainly a typo and would let nearly any amount settle as Paid.
+ */
+export const MAX_TOLERANCE_BPS = 100;
 
-/** Parses INVOICE_SETTLEMENT_TOLERANCE_BPS. Empty or unset means the default. Anything else must be an integer in 0..10000. */
+/** Parses INVOICE_SETTLEMENT_TOLERANCE_BPS. Empty or unset means the default. Anything else must be an integer in 0..100. */
 export function parseToleranceBps(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return DEFAULT_TOLERANCE_BPS;
   const text = raw.trim();
-  if (!/^\d{1,5}$/.test(text) || Number(text) > MAX_TOLERANCE_BPS) {
+  if (!/^\d{1,3}$/.test(text) || Number(text) > MAX_TOLERANCE_BPS) {
     throw new RangeError(`INVOICE_SETTLEMENT_TOLERANCE_BPS must be an integer from 0 to ${MAX_TOLERANCE_BPS} (basis points), got "${text.slice(0, 20)}"`);
   }
   return Number(text);

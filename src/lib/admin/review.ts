@@ -81,6 +81,33 @@ export class AdminReviewStore {
   fail(adminId: string, reference: string) {
     return this.call<{ payment_status: string } | null>("admin_fail_reviewed_payment", { p_admin: adminId, p_reference: reference });
   }
+  /** Fails the payment and appends the audit row in one database transaction. */
+  failAndRecord(
+    adminId: string,
+    reference: string,
+    a: { reason: string | null; explanation: string; evidenceRefs: string[]; detail: Record<string, unknown> },
+  ) {
+    return this.call<{ recorded: boolean; id: string }>("admin_fail_and_record", {
+      p_admin: adminId,
+      p_reference: reference,
+      p_review_reason: a.reason,
+      p_explanation: a.explanation,
+      p_evidence_refs: a.evidenceRefs,
+      p_detail: a.detail,
+    });
+  }
+  /** Second explicit step after Verified failed: put a held invoice back on sale. */
+  releaseHeldInvoice(adminId: string, reference: string, explanation: string) {
+    return this.call<{ outcome: "released" | "not_held" | "not_found"; invoice_status?: string }>("admin_release_held_invoice", {
+      p_admin: adminId,
+      p_reference: reference,
+      p_explanation: explanation,
+    });
+  }
+  /** Payments re-verified by an admin with no decision row afterwards (a crash between steps). */
+  unrecordedReverifications(adminId: string) {
+    return this.call<{ reference: string; status: string; reverified_at: string }[]>("admin_unrecorded_reverifications", { p_admin: adminId });
+  }
   record(
     adminId: string,
     reference: string,
@@ -160,9 +187,11 @@ export async function decideReview(
     after = await deps.store.get(reference);
   } else if (after?.payment_status === "requires_review" && input.action === "verified_failed" && attempt.ran && attempt.result === "review") {
     // The shared verification could not confirm the payment and the evidence is permanent. The admin may close it as failed.
-    await admin.fail(adminId, reference);
-    after = await deps.store.get(reference);
-    verification = "failed";
+    // The state change and the audit row are one SQL transaction. The invoice stays held (funds may have arrived):
+    // releasing it is a separate admin step (releaseHeldInvoice).
+    const detail = { verification: "failed", attempt_ran: attempt.ran, attempt_outcome: attempt.outcome ?? attempt.skipped ?? null };
+    const r = await admin.failAndRecord(adminId, reference, { reason, explanation: input.explanation, evidenceRefs: input.evidenceRefs, detail });
+    return { ok: true, resulting: "failed", decisionId: r.id, verification: "failed" };
   }
   const resulting = after?.payment_status ?? "requires_review";
   return record(resulting, { verification, attempt_ran: attempt.ran, attempt_outcome: attempt.outcome ?? attempt.skipped ?? null });

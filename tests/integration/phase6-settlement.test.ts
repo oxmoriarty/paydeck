@@ -135,6 +135,16 @@ describe("payment request settlement (SQL)", () => {
     expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
   });
 
+  it("a request is never expired while its payment is in flight, so a late settlement still marks it Paid", async () => {
+    const req = await requestFor();
+    const ref = await paymentFor({ requestId: req.id }, { target: 1_000_000, minimum: 1_000_000 });
+    await db.query("update payment_requests set expires_at = now() - interval '1 minute' where id = $1", [req.id]);
+    expect((await invoices.getRequest(req.reference))?.status).toBe("pending");
+    const r = await store.settle(ref, 1_000_000n);
+    expect(r).toMatchObject({ outcome: "settled", settlement_result: "paid" });
+    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
+  });
+
   it("a request settled below its minimum is Underpaid, not Paid, and cannot be paid again", async () => {
     const req = await requestFor();
     const ref = await paymentFor({ requestId: req.id }, { target: 1_000_000, minimum: 1_000_000 });

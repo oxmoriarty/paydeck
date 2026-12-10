@@ -28,9 +28,10 @@ describe("evaluateSettlement (shared by invoices and requests, BigInt base units
     expect(minimumFor(1n, 50)).toBe(1n);
     expect(minimumFor(199n, 50)).toBe(199n);
   });
-  it("zero tolerance requires the full target; 10000 bps still needs at least one base unit", () => {
+  it("zero tolerance requires the full target; the largest allowed tolerance (100 bps) never accepts less than 99%", () => {
     expect(evaluateSettlement(TARGET, 999_999n, 0).outcome).toBe("underpaid");
-    expect(evaluateSettlement(TARGET, 1n, 10_000).outcome).toBe("paid");
+    expect(evaluateSettlement(TARGET, 1n, 100).outcome).toBe("underpaid");
+    expect(() => minimumFor(TARGET, 10_000)).toThrow("invalid_tolerance");
   });
   it("payment requests use zero tolerance regardless of the invoice setting", () => {
     expect(REQUEST_TOLERANCE_BPS).toBe(0);
@@ -48,8 +49,9 @@ describe("INVOICE_SETTLEMENT_TOLERANCE_BPS parsing", () => {
     expect(parseToleranceBps(undefined)).toBe(50);
     expect(parseToleranceBps("  ")).toBe(50);
     expect(parseToleranceBps("0")).toBe(0);
-    expect(parseToleranceBps("10000")).toBe(10_000);
-    expect(() => parseToleranceBps("10001")).toThrow("INVOICE_SETTLEMENT_TOLERANCE_BPS must be an integer from 0 to 10000");
+    expect(parseToleranceBps("100")).toBe(100);
+    expect(() => parseToleranceBps("101")).toThrow("INVOICE_SETTLEMENT_TOLERANCE_BPS must be an integer from 0 to 100");
+    expect(() => parseToleranceBps("10000")).toThrow(RangeError);
     for (const bad of ["-5", "0.5", "fifty", "5e1", "1,0"]) expect(() => parseToleranceBps(bad), bad).toThrow(RangeError);
   });
 });

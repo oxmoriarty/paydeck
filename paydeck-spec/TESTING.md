@@ -109,6 +109,15 @@ Do not publish secrets or unnecessary personal information in test evidence.
 16. UI meets responsive and accessibility requirements.
 17. No unresolved critical/high severity issue remains at release.
 
+## Phase 6 review follow-ups (2026-12-21)
+
+- Tolerance: 100 bps accepted, 101 and 10000 rejected in the parser, `config:check` and `minimumFor`; the largest tolerance never accepts less than 99%.
+- Admin Verified failed: the invoice stays `processing`, release needs the second step and an explanation, a non-admin cannot release, a system-failed payment still releases its invoice, the audit row and the failure roll back together, unrecorded re-verifications are listed.
+- Request settlement after `expires_at` while the payment is in flight still marks the request Paid.
+- Retry window is longer than 24 hours (`retry-policy.test.ts`). `recent-auth.test.ts` covers the sign-in freshness rule.
+- **Concurrency limit:** the claim, lease and settle tests run on a single-connection PGlite, so `Promise.all` calls are serialized. They prove the logic, not `for update` lock contention. Before launch, run the claim and settle checks against a real Postgres (a staging Supabase project) with parallel connections, and record the result in HANDOFF.md. Not done here.
+- **Fixtures:** `tx-evidence` tests use hand-built parsed transactions. Capture a few real mainnet Jupiter swap transactions (SOL and SPL input, with and without ATA creation) and add them as fixtures before launch to check for false `unrelated_transfer` and `unparsed_system_instruction` reviews. Not done here (no credentials).
+
 ## Phase 6 final verification (FEAT-009, 2026-12-10)
 
 ### Real results from the final run

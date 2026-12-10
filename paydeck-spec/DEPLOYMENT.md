@@ -39,7 +39,7 @@ SOLANA_RPC_FALLBACK_URL=
 # Never used for CoinGecko or Jupiter data.
 
 # Payment configuration
-# Also set INVOICE_SETTLEMENT_TOLERANCE_BPS (default 50, integer 0 to 10000, invoices only).
+# Also set INVOICE_SETTLEMENT_TOLERANCE_BPS (default 50, integer 0 to 100, invoices only).
 SOLANA_USDC_MINT=
 SOLANA_USDC_TOKEN_PROGRAM=
 PAYMENT_ORDER_EXPIRY_SECONDS=
@@ -115,7 +115,7 @@ No cost scheduling options for Vercel, from most to least preferred:
 ### Phase 6 reconciliation model and scheduler research
 Immediate verification after `/execute` is the primary path. The scheduled sweep is only a backup, and retry state is persisted in the database (see PAYMENT_FLOWS.md). The sweep handles at most 25 due payments per call and is safe to call at any frequency and from several schedulers at once.
 
-Hobby limit: `vercel.json` keeps the single daily cron `0 4 * * *`. Do not add a more frequent expression: Hobby rejects it at deploy time (source above). With only that cron, due retries are also processed opportunistically on backend activity (each payment status poll schedules up to 2 due retries after responding) and by the manual re-check, so an open checkout or receipt page keeps retries moving. A payment nobody watches can wait for the daily sweep.
+Hobby limit: `vercel.json` keeps the single daily cron `0 4 * * *`. Do not add a more frequent expression: Hobby rejects it at deploy time (source above). With only that cron, due retries are also processed opportunistically on backend activity (each payment status poll schedules up to 2 due retries after responding) and by the manual re-check, so an open checkout or receipt page keeps retries moving. A payment nobody watches can wait for the daily sweep. The retry limit (36 attempts, about 29 hours at the capped hourly spacing) only counts attempts that actually run, so on the daily cron an unwatched payment is retried once a day. Use a frequent external scheduler for production.
 
 Free external scheduler, verified from official pages on 2026-12-10 (terms can change, recheck before relying on them):
 - **cron-job.org** ([features](https://cron-job.org/en/), [API limits](https://docs.cron-job.org/rest-api.html)). The site states: jobs run up to once per minute, custom HTTP method, headers and body, execution history, failure notifications, "absolutely free and financed entirely by voluntary donations". No payment method is mentioned or requested for the free service (an account with an email address is required). It has no dedicated secret store: the bearer token sits in the job's custom header inside your account, so enable multi-factor authentication on the account and rotate `RECONCILE_SECRET` if the account is ever exposed. Suggested job: `POST https://<app>/api/internal/payments/reconcile`, header `Authorization: Bearer <RECONCILE_SECRET>`, every 5 minutes. Not configured by this repository.

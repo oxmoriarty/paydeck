@@ -26,7 +26,7 @@ type Env = Record<string, string | undefined>;
 
 const MIN_RECONCILE_SECRET = 24;
 const MIN_RATE_LIMIT_SECRET = 16;
-const MAX_TOLERANCE_BPS = 10000;
+const MAX_TOLERANCE_BPS = 100;
 
 const val = (env: Env, name: string) => (env[name] ?? "").trim();
 
@@ -128,7 +128,7 @@ export function checkPayments(env: Env): GroupResult {
       /^\d+$/.test(v) && Number(v) >= 15 && Number(v) <= 600 ? null : "must be an integer from 15 to 600",
     ),
     make(env, "INVOICE_SETTLEMENT_TOLERANCE_BPS", false, (v) =>
-      /^\d{1,5}$/.test(v) && Number(v) <= MAX_TOLERANCE_BPS ? null : `must be an integer from 0 to ${MAX_TOLERANCE_BPS}`,
+      /^\d{1,3}$/.test(v) && Number(v) <= MAX_TOLERANCE_BPS ? null : `must be an integer from 0 to ${MAX_TOLERANCE_BPS}`,
     ),
   ], ["INVOICE_SETTLEMENT_TOLERANCE_BPS defaults to 50 when unset. An invalid value is rejected, never defaulted."]);
 }

@@ -53,7 +53,7 @@ All names are in `.env.example`. Server only values must never use the `NEXT_PUB
 | `SOLANA_RPC_URL`, `SOLANA_RPC_FALLBACK_URL` | Verification, account checks, refunds | A free no card provider has not been chosen (D-02). The fallback URL is not wired into the code yet. |
 | `SOLANA_USDC_MINT`, `SOLANA_USDC_TOKEN_PROGRAM` | Settlement | Pre filled with the verified Mainnet USDC mint and the classic token program. |
 | `PAYMENT_ORDER_EXPIRY_SECONDS` | Orders | 15 to 600, default 60. |
-| `INVOICE_SETTLEMENT_TOLERANCE_BPS` | Invoices | Integer 0 to 10000 basis points, default 50 (approved, D-06). Invalid values are rejected. |
+| `INVOICE_SETTLEMENT_TOLERANCE_BPS` | Invoices | Integer 0 to 100 basis points, default 50 (approved, D-06). Invalid values are rejected. |
 | `RECONCILE_SECRET`, `CRON_SECRET` | Reconciliation sweep | At least 24 characters. Leave both empty to disable the sweep route. |
 
 ## Commands

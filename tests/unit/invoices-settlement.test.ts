@@ -56,11 +56,11 @@ describe("settlement target and minimum (D-06 conservative defaults)", () => {
     expect(parseToleranceBps(undefined)).toBe(50);
     expect(parseToleranceBps("25")).toBe(25);
     expect(parseToleranceBps("0")).toBe(0);
-    expect(parseToleranceBps("10000")).toBe(10_000);
-    for (const bad of ["10001", "-1", "1.5", "abc", "1e2", "0x10", "99999", "100000"]) {
+    expect(parseToleranceBps("100")).toBe(100);
+    for (const bad of ["101", "500", "10000", "10001", "-1", "1.5", "abc", "1e2", "0x10", "99999", "100000"]) {
       expect(() => parseToleranceBps(bad), bad).toThrow(/INVOICE_SETTLEMENT_TOLERANCE_BPS/);
     }
-    expect(() => minimumFor(100n, 10_001)).toThrow();
+    expect(() => minimumFor(100n, 101)).toThrow();
     expect(() => minimumFor(100n, 1.5)).toThrow();
   });
   it("refuses stale rates instead of guessing", () => {

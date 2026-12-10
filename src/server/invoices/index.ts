@@ -13,7 +13,7 @@ export function invoiceStore(): InvoiceStore {
 
 /**
  * D-06 is approved at 50 bps. The tolerance comes from the validated environment
- * (INVOICE_SETTLEMENT_TOLERANCE_BPS, 0 to 10000). An invalid value throws; it is never silently
+ * (INVOICE_SETTLEMENT_TOLERANCE_BPS, 0 to 100). An invalid value throws; it is never silently
  * replaced, because a misconfigured tolerance must not change what merchants are paid.
  */
 export function invoiceDeps(): InvoiceDeps {

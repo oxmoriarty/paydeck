@@ -7,8 +7,12 @@
 export const BACKOFF_BASE_SECONDS = 30;
 /** No delay is longer than this, however many attempts have failed. */
 export const BACKOFF_CAP_SECONDS = 3600;
-/** After this many unresolved attempts the payment goes to Requires Review. */
-export const MAX_RECONCILE_ATTEMPTS = 12;
+/**
+ * After this many unresolved attempts the payment goes to Requires Review. With the 30s doubling
+ * schedule capped at 3600s, 36 attempts span about 29 hours, so a long RPC outage does not turn
+ * real payments into manual work.
+ */
+export const MAX_RECONCILE_ATTEMPTS = 36;
 /** A claim holds the payment this long. A crashed worker's claim expires on its own. */
 export const RECONCILE_LEASE_SECONDS = 60;
 /** Upper bound on payments handled by one scheduled sweep. */
