@@ -11,6 +11,7 @@ import { ORDER_REJECTION_TEXT, validateOrder } from "./order";
 import { buildQuote, type QuoteBreakdown } from "./quote";
 import { StoreError, type PaymentStore } from "./store";
 import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
+import { logError } from "../log";
 
 export interface PaymentDeps {
   store: PaymentStore;
@@ -526,7 +527,7 @@ export async function reconcileStale(deps: PaymentDeps, opts: { idleSeconds: num
       await reconcilePayment(deps, r.reference);
       processed += 1;
     } catch {
-      console.error("reconcile_failed", { reference: r.reference });
+      logError("reconcile_failed", { reference: r.reference });
     }
   }
   return { found: rows.length, processed };

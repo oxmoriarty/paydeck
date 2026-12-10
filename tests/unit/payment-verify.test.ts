@@ -77,6 +77,7 @@ function rpc(over: Partial<SolanaRpc> = {}): SolanaRpc {
     getRecentSignatures: async () => [],
     accountExists: async () => true,
     getMinimumBalanceForRentExemption: async () => 2_039_280n,
+    getLatestBlockhash: async () => ({ blockhash: addr(21), lastValidBlockHeight: 1n }),
     ...over,
   };
 }

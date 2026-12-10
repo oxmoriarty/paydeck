@@ -144,23 +144,14 @@ describe("invoices", () => {
     expect(await as(db, alice, "select * from invoices")).toHaveLength(0);
     await expectDenied(as(db, guest, "select * from invoices"));
   });
-  it("lets a merchant create an open invoice for themselves", async () => {
-    const r = await as(
-      db,
-      merch,
-      `insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code,
-         settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, expires_at)
-       values ('inv_ref_2', $1, 'Second', 500, 'EUR', 500000, 495000, now() + interval '1 day') returning id`,
-      [MERCH],
-    );
-    expect(r).toHaveLength(1);
-  });
-  it("blocks personal accounts and impersonation on insert", async () => {
+  it("does not let any client insert invoices (the server creates them, Phase 5)", async () => {
     const sql = `insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code,
          settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, expires_at)
        values ($2, $1, 'x', 500, 'EUR', 500000, 495000, now() + interval '1 day')`;
+    await expectDenied(as(db, merch, sql, [MERCH, "inv_ref_2"]));
     await expectDenied(as(db, alice, sql, [ALICE, "inv_ref_3"]));
     await expectDenied(as(db, merch2, sql, [MERCH, "inv_ref_4"]));
+    await expectDenied(as(db, guest, sql, [MERCH, "inv_ref_5"]));
   });
   it("prevents clients from changing status, amounts or settlement state", async () => {
     await expectDenied(as(db, merch, "update invoices set status = 'paid' where id = $1", [invoiceId]));
@@ -249,25 +240,32 @@ describe("payment_requests", () => {
 });
 
 describe("refunds", () => {
-  it("lets the receiving merchant create a pending refund and the payer read it", async () => {
-    const ins = await as(
+  // Refunds are created by the server (Phase 5). Seed one as the service role.
+  beforeAll(async () => {
+    await as(
       db,
-      merch,
-      "insert into refunds (original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units) values ($1, $2, 'payerwallet', 1000) returning id",
+      service,
+      "insert into refunds (reference, original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units) values ('ref_rls_seed', $1, $2, 'payerwallet', 1000)",
       [paymentId, MERCH],
     );
-    expect(ins).toHaveLength(1);
+  });
+  it("lets the receiving merchant and the original payer read it, nobody else", async () => {
+    expect(await as(db, merch, "select * from refunds")).toHaveLength(1);
     expect(await as(db, alice, "select * from refunds")).toHaveLength(1);
     expect(await as(db, bob, "select * from refunds")).toHaveLength(0);
+    expect(await as(db, merch2, "select * from refunds")).toHaveLength(0);
     await expectDenied(as(db, guest, "select * from refunds"));
   });
-  it("blocks refunds for payments the merchant did not receive", async () => {
-    await expectDenied(as(db, merch2, "insert into refunds (original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units) values ($1, $2, 'w', 1)", [paymentId, MERCH2]));
-    await expectDenied(as(db, alice, "insert into refunds (original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units) values ($1, $2, 'w', 1)", [paymentId, ALICE]));
+  it("blocks every client insert, including the merchant of the payment", async () => {
+    const sql = "insert into refunds (original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units) values ($1, $2, 'w', 1)";
+    await expectDenied(as(db, merch, sql, [paymentId, MERCH]));
+    await expectDenied(as(db, merch2, sql, [paymentId, MERCH2]));
+    await expectDenied(as(db, alice, sql, [paymentId, ALICE]));
   });
-  it("blocks client set status or signature, and client updates", async () => {
-    await expectDenied(as(db, merch, "insert into refunds (original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units, status) values ($1, $2, 'w', 1, 'completed')", [paymentId, MERCH]));
-    await expectDenied(as(db, merch, "update refunds set status = 'completed'"));
+  it("blocks client set status or signature, and client updates and deletes", async () => {
+    await expectDenied(as(db, merch, "update refunds set status = 'confirmed'"));
+    await expectDenied(as(db, merch, "update refunds set transaction_signature = 'x'"));
+    await expectDenied(as(db, merch, "delete from refunds"));
   });
 });
 

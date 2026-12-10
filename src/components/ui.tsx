@@ -92,3 +92,20 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
 export function PageShell({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-6 px-4 py-10">{children}</main>;
 }
+
+export type BadgeStatus = "Processing" | "Paid" | "Underpaid" | "Failed" | "Expired" | "Requires review" | "Awaiting payment";
+
+const BADGE_TONE: Record<BadgeStatus, string> = {
+  Paid: "border-primary/40 text-primary",
+  Processing: "border-accent/40 text-accent",
+  "Awaiting payment": "border-accent/40 text-accent",
+  Underpaid: "border-danger/40 text-danger",
+  Failed: "border-danger/40 text-danger",
+  "Requires review": "border-danger/40 text-danger",
+  Expired: "border-border text-muted",
+};
+
+/** Status text always accompanies color so state is not conveyed by color alone. */
+export function StatusBadge({ status }: { status: BadgeStatus }) {
+  return <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${BADGE_TONE[status]}`}>{status}</span>;
+}

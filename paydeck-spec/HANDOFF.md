@@ -7,9 +7,9 @@ The application name is **Paydeck**. All agents must use this name consistently 
 
 ## Current project state
 
-- This bundle is the approved specification baseline.
-- No application repository, credentials, API plan, RPC provider, or live integration is assumed to exist.
-- All implementation tasks begin as Not started in `TASKS.md`.
+- This bundle is the approved specification baseline. The application was built on branch `build-paydeck` through Phase 5 (see `TASKS.md` and the Kiro sections below).
+- No credentials, API plan, RPC provider, hosted Supabase project, or live integration exists. Nothing has run against a live provider.
+- Phases 6 to 8 are Not started in `TASKS.md`.
 - Do not claim a provider integration or wallet flow has passed until evidence is recorded here.
 
 ## Current unresolved gates
@@ -259,3 +259,68 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Preconditions: Phase 3 and 4 gates still need live Mainnet proof and a Supabase project, which need the user.
 - Expected tests: refund limits, refund verification, recipient is the verified payer wallet.
 - Stop conditions: refund transaction builder cannot be verified without a funded wallet.
+
+### Kiro, Phase 5 (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Stage: Phase 5. Branch `build-paydeck`, local commit, not pushed.
+
+**Completed in code (tests use labelled doubles and PGlite, none on Mainnet or hosted Supabase):**
+- Refunds: full and partial, `POST /api/refunds`, `POST /api/refunds/:reference/verify`, SQL functions with limits under a payment row lock, refund transaction builder (`TransferChecked`, optional idempotent ATA creation), finalized transfer verification, refund panel and list on the receipt, sweep coverage. Details and choices in DECISIONS.md D-12.
+- Landing page with illustrative mockups, error, not found and loading screens, `StatusBadge`.
+- Structured redacted logging, nonce based CSP, `vercel.json` daily cron, sweep with `CRON_SECRET`.
+- Revoked client insert on `invoices` and `refunds`, RLS tests updated.
+- Root `README.md`, DEPLOYMENT.md Phase 5 notes.
+
+**Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (325 tests, 20 files), `npm run build`. All passed. A production `next start` run confirmed the CSP nonce in the header matches every script tag on `/login`.
+
+**Unverified gates (every one still needs the user)**
+
+| Gate | State | What is needed |
+|---|---|---|
+| D-01 CoinGecko plan | Unverified. No key. Keyless MCP price lookup only. | Key, set `COINGECKO_API_KEY` and `COINGECKO_API_BASE_URL`, one live call per endpoint (token pools, token data, `exchange_rates`), record plan and limits. |
+| D-02 RPC provider | Not chosen. Public RPC answered a dev query only. | Pick a free no card provider, confirm finalized `getTransaction`, `getSignaturesForAddress`, `getSignatureStatuses` with history and `getLatestBlockhash`, record limits. `SOLANA_RPC_FALLBACK_URL` is not used by code yet. |
+| D-03 Wallet compatibility | Not tested. | Phantom and Solflare on desktop and mobile: connect, sign message, `solana:signTransaction` for payments, `solana:signAndSendTransaction` for refunds. The other three target wallets are untested and not release blocking. |
+| D-04 Jupiter receiver and Mainnet proof | Docs verified, no Mainnet transaction. | Low value payment to a wallet without a USDC account, then with one. Confirm which routers create the ATA. Confirm co-signed transaction signing in both wallets and keyless taker orders. |
+| D-06 Invoice tolerance | NOT approved. Default 0 bps. | Choose 0 to 100 bps (recommendation 50) and set `INVOICE_SETTLEMENT_TOLERANCE_BPS`. |
+| D-08 Reconciliation | Fallback implemented, scheduler not running. | Choose a scheduler (DEPLOYMENT.md). Vercel Hobby cron is daily at best. Set `RECONCILE_SECRET` and `CRON_SECRET`. |
+| D-09 Gmail SMTP | Not configured. | Configure in Supabase Auth, send and receive verification and reset emails, record sending limits. |
+| D-10 Production terms | Not reviewed. | Check Vercel Hobby and Supabase Free terms for the intended use. |
+| Refund on Mainnet | Not performed. | After a confirmed payment, refund part and then the rest from the receipt. Check explorer amounts, that the receipt shows Refunded, and that the refundable amount drops. Also test a refund to a payer with no USDC account (merchant pays rent) and a rejected signature. |
+| Hosted Supabase RLS | Not tested. | Apply migrations, repeat the RLS checks as real users, and check that `create_refund` and other functions are not callable with the anon or user key. |
+| Parallel transactions | Not tested (PGlite is single connection). | Fire concurrent refunds for one payment and concurrent submissions for one invoice on hosted Postgres. Only the first may succeed within the limit. |
+| CSP in a browser | Header and nonce verified with curl only. | Load the app in Chrome with Phantom installed and check the console for CSP violations. |
+| Landing page visuals | Not screenshot reviewed. | Check at 360, 768 and 1280 widths. |
+
+**Exact user steps, in order**
+1. Create Supabase project. Apply every file in `supabase/migrations` in filename order. Record the project URL, anon key, service role key.
+2. Configure Gmail SMTP and Auth URLs (site URL, redirect `/auth/callback`). Send a test email (D-09).
+3. Get a CoinGecko key (D-01) and an RPC URL (D-02). A Jupiter key is optional.
+4. Create the Vercel project. Set every variable in `.env.example`. Use one random value (at least 24 letters and numbers) for both `RECONCILE_SECRET` and `CRON_SECRET`. Set `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN` and `SIWS_URI` to the exact origin. Deploy.
+5. Run the smoke test in DEPLOYMENT.md.
+6. Run the wallet matrix (D-03) and the Mainnet payment and refund proofs (D-04, refund row above) with a small amount you can lose.
+7. Decide D-06 and D-12 items, then update DECISIONS.md.
+
+**Known gaps and risks**
+- A refund broadcast depends on the wallet. Wallets without `solana:signAndSendTransaction` cannot refund, and the UI lists only wallets that have the feature. If Phantom or Solflare lack it in your tested versions, a server relay would be needed. That conflicts with the "RPC only for inspection and verification" rule, so it needs a decision.
+- The refund API returns `accountCreationLamports` (rent the merchant pays when the payer has no USDC account) but the refund panel does not show it before signing. The wallet shows the SOL cost when it simulates.
+- The merchant's wallet on the original payment is the signer. Wallet replacement is still not implemented, so if a merchant could change wallets later, refunds from the old wallet would still be required. Not reachable today.
+- `Requires review` for payments and refunds has no admin or resolution screen. It is resolved by reading the chain by hand.
+- The daily Hobby cron is the only built in scheduler. Frequent sweeps need your choice (D-08).
+- `SOLANA_RPC_FALLBACK_URL` is documented but not used. There is a single RPC client.
+- CSP: `style-src` keeps `unsafe-inline`. Every page renders per request, so there is no static caching of the landing page.
+- Audit events record refund creation and terminal states with the refund reference only. Repeated verify calls on a terminal refund add repeated `refund_state` audit rows.
+- Draft invoices, wallet replacement, request `currency` field and the other Phase 4 gaps remain as listed in the Phase 4 section.
+- The landing page has no legal or support links because none exist yet.
+
+**Spec gaps found**
+- API_CONTRACTS.md gives no request or response bodies for refunds. The contract here is `{paymentReference, amount | full}` and `{signature?}`, described in D-12.
+- PAYMENT_FLOWS.md says refunds are limited by "completed" refunds but does not say how in flight refunds count. D-12 reserves in flight amounts so concurrent refunds cannot exceed the limit.
+- The spec does not say how a refund transaction is broadcast, who pays the payer's missing USDC account rent, or whether a refund reopens or changes an invoice. See D-12.
+- DATABASE.md `refunds` has no reference, blockhash or failure columns. The Phase 5 migration adds them.
+- UI_UX_SPECIFICATION.md says "Refund: merchant selects original payment". The refund starts from the receipt page of the payment, and there is no separate payment picker.
+- DEPLOYMENT.md lists `APP_ENCRYPTION_SECRET`. No code uses it, so it is not in `.env.example`.
+
+### Next checkpoint
+- Exact next task: Phase 6, independent verification by Antigravity. Start with the refund SQL functions, `verify-refund.ts` and the nonce CSP.
+- Preconditions: user steps above for any live check. Without them, review is limited to code, migrations and the fixture tests.
+- Stop conditions: any critical or high finding on payment or refund verification.

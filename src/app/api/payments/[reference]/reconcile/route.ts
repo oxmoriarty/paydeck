@@ -8,6 +8,7 @@ import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
+import { logError } from "@/lib/log";
 
 /** Re-reads chain state for a payment. A participant, or anyone holding the reference of a guest payment, may trigger it. */
 export async function POST(request: Request, ctx: { params: Promise<{ reference: string }> }) {
@@ -30,7 +31,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ reference:
     return json({ payment: result.payment, verificationUnavailable: result.verificationUnavailable ?? false });
   } catch (e) {
     if (e instanceof PaymentsNotConfigured) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
-    console.error("payment_reconcile_failure", { name: e instanceof Error ? e.name : "unknown" });
+    logError("payment_reconcile_failure", { name: e instanceof Error ? e.name : "unknown" });
     return errors.server();
   }
 }

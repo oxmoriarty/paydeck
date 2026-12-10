@@ -43,6 +43,8 @@ export const POLICIES = {
   publicInvoiceOrder: { name: "public-invoice-order", windowSeconds: 60, max: 10 },
   publicPaymentRead: { name: "public-payment-read", windowSeconds: 60, max: 60 },
   fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
+  refundCreate: { name: "refund-create", windowSeconds: 60, max: 10 },
+  refundVerify: { name: "refund-verify", windowSeconds: 60, max: 30 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

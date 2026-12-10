@@ -10,6 +10,7 @@ import { recordAudit } from "@/server/services/audit";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser, isEmailVerified } from "@/server/services/session";
 import { verifyChallenge } from "@/server/services/wallet-challenge";
+import { logError } from "@/lib/log";
 
 const FAILED = { error: "verification_failed", message: "Wallet verification failed. Request a new message and try again." };
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
       if (error.code === "23505") {
         return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);
       }
-      console.error("wallet_insert_failed", { code: error.code });
+      logError("wallet_insert_failed", { code: error.code });
       return errors.server();
     }
     await recordAudit({ type: "wallet_linked", actorUserId: user.id, ipHash, metadata: { purpose: "signup" } });
@@ -82,13 +83,13 @@ export async function POST(request: Request) {
     const { data: link, error: linkError } = await db.auth.admin.generateLink({ type: "magiclink", email: authUser.email });
     const tokenHash = link?.properties?.hashed_token;
     if (linkError || !tokenHash) {
-      console.error("wallet_session_link_failed");
+      logError("wallet_session_link_failed");
       return errors.server();
     }
     const supabase = await sessionClient();
     const { error: otpError } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
     if (otpError) {
-      console.error("wallet_session_verify_failed");
+      logError("wallet_session_verify_failed");
       return errors.server();
     }
     await recordAudit({ type: "login_success", actorUserId: authUser.id, ipHash, metadata: { method: "wallet" } });

@@ -6,7 +6,10 @@ import { formatMinor } from "@/lib/invoices/currency";
 import { usdc } from "@/lib/format/usdc";
 import { canView } from "@/lib/payments/access";
 import { referenceSchema } from "@/lib/payments/schemas";
+import { RefundPanel } from "@/features/refunds/refund-panel";
+import { refundFailureText, REFUND_STATUS_LABEL } from "@/lib/refunds/types";
 import { invoiceStore } from "@/server/invoices";
+import { refundStore } from "@/server/refunds";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Receipt", robots: { index: false } };
@@ -23,6 +26,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
   if (!r || !canView(r.payment, user?.id ?? null)) notFound();
   const p = r.payment;
   const confirmed = p.payment_status === "confirmed" && p.verification_status === "verified";
+  const refundSummary = confirmed ? await refundStore().forPayment(p.reference).catch(() => null) : null;
+  const isRecipient = user !== null && p.recipient_user_id === user.id;
+  const refundable = refundSummary?.refundable_usdc_base_units ?? "0";
   const isParticipant = user !== null && (p.payer_user_id === user.id || p.recipient_user_id === user.id);
   return (
     <PageShell>
@@ -73,6 +79,30 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
         </dl>
         {r.invoice?.status === "underpaid" && (
           <Notice tone="info">The payment was received, but the invoice remains unpaid. A refund is a separate payment.</Notice>
+        )}
+        {refundSummary && refundSummary.refunds.length > 0 && (
+          <section className="space-y-2" aria-label="Refunds">
+            <h2 className="text-lg font-semibold">Refunds</h2>
+            <p className="text-sm text-muted">A refund is a separate payment. Refunded so far: {usdc(refundSummary.refunded_usdc_base_units)}.</p>
+            <ul className="divide-y divide-border text-sm">
+              {refundSummary.refunds.map((x) => (
+                <li key={x.reference} className="space-y-1 py-2">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="tabular-nums">{usdc(x.amount_usdc_base_units)}</span>
+                    <span className="text-muted">{REFUND_STATUS_LABEL[x.status]}</span>
+                  </div>
+                  {refundFailureText(x.failure_code) && x.status !== "confirmed" && <p className="text-muted">{refundFailureText(x.failure_code)}</p>}
+                  {x.transaction_signature && x.status === "confirmed" && <p className="break-all text-xs text-muted">Transaction {x.transaction_signature}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {isRecipient && confirmed && BigInt(refundable) > 0n && (
+          <section className="space-y-3 border-t border-border pt-4" aria-label="Refund this payment">
+            <h2 className="text-lg font-semibold">Refund this payment</h2>
+            <RefundPanel paymentReference={p.reference} refundableUsdcBaseUnits={refundable} payerWallet={p.payer_wallet_address} />
+          </section>
         )}
         {p.transaction_signature && <p className="break-all text-xs text-muted">Transaction {p.transaction_signature}</p>}
         {user && (

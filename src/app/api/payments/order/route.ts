@@ -8,6 +8,7 @@ import { directory, targetDeps } from "@/server/invoices";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { CoinGeckoError } from "@/lib/market/coingecko-client";
+import { logError } from "@/lib/log";
 
 /**
  * Creates a Jupiter order for a signed in payer. The target is a server issued reference (recipient,
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     });
   } catch (e) {
     if (e instanceof PaymentsNotConfigured || e instanceof CoinGeckoError) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
-    console.error("payment_order_failure", { name: e instanceof Error ? e.name : "unknown" });
+    logError("payment_order_failure", { name: e instanceof Error ? e.name : "unknown" });
     return errors.server();
   }
 }

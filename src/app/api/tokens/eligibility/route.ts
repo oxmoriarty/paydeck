@@ -13,6 +13,7 @@ import { marketFailure } from "@/server/market/http";
 import { jupiterClient, usdcMint } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
+import { logError } from "@/lib/log";
 
 const bodySchema = z.object({
   mint: z.string().regex(MINT_PATTERN),
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
         result = evaluateEligibility({ market, mint: inspection, now: Date.now(), amountBaseUnits, route });
       } catch (e) {
         if (!(e instanceof JupiterError)) throw e;
-        console.error("route_check_failure", { code: e.code });
+        logError("route_check_failure", { code: e.code });
         return json({ error: "route_unavailable", message: "Route checks are unavailable right now. Try again shortly." }, 503);
       }
     }
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
           eligibility_status: result.status,
           rejection_reasons: result.reasons,
         });
-      if (error) console.error("snapshot_write_failed", { code: error.code });
+      if (error) logError("snapshot_write_failed", { code: error.code });
     }
 
     return json({

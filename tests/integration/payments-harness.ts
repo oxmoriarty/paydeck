@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { BLOCKHASH } from "../fixtures/solana";
 import { as } from "./db-harness";
 import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc } from "@/lib/solana/rpc";
 import { StoreError, type DbRpc, type NewPayment } from "@/lib/payments/store";
@@ -99,13 +100,18 @@ export class FakeRpc implements SolanaRpc {
     this.check();
     return this.recent;
   }
-  async accountExists() {
+  async accountExists(address?: string) {
+    void address;
     this.check();
     return this.ataExists;
   }
   async getMinimumBalanceForRentExemption() {
     this.check();
     return 2_039_280n;
+  }
+  async getLatestBlockhash() {
+    this.check();
+    return { blockhash: BLOCKHASH, lastValidBlockHeight: 400_000_000n };
   }
   finalize(sig: string, tx: ParsedTx) {
     this.statuses.set(sig, { confirmationStatus: "finalized", err: null });

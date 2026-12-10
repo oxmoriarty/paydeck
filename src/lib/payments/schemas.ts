@@ -65,3 +65,19 @@ export const createRequestSchema = z
 export const upgradeSchema = z.object({ businessName: z.string().trim().min(1).max(120) }).strict();
 
 export const referenceSchema = z.string().regex(/^pay_[A-Za-z0-9_-]{20,40}$/);
+
+export const refundReferenceSchema = z.string().regex(/^ref_[A-Za-z0-9_-]{20,40}$/);
+
+/** Exactly one of `full` or a decimal USDC `amount`. The destination is never supplied by the client. */
+export const createRefundSchema = z
+  .object({
+    paymentReference: referenceSchema,
+    amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,6})?$/).optional(),
+    full: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((v) => (v.amount !== undefined) !== (v.full === true), { message: "Provide either an amount or full." });
+
+export const verifyRefundSchema = z
+  .object({ signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/).optional() })
+  .strict();

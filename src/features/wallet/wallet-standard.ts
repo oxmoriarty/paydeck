@@ -2,7 +2,7 @@
 
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
-import type { SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
+import type { SolanaSignAndSendTransactionFeature, SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
 import bs58 from "bs58";
 
 export type SolanaWallet = Wallet;
@@ -63,4 +63,23 @@ export async function signOrderTransaction(wallet: SolanaWallet, account: Wallet
   let binary = "";
   for (const b of result.signedTransaction) binary += String.fromCharCode(b);
   return btoa(binary);
+}
+
+/** Wallets that can connect and sign and send a transaction. Needed for refunds, which the wallet broadcasts. */
+export function listSendingWallets(): SolanaWallet[] {
+  return getWallets()
+    .get()
+    .filter((w) => "standard:connect" in w.features && "solana:signAndSendTransaction" in w.features);
+}
+
+/**
+ * Asks the wallet to sign and broadcast the server built refund transaction. Returns the signature as
+ * base58. The backend still verifies the finalized transfer independently, so this value only says where to look.
+ */
+export async function signAndSendRefund(wallet: SolanaWallet, account: WalletAccount, transactionBase64: string): Promise<string> {
+  const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)["solana:signAndSendTransaction"];
+  if (!feature) throw new Error("Wallet cannot send transactions");
+  const bytes = Uint8Array.from(atob(transactionBase64), (c) => c.charCodeAt(0));
+  const [result] = await feature.signAndSendTransaction({ account, transaction: bytes, chain: "solana:mainnet" });
+  return bs58.encode(result.signature);
 }

@@ -8,6 +8,7 @@ import { invoiceDeps } from "@/server/invoices";
 import { onboardingState } from "@/server/services/onboarding";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
+import { logError } from "@/lib/log";
 
 /** Merchant only. The server computes the USDC settlement target and minimum. */
 export async function POST(request: Request) {
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
     );
   } catch (e) {
     if (e instanceof CoinGeckoError) return json({ error: "rates_unavailable", message: "Exchange rates are unavailable right now. Try again shortly." }, 503);
-    console.error("invoice_create_failure", { name: e instanceof Error ? e.name : "unknown" });
+    logError("invoice_create_failure", { name: e instanceof Error ? e.name : "unknown" });
     return errors.server();
   }
 }

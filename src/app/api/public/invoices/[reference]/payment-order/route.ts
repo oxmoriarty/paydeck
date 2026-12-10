@@ -8,6 +8,7 @@ import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { targetDeps } from "@/server/invoices";
 import { PaymentsNotConfigured } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
+import { logError } from "@/lib/log";
 
 /**
  * Guest capable invoice order. The guest wallet is the payer identity for this payment only. The
@@ -42,7 +43,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ reference:
     });
   } catch (e) {
     if (e instanceof PaymentsNotConfigured || e instanceof CoinGeckoError) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
-    console.error("guest_invoice_order_failure", { name: e instanceof Error ? e.name : "unknown" });
+    logError("guest_invoice_order_failure", { name: e instanceof Error ? e.name : "unknown" });
     return errors.server();
   }
 }

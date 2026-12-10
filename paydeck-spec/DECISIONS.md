@@ -91,11 +91,15 @@ Document which supported CoinGecko endpoints and currency conversion rates are u
 ### D-08 — Background reconciliation
 Select a no-cost scheduling/reconciliation mechanism compatible with deployment limits. If no reliable scheduled execution is available, implement a safe user-triggered/server-triggered reconciliation fallback and document the operational limitation.
 
+**Phase 5 (2026-12-10): fallback implemented, scheduler needs the user.** Vercel Hobby cron runs at most once per day (docs checked 2026-12-10), so `vercel.json` ships a daily sweep that also covers refunds. On demand reconciliation (checkout polling, refund verify polling, receipt re-check) is the primary path. Frequent sweeps need a GitHub Actions schedule, an external cron or `pg_cron`. Options and limits are in DEPLOYMENT.md. Not run on Vercel. Approval owner: user.
+
 ### D-09 — Gmail SMTP
 Verify sending limits and test verification and reset emails. Do not expose SMTP credentials to the browser.
 
 ### D-10 — Production terms
 Confirm the intended use is permitted under the chosen Vercel and Supabase plan terms. The initial deployment is a hackathon target, not a claim of unrestricted commercial production suitability.
+
+**Status (2026-12-10): unverified.** Vercel and Supabase plan terms were not reviewed against the intended use. Treat the deployment as a hackathon target only. Approval owner: user.
 
 ### D-11 — Phase 4 behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
 - **Draft invoices:** the status exists in the vocabulary but invoices are created directly as Awaiting Payment. No draft editing flow exists.
@@ -105,6 +109,17 @@ Confirm the intended use is permitted under the chosen Vercel and Supabase plan 
 - **Guest payments:** guest payer authorization is the unguessable payment reference plus the payer wallet signature on the exact ordered transaction. Guests are treated as guests even if signed in on the public invoice route, so these payments do not appear in an account's activity.
 - **Recipient lookup:** username lookup requires a signed in account. Unknown, wallet less and own accounts return the same response. A signed in user can still confirm that a username exists when it is valid, which the payment flow needs. Rate limits apply.
 - **Recipient reference:** stateless HMAC token (10 minute life) keyed from `RATE_LIMIT_SECRET` with a purpose label. Rotating that secret invalidates open references.
+
+### D-12: Phase 5 refund behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
+- **Signer and destination:** the transaction fee payer, token authority and only signer is the wallet that received the original payment (stored on the payment). The destination is the original verified payer wallet (guest wallet for guest payments). The browser sends only a payment reference and an amount.
+- **Reservation:** the refundable amount is the verified received USDC minus refunds that are confirmed, submitted, in review, or still inside a 5 minute signing window. An unsigned refund releases its amount after the window. A refund whose signature never lands releases its amount after its blockhash expires and the backend finds nothing on chain.
+- **Exactness:** a refund is confirmed only when the payer's USDC account gained exactly the refund amount, the merchant's USDC account lost at least that amount, the merchant signed, and the blockhash matches the one the server issued. Any other result goes to Requires review (never auto retried, no automatic refunds).
+- **Payer token account:** if the payer has no USDC account the transaction creates it (idempotent) and the merchant pays the rent (about 0.002 SOL). The merchant is told the lamport amount in the API response. The UI does not display it yet.
+- **Broadcast:** the merchant wallet broadcasts through its own RPC using Wallet Standard `solana:signAndSendTransaction`. The server never submits a refund, so wallets without that feature cannot refund. The signed transaction is not relayed through Paydeck because the spec limits RPC to inspection and verification.
+- **Who sees refunds:** the merchant, the payer account and a guest holding the payment receipt link see the amount, status and signature on the receipt. Wallet addresses of the merchant are not shown to the payer.
+- **Refund of an Underpaid or overpaid payment:** allowed up to the verified received amount. The spec does not say that an invoice becomes unpaid or reopens after a refund. It does not: invoice state is final.
+- **Partial limits:** any amount from 0.000001 USDC up to the remaining refundable amount. No minimum, no per day limit.
+- **Mainnet wallet network note:** the chain id sent to the wallet is `solana:mainnet`.
 
 ## Decision process
 

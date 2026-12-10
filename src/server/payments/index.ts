@@ -7,6 +7,7 @@ import { HttpSolanaRpc } from "@/lib/solana/rpc";
 import { adminClient } from "@/lib/supabase/admin";
 import { normalizeUsername } from "@/lib/validation/username";
 import { marketService } from "@/server/market";
+import { logError } from "@/lib/log";
 
 const env = z.object({
   SOLANA_RPC_URL: z.string().url(),
@@ -22,7 +23,7 @@ const DEFAULT_ORDER_EXPIRY_SECONDS = 60;
 export const supabaseRpc: DbRpc = async (fn, args) => {
   const { data, error } = await adminClient().rpc(fn, args);
   if (error) {
-    console.error("payment_db_error", { fn, code: error.code });
+    logError("payment_db_error", { fn, code: error.code });
     throw new StoreError(error.code === "23505" ? "unique_violation" : "db_error");
   }
   return data;

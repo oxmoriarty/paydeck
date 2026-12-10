@@ -8,6 +8,7 @@ import { checkUsername } from "@/lib/validation/username";
 import { recordAudit } from "@/server/services/audit";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser, isEmailVerified } from "@/server/services/session";
+import { logError } from "@/lib/log";
 
 export async function POST(request: Request) {
   const env = serverEnv();
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     if (error.code === "23505") {
       return json({ error: "username_taken", message: "That username is not available." }, 409);
     }
-    console.error("profile_insert_failed", { code: error.code });
+    logError("profile_insert_failed", { code: error.code });
     return errors.server();
   }
 
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
     if (merchantError) {
       // Roll back so the user can retry onboarding with a consistent state.
       await db.from("profiles").delete().eq("id", user.id);
-      console.error("merchant_profile_insert_failed", { code: merchantError.code });
+      logError("merchant_profile_insert_failed", { code: merchantError.code });
       return errors.server();
     }
   }

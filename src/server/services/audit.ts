@@ -1,5 +1,6 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
+import { logError } from "@/lib/log";
 
 export type AuditEventType =
   | "profile_created"
@@ -8,7 +9,9 @@ export type AuditEventType =
   | "login_failed"
   | "wallet_challenge_issued"
   | "wallet_verify_failed"
-  | "rate_limited";
+  | "rate_limited"
+  | "refund_created"
+  | "refund_state";
 
 /**
  * Appends an audit event. Metadata must never contain passwords, signatures, nonces,
@@ -26,5 +29,5 @@ export async function recordAudit(event: {
     ip_hash: event.ipHash ?? null,
     metadata: event.metadata ?? {},
   });
-  if (error) console.error("audit_write_failed", { type: event.type, code: error.code });
+  if (error) logError("audit_write_failed", { type: event.type, code: error.code });
 }

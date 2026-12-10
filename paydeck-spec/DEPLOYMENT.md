@@ -73,3 +73,50 @@ Use only variables actually required by the chosen implementation. Do not expose
 - Never log secrets or private transaction payloads.
 - Back up database according to available plan capability; verify restore procedure.
 - Document Supabase inactivity pause behavior and operational recovery.
+
+## Phase 5 implementation notes (Kiro, 2026-12-10)
+
+Nothing below has been run on Vercel or a hosted Supabase project. The deploy steps are for the user.
+
+### Files
+- `vercel.json`: framework and one daily cron for the reconciliation sweep.
+- `.env.example`: every variable. `CRON_SECRET` and `RECONCILE_SECRET` are new in Phase 5 and Phase 3.
+- `supabase/migrations/*.sql`: apply in filename order. The newest is `20261214000000_phase5_refunds.sql`.
+
+### Deploy order
+1. Create the Supabase project. In SQL editor (or `supabase db push` with the CLI), apply every migration in order.
+2. Verify RLS on the hosted project: sign in as two test users and confirm each sees only its own rows, that a client cannot insert into `invoices` or `refunds`, and that `select public.create_refund(...)` fails for a signed in user.
+3. Configure Gmail SMTP in Supabase Auth, send a verification and a reset email (D-09).
+4. Set Supabase Auth site URL and redirect URL to the production origin (`/auth/callback`).
+5. Create the Vercel project from the repository. Set every variable from `.env.example` for Production (and Preview if you use previews). Mark `SUPABASE_SERVICE_ROLE_KEY`, provider keys, `RATE_LIMIT_SECRET`, `RECONCILE_SECRET` and `CRON_SECRET` as sensitive. Use the same value for `RECONCILE_SECRET` and `CRON_SECRET` (letters and numbers only, at least 24 characters).
+6. Set `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN` and `SIWS_URI` to the exact production origin. A preview URL needs its own values, otherwise the same origin check and SIWS binding reject requests.
+7. Deploy. Run the smoke test below.
+
+### Smoke test after deploy
+- `GET /` returns 200 with a `content-security-policy` header containing a nonce and no `unsafe-inline` in `script-src`.
+- Sign up, verify email, choose username, connect Phantom, sign the message.
+- `GET /api/tokens` returns a list (needs CoinGecko key).
+- Quote only: create an order and stop before signing.
+- `POST /api/internal/payments/reconcile` without a secret returns 403, with `Authorization: Bearer <RECONCILE_SECRET>` returns 200 with counts.
+- Controlled Mainnet payment, then a refund from the receipt page (see HANDOFF.md).
+
+### Reconciliation fallback (D-08)
+In flight payments and refunds are also reconciled on demand: the checkout and refund screens call the reconcile and verify endpoints while the user waits, and a receipt can trigger a re-check. The scheduled sweep covers users who close the tab.
+
+No cost scheduling options for Vercel, from most to least preferred:
+1. **Vercel Cron on Hobby.** `vercel.json` defines `0 4 * * *`. Vercel docs (checked 2026-12-10, https://vercel.com/docs/cron-jobs/usage-and-pricing) say Hobby cron jobs can run once per day at most, with timing precision of about an hour, and that a more frequent expression fails the deployment. Vercel sends `CRON_SECRET` as `Authorization: Bearer`. The route accepts `GET` for this. Limitation: a stuck payment can wait up to a day for the sweep.
+2. **GitHub Actions schedule (free for public repositories, limits apply on private ones).** Create a workflow with `on: schedule: - cron: "*/10 * * * *"` and a step `curl -fsS -X POST -H "Authorization: Bearer ${{ secrets.RECONCILE_SECRET }}" "${{ secrets.APP_URL }}/api/internal/payments/reconcile"`. Scheduled runs can be delayed or skipped under load and GitHub disables schedules on inactive repositories after 60 days. Not added to the repository because it needs two repository secrets first.
+3. **An external free cron service** (any service that can send a POST with a bearer header). Check its terms and that no card is required.
+4. **Supabase `pg_cron` with `pg_net`** calling the same route. Needs the extensions enabled and stores the secret in the database. Not configured.
+
+Pick one, then record which in HANDOFF.md. Until one is working, rely on the user triggered checks and on the daily cron.
+
+### Operations
+- Logs: one JSON line per event (`event`, `at`, `level`, redacted fields). Useful events to alert on in Vercel logs: `payment_db_error`, `market_data_failure`, `refund_verification_mismatch`, `reconcile_failed`, `refund_reconcile_failed`, `reconcile_sweep_failure`, `payment_order_failure`, `payment_execute_failure`, `refund_create_failure`, `refund_verify_failure`.
+- Stuck work: payments in Submitted, Confirming or Requires review, refunds in Submitted or Requires review. The sales page shows a Needs review count. There is no automatic alerting. Add a Vercel log drain or a periodic manual query if you need it.
+- Requires review never resolves itself without a matching on chain result. Check the transaction in an explorer, then decide manually. There is no admin screen.
+- Supabase Free pauses an inactive project after a period of inactivity (verify the current period in the Supabase dashboard). A paused project makes every route fail. Unpause in the dashboard. The daily cron keeps the database active only if the sweep touches it, which it does.
+- Backups: the Free plan does not provide downloadable backups to rely on (verify current plan). Export with `pg_dump` on a schedule if the data matters. Restore has not been tested.
+
+### Content Security Policy
+`src/proxy.ts` sets a nonce based policy on every request, and the root layout awaits `connection()` so every page is rendered per request (no static page caching). `script-src` has no `unsafe-inline`. Residual: `style-src` still allows `unsafe-inline`. `connect-src` is limited to the app origin and Supabase. A wallet extension that injects its own scripts is not affected by the page policy. Verified locally with `next start` that every script tag carries the nonce from the response header. Not verified in a browser with Phantom or Solflare installed.

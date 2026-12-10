@@ -1,0 +1,29 @@
+/**
+ * Content Security Policy with a per request nonce for scripts (no `unsafe-inline` for script-src).
+ * `strict-dynamic` lets nonced Next.js scripts load their chunks. Styles keep `unsafe-inline` because
+ * React inline style attributes and Next.js injected styles need it; styles cannot execute code.
+ * Wallet extensions inject into the page, not through connect-src, so connect-src stays limited to
+ * the app origin and Supabase. Provider keys never reach the browser.
+ */
+export function buildCsp(opts: { nonce: string; supabaseUrl?: string; isDev: boolean }): string {
+  const supabase = opts.supabaseUrl?.trim() ?? "";
+  const wss = supabase.startsWith("https://") ? supabase.replace("https://", "wss://") : "";
+  const directives = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${opts.nonce}' 'strict-dynamic'${opts.isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src ${["'self'", supabase, wss, opts.isDev ? "ws:" : ""].filter(Boolean).join(" ")}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ];
+  if (!opts.isDev) directives.push("upgrade-insecure-requests");
+  return directives.join("; ");
+}
+
+export function newNonce(): string {
+  return btoa(crypto.randomUUID());
+}

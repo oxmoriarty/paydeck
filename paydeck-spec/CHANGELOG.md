@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-10 - Phase 5 refunds, landing page and operational hardening (branch build-paydeck)
+- Added merchant initiated full and partial refunds: `supabase/migrations/20261214000000_phase5_refunds.sql`, `src/lib/refunds/`, `src/lib/solana/transfer.ts`, `src/lib/solana/verify-refund.ts`, `POST /api/refunds`, `POST /api/refunds/:reference/verify`, `src/features/refunds/refund-panel.tsx`, refund list and panel on `/receipt/:reference`.
+- Refund limits live in SQL: verified received amount minus confirmed, in flight and signing window refunds, under a payment row lock. Confirmation needs the exact amount, the merchant as signer and the server issued blockhash, read from a finalized transaction.
+- Revoked the client insert grant and policy on `invoices` and `refunds`. RLS tests now assert clients cannot insert and can still read their own rows.
+- Added `getLatestBlockhash` to the RPC interface.
+- Replaced the landing page with a full page (hero, how it works, capabilities, merchant section, trust section, CTAs) and illustrative mockups built from the real status badge and card patterns. Added `StatusBadge`.
+- Added error, not found and loading screens.
+- Added structured JSON logging with redaction (`src/lib/log.ts`) and moved every `console.error` call to it.
+- Replaced the static CSP with a per request nonce policy in `src/proxy.ts`. `script-src` no longer allows `unsafe-inline`. Every page now renders per request.
+- Sweep route now also reconciles refunds, accepts `CRON_SECRET`, and answers `GET` for Vercel Cron. Added `vercel.json` with a daily cron (Hobby limit).
+- Added the root `README.md`, DEPLOYMENT.md Phase 5 notes, D-08 update and D-12.
+- Tests: 325 pass (typecheck, lint, test and build all pass). New: `tests/integration/refunds.test.ts` (23), `tests/unit/refund-transfer.test.ts` (18), `tests/unit/csp.test.ts` (6), `tests/unit/log.test.ts` (2).
+
 ## 2026-12-10 - Phase 4 username payments, requests, QR, invoices, guest checkout (branch build-paydeck)
 - Added `supabase/migrations/20261213000000_phase4_invoices_requests.sql`: invoice and request lifecycle triggers, `create_payment` and `record_submission` with invoice and request locking, invoice, request, receipt, activity and sales functions, `upgrade_to_merchant`. All server only.
 - Added recipient resolution (`POST /api/recipients/resolve`) with expiring HMAC recipient references. `POST /api/payments/order` now accepts `recipientReference`, `invoiceReference` or `paymentRequestReference`, never a username or wallet.

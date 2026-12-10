@@ -49,6 +49,8 @@ export interface SolanaRpc {
   getRecentSignatures(address: string, limit: number): Promise<string[]>;
   accountExists(address: string): Promise<boolean>;
   getMinimumBalanceForRentExemption(dataSize: number): Promise<bigint>;
+  /** Finalized blockhash used to build refund transactions. */
+  getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
 }
 
 const envelope = z.object({ result: z.unknown().optional(), error: z.unknown().optional() });
@@ -129,5 +131,13 @@ export class HttpSolanaRpc implements SolanaRpc {
     const r = z.number().int().nonnegative().safeParse(await this.call("getMinimumBalanceForRentExemption", [dataSize]));
     if (!r.success) throw new RpcError("malformed");
     return BigInt(r.data);
+  }
+
+  async getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }> {
+    const r = z
+      .object({ value: z.object({ blockhash: z.string().min(32).max(44), lastValidBlockHeight: z.number().int().nonnegative() }) })
+      .safeParse(await this.call("getLatestBlockhash", [{ commitment: "finalized" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return { blockhash: r.data.value.blockhash, lastValidBlockHeight: BigInt(r.data.value.lastValidBlockHeight) };
   }
 }

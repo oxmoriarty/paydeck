@@ -103,3 +103,54 @@ export async function finalizedTx(o: TxFixtureOpts): Promise<ParsedTx> {
     transaction: { signatures: [o.signature], message: { recentBlockhash: o.blockhash ?? BLOCKHASH, accountKeys: keys } },
   };
 }
+
+export interface RefundTxOpts {
+  signature: string;
+  merchant?: string;
+  payer?: string;
+  amount: bigint;
+  blockhash?: string;
+  err?: unknown;
+  merchantSigner?: boolean;
+  /** Amount that the merchant account actually lost. Defaults to `amount`. */
+  merchantDebit?: bigint;
+  destinationKey?: string;
+  destinationOwner?: string;
+}
+
+/** Finalized parsed transaction for a USDC transfer from the merchant to the payer's USDC account. */
+export async function refundTx(o: RefundTxOpts): Promise<ParsedTx> {
+  const merchant = o.merchant ?? RECIPIENT;
+  const payer = o.payer ?? PAYER;
+  const merchantAta = await deriveAta(merchant, TOKEN_PROGRAM, USDC);
+  const payerAta = o.destinationKey ?? (await deriveAta(payer, TOKEN_PROGRAM, USDC));
+  const start = 50_000_000n;
+  const bal = (accountIndex: number, owner: string, amount: bigint) => ({
+    accountIndex,
+    mint: USDC,
+    owner,
+    programId: TOKEN_PROGRAM,
+    uiTokenAmount: { amount: amount.toString(), decimals: 6 },
+  });
+  return {
+    slot: 2,
+    meta: {
+      err: o.err ?? null,
+      preBalances: [2_000_000_000, 0, 0],
+      postBalances: [1_999_995_000, 0, 0],
+      preTokenBalances: [bal(1, merchant, start), bal(2, o.destinationOwner ?? payer, 0n)],
+      postTokenBalances: [bal(1, merchant, start - (o.merchantDebit ?? o.amount)), bal(2, o.destinationOwner ?? payer, o.amount)],
+    },
+    transaction: {
+      signatures: [o.signature],
+      message: {
+        recentBlockhash: o.blockhash ?? BLOCKHASH,
+        accountKeys: [
+          { pubkey: merchant, signer: o.merchantSigner ?? true },
+          { pubkey: merchantAta, signer: false },
+          { pubkey: payerAta, signer: false },
+        ],
+      },
+    },
+  };
+}
