@@ -458,7 +458,7 @@ Nothing external was run. No item in B, C or D is complete.
 - typecheck, lint, unit and PGlite integration tests, build.
 
 ### B. Implemented but awaiting external testing
-- Hosted Supabase: migrations through `20261227000000`, RLS, Auth, session revocation on real `auth.sessions`, OTP email template.
+- Hosted Supabase: migrations through `20261228000000`, RLS, Auth, session revocation on real `auth.sessions`, OTP email template.
 - CoinGecko live data and non-USDC requests. Jupiter order and execute. RPC primary and fallback, including version 1 transaction handling.
 - Gmail SMTP and the `SMTP_*` security notifier. Wallet signing and refund signing for Phantom, Solflare, Jupiter Wallet, Backpack, Trust Wallet.
 - The GitHub Actions workflow on GitHub (never run), and the Vercel crons (never deployed).
@@ -470,7 +470,7 @@ Nothing external was run. No item in B, C or D is complete.
 ### D. Requires user action
 1. Add GitHub repository secrets `PAYDECK_RECONCILE_URL` (full reconcile URL) and `RECONCILE_SECRET` (same value as the deployment). The workflow file already exists, do not create it.
 2. Verify the scheduled workflow runs: run it manually once, then confirm scheduled runs appear and show HTTP 200. Re-enable it if GitHub disables it after 60 inactive days (public repository).
-3. Configure hosted Supabase and integrations, and apply all migrations through `20261227000000` in order.
+3. Configure hosted Supabase and integrations, and apply all migrations through `20261228000000` in order.
 4. Run controlled low value Mainnet acceptance tests (MAINNET_ACCEPTANCE.md).
 5. Test the target wallets, including refund signing and submission.
 6. Verify the full payment lifecycle and reconciliation (immediate, retry, scheduled) on the deployment.

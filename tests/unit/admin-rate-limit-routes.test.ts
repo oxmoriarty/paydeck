@@ -19,6 +19,7 @@ vi.mock("@/server/payments", () => ({
     if (fn === "admin_review_queue") return [];
     if (fn === "admin_review_detail") return { payment: { reference: "r", status: "requires_review", signature: "SIG1", updated_at: "2026-12-22T10:00:00.123456+00:00" } };
     if (fn === "admin_wallet_recovery_queue") return [];
+    if (fn === "admin_wallet_recovery_history") return [];
     if (fn === "review_wallet_recovery") return { status: "approved" };
     if (fn === "admin_release_failed_invoice") {
       state.released += 1;

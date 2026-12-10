@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-28 - Recovery history for admins
+- Migration `20261228000000`: read only `admin_wallet_recovery_history(p_admin, p_limit)` (service role, `assert_payment_admin`). Returns up to 100 (default 30) recent merchant recovery requests, newest first, with a derived `state`: `pending_review`, `awaiting_cooldown`, `rejected`, `completed`, `cancelled`. No email, proof, token or rejection reason is returned. Decision functions and the pending queue are unchanged.
+- `GET /api/admin/wallet-recovery` keeps `requests` (pending queue) and adds `history`.
+- `recovery-review.tsx` shows the pending section with actions, then a compact recent history with a distinct badge per state.
+- Tests: `tests/integration/admin-recovery-history.test.ts` (real migrations), `tests/unit/admin-wallet-recovery-route.test.ts`.
+
 ## 2026-12-28 - Merchant recovery review in the Admin Review dashboard
 - `/admin/review` now lists pending merchant wallet recovery requests (`src/features/admin/recovery-review.tsx`) with approve and reject, explicit confirmation, required reason and evidence, duplicate submit prevention, and loading, empty, error, success and 409 stale state messages. Own requests show no actions.
 - No server or SQL changes: existing routes and `review_wallet_recovery` already enforce admin authorization, rate limits, self review block, pending only, row lock and audit. Completion still only runs through `complete_wallet_recovery`.

@@ -15,6 +15,20 @@ type RecoveryRequest = {
   merchant_review_state: string;
 };
 
+type HistoryItem = {
+  id: string;
+  user_id: string;
+  username: string | null;
+  business_name: string | null;
+  new_address: string;
+  requested_at: string;
+  completes_at: string;
+  state: string;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  reviewed_at: string | null;
+};
+
 type Msg = { tone: "error" | "success" | "info"; text: string };
 type Pending = { id: string; decision: "approved" | "rejected" };
 
@@ -22,6 +36,14 @@ const STATE_LABEL: Record<string, string> = {
   pending: "Awaiting admin review",
   approved: "Approved",
   rejected: "Rejected",
+};
+
+const HISTORY_BADGE: Record<string, { label: string; cls: string }> = {
+  pending_review: { label: "Pending review", cls: "border-amber-500 text-amber-600" },
+  awaiting_cooldown: { label: "Approved, awaiting cooldown", cls: "border-blue-500 text-blue-600" },
+  rejected: { label: "Rejected", cls: "border-red-500 text-red-600" },
+  completed: { label: "Completed", cls: "border-green-600 text-green-700" },
+  cancelled: { label: "Cancelled", cls: "border-border text-muted" },
 };
 
 const fmt = (iso: string) => {
@@ -123,8 +145,32 @@ function RecoveryRow({ r, own, onDone }: { r: RecoveryRequest; own: boolean; onD
   );
 }
 
+function HistoryList({ items }: { items: HistoryItem[] }) {
+  if (items.length === 0) return <p className="text-sm text-muted">No recent merchant recovery requests.</p>;
+  return (
+    <ul className="divide-y divide-border text-sm">
+      {items.map((h) => {
+        const badge = HISTORY_BADGE[h.state] ?? { label: h.state, cls: "border-border text-muted" };
+        const when = h.state === "completed" ? h.completed_at : h.state === "cancelled" ? h.cancelled_at : h.state === "rejected" ? h.reviewed_at : null;
+        return (
+          <li key={h.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+            <span className="break-all">
+              {h.business_name ? `${h.business_name} ` : ""}({h.username ?? h.user_id}), submitted {fmt(h.requested_at)}
+              {when ? `, ${badge.label.toLowerCase()} ${fmt(when)}` : h.state === "awaiting_cooldown" ? `, cooldown ends ${fmt(h.completes_at)}` : ""}
+            </span>
+            <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${badge.cls}`} data-state={h.state}>
+              {badge.label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function RecoveryReview({ adminId }: { adminId: string }) {
   const [items, setItems] = useState<RecoveryRequest[] | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<Msg | null>(null);
 
@@ -133,8 +179,9 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
       setLoadError(null);
       const res = await fetch("/api/admin/wallet-recovery", { cache: "no-store" });
       if (!res.ok) throw new Error("bad_status");
-      const body = (await res.json()) as { requests?: RecoveryRequest[] };
+      const body = (await res.json()) as { requests?: RecoveryRequest[]; history?: HistoryItem[] };
       setItems(Array.isArray(body.requests) ? body.requests : []);
+      setHistory(Array.isArray(body.history) ? body.history : []);
     } catch {
       setItems(null);
       setLoadError("Could not load recovery requests.");
@@ -149,6 +196,7 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
   return (
     <div className="space-y-3">
       <h2 className="text-lg font-semibold">Merchant wallet recovery requests</h2>
+      <h3 className="font-semibold">Pending review</h3>
       <p className="text-sm text-muted">Approval is required before a merchant recovery can complete, and the 48 hour cooldown still applies. Every decision is audited.</p>
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {loadError ? (
@@ -178,6 +226,12 @@ export function RecoveryReview({ adminId }: { adminId: string }) {
             />
           ))}
         </ul>
+      )}
+      {items !== null && (
+        <>
+          <h3 className="pt-2 font-semibold">Recent history</h3>
+          <HistoryList items={history} />
+        </>
       )}
     </div>
   );
