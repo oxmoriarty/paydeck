@@ -116,7 +116,7 @@ Do not publish secrets or unnecessary personal information in test evidence.
 - Request settlement after `expires_at` while the payment is in flight still marks the request Paid.
 - Retry window is longer than 24 hours (`retry-policy.test.ts`). `recent-auth.test.ts` covers the sign-in freshness rule.
 - **Concurrency limit:** the claim, lease and settle tests run on a single-connection PGlite, so `Promise.all` calls are serialized. They prove the logic, not `for update` lock contention. Before launch, run the claim and settle checks against a real Postgres (a staging Supabase project) with parallel connections, and record the result in HANDOFF.md. Not done here.
-- **Fixtures:** `tx-evidence` tests use hand-built parsed transactions. Capture a few real mainnet Jupiter swap transactions (SOL and SPL input, with and without ATA creation) and add them as fixtures before launch to check for false `unrelated_transfer` and `unparsed_system_instruction` reviews. Not done here (no credentials).
+- **Fixtures:** `tx-evidence` tests use hand-built parsed transactions. Real public Jupiter transactions are now in `tests/fixtures/jupiter-mainnet/public-historical` (see "Jupiter fixtures and verifier validation" below). They are not Paydeck payments.
 
 ## Phase 6 final verification (FEAT-009, 2026-12-10)
 
@@ -140,3 +140,37 @@ Do not publish secrets or unnecessary personal information in test evidence.
 | Mainnet (real low value payment, finalized verification, refund) | Not tested | User performed only. Procedure: MAINNET_ACCEPTANCE.md |
 
 A unit or PGlite pass never counts as evidence for the hosted Supabase, live API, wallet or Mainnet rows.
+
+## Jupiter fixtures and verifier validation (FEAT-005, 2026-12-10)
+
+Three classes of transaction data, never mixed. Each test file and fixture folder names its class.
+
+| Class | Location | Proves Paydeck compliance |
+|---|---|---|
+| Synthetic | `tests/fixtures/solana.ts`, `tests/unit/jupiter-synthetic-coverage.test.ts`, `tx-evidence.test.ts`, `payment-verify.test.ts` | No. Hand built, tests the decision rules. |
+| Public historical Jupiter | `tests/fixtures/jupiter-mainnet/public-historical/` (9 real finalized Jupiter v6 transactions, `manifest.json`), `tests/unit/jupiter-public-historical.test.ts` | No. Strangers' swaps, none paid a Paydeck recipient. They test real shapes and show real data is not accepted by accident. |
+| Paydeck acceptance | `tests/fixtures/jupiter-mainnet/paydeck-acceptance/` | Yes once captured. **Empty. Paydeck mainnet acceptance has not been performed**, and a test fails if a fixture appears here without the class being deliberately updated. |
+
+### Public historical fixtures
+Fetched 2026-12-10 from the public RPC `https://api.mainnet-beta.solana.com` (no credentials, `getTransaction`, `jsonParsed`, `finalized`, `maxSupportedTransactionVersion 0`), found with `getSignaturesForAddress` on `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`. Only `meta.logMessages` and `meta.rewards` were removed. Contents: a wrapped SOL input swap with and without address lookup tables, an SPL input swap crediting the signer's own USDC account (two routes, one multi hop), swaps crediting USDC to two or three accounts, one with an associated token account instruction, one with a large signer lamport change, and one failed transaction (custom program error 6001). They cover top level and inner instructions, account keys loaded from lookup tables, token balance changes, SOL changes, fees and success or failure.
+
+### Separate assertions
+Structure parsing, actual USDC received (independent balance delta measurement), intended recipient (the real owner of a credited account stands in, **parse test only**), invoice association (payer, recipient, order blockhash and signature binding), settlement minimum (`evaluateSettlement` on measured amounts, Underpaid never promoted) and duplicate prevention (unique signatures here, database uniqueness in `payments-db.test.ts` and `phase6-settlement.test.ts`) are separate tests.
+
+### What the real data showed
+- Every real transaction parses with the RPC schema, and lookup table accounts are already part of `accountKeys` in `jsonParsed` output, so the verifier needs no separate lookup table resolution. Loaded accounts are never signers.
+- Two real swaps with the signer's own USDC associated account verify and the measured credit equals the independent balance delta. Their input is the real fall of the input token balance, and the fee is not counted.
+- USDC sent to token accounts that are not the recipient's associated token account is rejected (`wrong_destination_account`), also when the account owner is the intended wallet. Paydeck settles only to the recipient's associated token account. Public Jupiter swaps often credit other kinds of accounts, so this is stricter than the swap itself and by design.
+- A real transaction with several USDC credits and SOL transfers by the signer is rejected (`unrelated_transfer`). An unexplained signer SOL change is rejected (`unexplained_sol_debit`). A failed transaction is `failed_onchain`.
+- Real data with the pre token balances removed, the fee removed or inner instructions removed is `insufficient_evidence`, i.e. Requires Review.
+
+### Defect found and fixed
+If `meta.preTokenBalances` or `meta.postTokenBalances` was missing, the verifier treated the starting recipient balance as zero and credited the whole balance as received, so a recipient who already held USDC could be credited with more than the transaction delivered. `analyzeFinalizedTransaction` now returns `insufficient_evidence` with reason `missing_balances` (Requires Review) when either list is absent. Two new synthetic tests fail without the fix. No existing test was changed.
+
+### Limits (not proven)
+- No public sample contained a swap with a wrapped SOL or SOL input paying USDC into the payer's own or a recipient's associated token account, and none created a USDC associated token account. Those patterns, the Token-2022 USDC case, Underpaid amounts and platform fee splits are covered by synthetic tests only.
+- Version 1 transactions appear in the Jupiter feed. The public RPC rejects them at `maxSupportedTransactionVersion 0` with error `-32015`. `HttpSolanaRpc` raises `rpc_error`, and the payment service reports verification unavailable and retries (never failed, never Paid). A test covers the mapping. Handling for a real version 1 payment that never becomes readable is the retry window followed by Requires Review. It was not observed on Mainnet.
+- A Paydeck order built by Jupiter may differ from these public swaps (taker, receiver, gasless flow). Only the manual acceptance run can show that.
+
+### Capture instructions
+See `tests/fixtures/jupiter-mainnet/README.md`. For acceptance fixtures, run MAINNET_ACCEPTANCE.md, then save each Paid transaction JSON in `paydeck-acceptance/` with its payment reference and expected amounts.

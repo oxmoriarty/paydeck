@@ -84,6 +84,10 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
     return { kind: "mismatch", reason: "blockhash_mismatch" };
   }
 
+  // Without both token balance lists the received amount cannot be measured. A missing pre list would
+  // otherwise read as a zero starting balance and credit the recipient's whole balance as received.
+  if (!tx.meta.preTokenBalances || !tx.meta.postTokenBalances) return { kind: "insufficient_evidence", reason: "missing_balances" };
+
   const ata = await deriveAta(exp.recipientWallet, exp.usdcTokenProgram, exp.usdcMint);
   const ataIndex = keys.findIndex((k) => k.pubkey === ata);
   if (ataIndex < 0) return { kind: "mismatch", reason: "wrong_destination_account" };

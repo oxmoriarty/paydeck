@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 - Final hardening: Jupiter fixtures and verifier validation (branch build-paydeck)
+- Verifier fix: `analyzeFinalizedTransaction` returns `insufficient_evidence` (`missing_balances`, Requires Review) when `preTokenBalances` or `postTokenBalances` is missing. Before, a missing pre list read as a zero starting balance and credited the recipient's whole balance as received.
+- New public historical fixtures: 9 real finalized Jupiter v6 mainnet transactions from the public RPC, in `tests/fixtures/jupiter-mainnet/public-historical` with `manifest.json`. They do not prove Paydeck compliance. `paydeck-acceptance` is empty and Paydeck mainnet acceptance is still not performed.
+- New tests: `tests/unit/jupiter-synthetic-coverage.test.ts` (synthetic coverage of the section 7.A patterns) and `tests/unit/jupiter-public-historical.test.ts` (structure, USDC received, recipient, association, settlement minimum, duplicates on real data). No existing test was changed.
+- Docs: TESTING.md (classes, findings, limits), MAINNET_ACCEPTANCE.md (fixture capture), `tests/fixtures/jupiter-mainnet/README.md`.
+
 ## 2026-12-25 - Final hardening: shared admin API rate limiting (branch build-paydeck)
 - All admin API routes (review list, detail, decision, failed invoice release, wallet recovery list and decision) go through `guardAdminRoute` (`src/server/admin/guard.ts`): IP flood limit, authentication, `admin_users` authorization, per administrator and per IP category limits, then the handler and its audit writes. Non admins still get 404. The `admin_users` model is unchanged and there is no admin self registration.
 - Default limits per minute: reads 60, evidence reads 30, modifications 5, verified failed invoice release 3, pre auth IP 120. Configurable with `ADMIN_RATE_LIMIT_READ_PER_MIN`, `ADMIN_RATE_LIMIT_EVIDENCE_PER_MIN`, `ADMIN_RATE_LIMIT_MODIFY_PER_MIN`, `ADMIN_RATE_LIMIT_RELEASE_PER_MIN`, `ADMIN_RATE_LIMIT_PREAUTH_IP_PER_MIN` (documented in `.env.example`, validated by `config:check`, not required by `env.ts`). Overlapping categories are all charged, so the stricter wins. Failed and rejected requests count. 429 responses carry `Retry-After` and a generic body.

@@ -106,6 +106,10 @@ Fill in with `Pass`, `Fail` or `Not tested`, the date, the wallet version and th
 | Admin Review decision | Not tested |
 | Refund (full and partial) | Not tested |
 
+## Fixture capture for the run
+
+Public historical Jupiter transactions in `tests/fixtures/jupiter-mainnet/public-historical` are not part of this acceptance and prove nothing about Paydeck. The folder `tests/fixtures/jupiter-mainnet/paydeck-acceptance` is **empty** and stays empty until the owner performs this run. For each Paid payment in the table above, fetch the finalized transaction (command in `tests/fixtures/jupiter-mainnet/README.md`), save it there with the payment reference, expected recipient and amounts, and add a verifier test. Include at least one SOL input, one SPL input, one payment that creates the recipient USDC account and one underpayment. Do not mark any scenario passed because a public fixture verified.
+
 ## After the run
 
 Record in HANDOFF.md: date, operator, app version (commit), each signature, and each result. A failure is a defect: open it, do not mark the item as passed, and do not hide it.
