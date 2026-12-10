@@ -23,9 +23,11 @@ Request:
 { "walletAddress": "base58-public-key", "purpose": "signup|login|wallet-link" }
 ```
 Response contains a short-lived message/challenge payload and expiry. Do not expose nonce reuse.
+For `wallet-link`: requires a session and verified email (401 or 403 otherwise). Returns 409 `wallet_unavailable` when the address is the current wallet or linked to any account. Same origin and rate limits as other purposes.
 
 ### `POST /api/wallet/verify`
 Request contains wallet address, challenge ID, and signature. Backend verifies domain, nonce, purpose, expiry, and signature, then atomically consumes challenge.
+For `wallet-link`, the session user must be the account the challenge was issued to. Success returns `{ "ok": true }` after the wallet is replaced. Failures: 400 `verification_failed` (bad signature, expired, reused, wrong account), 409 `wallet_unavailable`. No 501 remains. Responses are generic and never include the old or new address of another account.
 
 ## Recipient resolution
 

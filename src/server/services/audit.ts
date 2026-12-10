@@ -5,6 +5,7 @@ import { logError } from "@/lib/log";
 export type AuditEventType =
   | "profile_created"
   | "wallet_linked"
+  | "wallet_replace_failed"
   | "login_success"
   | "login_failed"
   | "wallet_challenge_issued"

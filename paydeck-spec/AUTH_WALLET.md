@@ -55,6 +55,15 @@ Require:
 - security notification,
 - audit event.
 
+Implemented (Phase 6, FEAT-006):
+- Session and verified email are required for both the challenge and the verification.
+- The challenge is issued only for an account that already has a wallet, for a new address that is not the current one and not linked to any account. It is bound to that account, expires after 300 seconds and is single use.
+- The server rebuilds the SIWS message and checks domain, nonce, expiry, address and the Ed25519 signature, then calls `replace_wallet`, which consumes the challenge, swaps `wallets.address` and writes the `wallet_replaced` audit row in one transaction. The `wallets` row is the connected wallet and the settlement wallet, so both change together.
+- Existing payments, refunds and invoice snapshots keep the old wallet addresses. Refunds are still signed by the wallet recorded on the original payment, so a merchant who replaced a wallet must still hold the old wallet to refund older payments.
+- Not implemented: fresh proof of control of the old wallet (would block recovery of a lost wallet), and a security notification email (no SMTP configured yet). The audit row is the only record. No admin recovery path exists.
+- Payments already started to the old wallet when the replacement happens keep their snapshot and settle to the old wallet.
+- Verified on PGlite only. No live wallet signature was tested.
+
 If old wallet is inaccessible, provide a documented support/recovery process. Do not invent an admin recovery mechanism that bypasses ownership checks.
 
 ## Email delivery

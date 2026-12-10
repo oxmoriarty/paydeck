@@ -83,6 +83,11 @@ export async function verifyChallenge(args: {
   nonce: string;
   signature: string;
   now?: Date;
+  /**
+   * Purposes whose challenge is not consumed here. Wallet replacement defers because the
+   * replace_wallet SQL function consumes the challenge in the same transaction that swaps the wallet.
+   */
+  deferConsumeFor?: SiwsPurpose[];
 }): Promise<VerifyResult> {
   const now = args.now ?? new Date();
   const row = await args.repo.find(args.challengeId);
@@ -104,6 +109,8 @@ export async function verifyChallenge(args: {
     expiresAt: new Date(row.expires_at),
   });
   if (!verifySiwsSignature(message, args.signature, args.address)) return { ok: false };
+
+  if (args.deferConsumeFor?.includes(row.purpose)) return { ok: true, challenge: row };
 
   const consumed = await args.repo.consume({
     id: row.id,

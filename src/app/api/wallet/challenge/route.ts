@@ -19,10 +19,6 @@ export async function POST(request: Request) {
   if (!parsed.success || !isValidSolanaAddress(parsed.data.walletAddress)) return errors.badRequest();
   const { walletAddress, purpose } = parsed.data;
 
-  if (purpose === "wallet-link") {
-    return json({ error: "not_available", message: "Wallet replacement is not available yet." }, 501);
-  }
-
   const ipHash = hashIp(env.RATE_LIMIT_SECRET, clientIp(request.headers));
   const allowed = await checkRateLimits(rateLimitStore(), [
     { policy: POLICIES.walletChallengeIp, subject: ipHash },
@@ -43,6 +39,19 @@ export async function POST(request: Request) {
     if (!profile) return errors.forbidden();
     const { data: existing } = await db.from("wallets").select("id").eq("user_id", user.id).maybeSingle();
     if (existing) return errors.forbidden();
+    userId = user.id;
+  }
+  if (purpose === "wallet-link") {
+    const user = await currentUser();
+    if (!user) return errors.unauthorized();
+    if (!isEmailVerified(user)) return errors.forbidden();
+    const db = adminClient();
+    const { data: current } = await db.from("wallets").select("address").eq("user_id", user.id).maybeSingle();
+    if (!current) return errors.forbidden();
+    const { data: taken } = await db.from("wallets").select("id").eq("address", walletAddress).maybeSingle();
+    if (current.address === walletAddress || taken) {
+      return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);
+    }
     userId = user.id;
   }
   // Login challenges are issued for any valid address so the response does not reveal

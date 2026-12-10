@@ -33,6 +33,7 @@ export default async function AppHome() {
             ["/app/receive", "Receive: your QR and link"],
             ["/app/requests", "Request a payment"],
             ["/app/activity", "Activity"],
+            ["/app/settings", "Settings and wallet"],
             ...(state.accountType === "merchant"
               ? [
                   ["/app/invoices", "Invoices"],

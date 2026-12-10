@@ -32,6 +32,8 @@
 
 One wallet per account. The wallet is both the user's connected wallet and USDC settlement destination.
 
+Wallet replacement (migration `20261219000000`): clients have `select` only on `wallets` (no insert, update or delete grant, and no update grant on profile identity columns). `replace_wallet(p_user_id, p_challenge_id, p_nonce_hash, p_new_address, p_wallet_name, p_ip_hash)` is SECURITY DEFINER, executable by `service_role` only, and returns `{status}` of `replaced`, `no_wallet`, `same_wallet`, `wallet_unavailable` or `challenge_invalid`. Trigger `wallets_guard` raises on any change of `address` or `user_id` unless the transaction local setting `paydeck.wallet_replace` is `on`, which only `replace_wallet` sets. `payments.recipient_wallet_address`, `refunds.recipient_wallet_address` and similar columns are snapshots and are never updated by it. Audit event type `wallet_replaced` stores the old and new public addresses.
+
 ### `merchant_profiles`
 - `user_id uuid primary key references profiles(id)`
 - `business_name text not null`

@@ -15,7 +15,7 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | 1 | Supabase foundation and migrations | Kiro | Completed (not applied to a live project) | `supabase/migrations/20261211000000_foundation.sql`. Applied and tested only against in process Postgres (PGlite). No Supabase project exists yet. |
 | 1 | RLS and security tests | Kiro | Completed | `tests/integration/rls.test.ts` (36 tests: owner, unrelated user, guest, service role) and `db-functions.test.ts`. Run on PGlite with a Supabase auth shim, not on hosted Supabase. |
 | 1 | Email/password and username auth | Kiro | Implemented, live flow unverified | Signup, login by email or username, reset, logout. Needs a Supabase project and Gmail SMTP to run end to end (D-09). |
-| 1 | SIWS challenge and verification | Kiro | Implemented, wallet flow unverified | Server logic unit tested with test keypairs. Not tested with Phantom or Solflare. wallet-link purpose returns 501. |
+| 1 | SIWS challenge and verification | Kiro | Implemented, wallet flow unverified | Server logic unit tested with test keypairs. Not tested with Phantom or Solflare. wallet-link purpose implemented in Phase 6 FEAT-006. |
 | 1 | Five-step onboarding | Kiro | Implemented, live flow unverified | Account, verify email, username, account type, wallet. Not run against a live Supabase project or real wallet. |
 | 2 | CoinGecko adapter and caching | Kiro | Implemented, live access unverified | Typed adapter, retries, TTL cache, freshness policy, FX (D-07). Tested with labelled fixtures only. No key, plan access unverified (D-01). |
 | 2 | Token eligibility rules | Kiro | Implemented, route check added in Phase 3 | All rejection cases and boundaries tested. `POST /api/tokens/eligibility` now returns `eligible` using a Jupiter quote-only route check (503 if Jupiter is unavailable). List level screening without an amount still returns `pending_route`. Token selector UI at `/app/tokens`. |
@@ -44,7 +44,7 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | FEAT-001 Baseline and inspection | Completed | Gap report in HANDOFF.md, "Kiro, Phase 6 inspection". Baseline: typecheck, lint, 325 tests and build pass. |
 | SOL tx-level verification with authorized-input cap | Completed (FEAT-002) | `tx-evidence.ts`, `verify-payment.ts`, tests in `tests/unit/tx-evidence.test.ts`. |
 | Settlement parity for payment requests | Completed (FEAT-002) | Migration `20261215000000`, `tests/integration/phase6-settlement.test.ts`. |
-| Wallet replacement | Not started | |
+| Wallet replacement | Completed (FEAT-006) | Migration `20261219000000`, `replace_wallet`, `wallets_guard`, `/app/settings`, `tests/integration/wallet-replacement.test.ts`. No old wallet proof and no notification email yet. Verified on PGlite only. |
 | Admin Review dashboard | Not started | |
 | Draft invoices | Completed (FEAT-004) | Migration `20261217000000`, `publishInvoice`, `POST /api/invoices/:reference/publish`, draft option in the form, `tests/integration/invoice-drafts.test.ts`. Drafts are private, never payable, never expire. |
 | Token-denominated requests | Completed (FEAT-005) | Migration `20261218000000`, `src/lib/invoices/token-request.ts`, request form option, `tests/integration/token-requests.test.ts`. CoinGecko only for eligibility and price; recomputed at creation and at each payment start; zero tolerance settlement. Verified on PGlite with a fake CoinGecko only. |

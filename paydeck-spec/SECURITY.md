@@ -57,6 +57,10 @@
 **Threat:** an attacker calls the sweep endpoint, forges a status, or two schedulers run at once.
 **Mitigation:** `RECONCILE_SECRET` (at least 24 characters) is compared with `crypto.timingSafeEqual` on SHA-256 digests (`src/lib/security/bearer.ts`), so length and content do not leak through timing. Unauthorized calls get 403 before any work. The request body is never read, so client status is ignored. Work is bounded (25 per call). An atomic SQL claim with a lease means concurrent or duplicate runs cannot process the same payment twice, and `settle_payment` stays idempotent underneath. Retry state is in the database, there are no in-process timers. Unresolved payments end in Requires Review, never Paid. The external scheduler must hold the secret in its own secret store where one exists (see DEPLOYMENT.md for the cron-job.org caveat).
 
+### Wallet replacement abuse (Phase 6)
+**Threat:** an attacker with a stolen session, or a malicious client, redirects future settlement to their wallet, steals a wallet already linked elsewhere, or replays a signature.
+**Mitigation:** the replacement needs a session and verified email, a fresh 300 second single use challenge bound to the account and new address, and a valid signature from the new wallet over a server rebuilt message (domain, nonce, expiry, address). Consumption, the wallet swap and the audit row happen in one SQL transaction (`replace_wallet`, service role only). Clients have no write grant on `wallets`, and a trigger blocks address changes outside the function even for service role. Addresses linked to any account are rejected. Historical payments, refunds and invoices keep their recipient snapshots. **Residual risk:** no proof of control of the old wallet and no notification email yet, so a hijacked session can redirect future payments. The audit row records the change. Add an email notification once SMTP is live.
+
 ### API abuse and provider exhaustion
 **Threat:** quote/login/public invoice endpoints are spammed.  
 **Mitigation:** per-IP/user rate limits, throttling, caching, bounded retries, request size limits, abuse monitoring.

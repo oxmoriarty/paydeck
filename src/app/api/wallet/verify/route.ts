@@ -11,6 +11,7 @@ import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser, isEmailVerified } from "@/server/services/session";
 import { verifyChallenge } from "@/server/services/wallet-challenge";
 import { logError } from "@/lib/log";
+import { replaceWallet } from "@/server/repositories/wallets";
 
 const FAILED = { error: "verification_failed", message: "Wallet verification failed. Request a new message and try again." };
 
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
     challengeId: body.challengeId,
     nonce: body.nonce,
     signature: body.signature,
+    // Wallet replacement is consumed atomically inside the replace_wallet SQL function.
+    deferConsumeFor: ["wallet-link"],
   });
   if (!result.ok) {
     await recordAudit({ type: "wallet_verify_failed", ipHash });
@@ -96,5 +99,33 @@ export async function POST(request: Request) {
     return json({ ok: true });
   }
 
-  return json({ error: "not_available", message: "Wallet replacement is not available yet." }, 501);
+  if (challenge.purpose === "wallet-link") {
+    const user = await currentUser();
+    if (!user || !isEmailVerified(user) || user.id !== challenge.user_id) {
+      await recordAudit({ type: "wallet_verify_failed", ipHash, metadata: { purpose: "wallet-link" } });
+      return json(FAILED, 400);
+    }
+    let outcome: string;
+    try {
+      outcome = await replaceWallet({
+        userId: user.id,
+        challengeId: challenge.id,
+        nonceHash: challenge.nonce_hash,
+        newAddress: challenge.wallet_address,
+        walletName: body.walletName ?? null,
+        ipHash,
+      });
+    } catch {
+      logError("wallet_replace_failed");
+      return errors.server();
+    }
+    if (outcome === "replaced") return json({ ok: true });
+    await recordAudit({ type: "wallet_replace_failed", actorUserId: user.id, ipHash, metadata: { reason: outcome } });
+    if (outcome === "wallet_unavailable" || outcome === "same_wallet") {
+      return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);
+    }
+    return json(FAILED, 400);
+  }
+
+  return json(FAILED, 400);
 }

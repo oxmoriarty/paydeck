@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-19 - Phase 6 FEAT-006 wallet replacement (branch build-paydeck)
+- Migration `supabase/migrations/20261219000000_phase6_wallet_replacement.sql`: SECURITY DEFINER `replace_wallet` (service role only) that locks the wallet row, rejects same or already linked addresses, consumes the single use `wallet-link` challenge (bound to the account, new address, expiry), replaces the address and writes a `wallet_replaced` audit row in one transaction. Trigger `wallets_guard` blocks any change to `address` or `user_id` outside that function, even for service role.
+- `POST /api/wallet/challenge` and `POST /api/wallet/verify` no longer return 501 for `wallet-link`. They need a session and a verified email. Verification rebuilds the SIWS message (domain, nonce, expiry, address) and defers consumption to SQL (`deferConsumeFor` in `verifyChallenge`).
+- UI: `/app/settings` with `ReplaceWallet`, linked from the account home.
+- Payments, refunds and invoices keep their stored recipient and signer wallet snapshots. Nothing is rewritten.
+- Tests: `tests/integration/wallet-replacement.test.ts` (10).
+- Not done: a security notification (no SMTP), and fresh proof of control of the old wallet (not required, since the old wallet may be lost).
+
 ## 2026-12-18 - Phase 6 FEAT-005 token denominated payment requests (branch build-paydeck)
 - Migration `supabase/migrations/20261218000000_phase6_token_requests.sql`: `payment_requests.token_mint`, `token_decimals`, `token_amount_base_units`, constraint `payment_requests_denomination_valid` (replaces `payment_requests_currency_valid`), `create_payment_request` and `request_json` updated. Existing rows are unchanged.
 - `src/lib/invoices/token-request.ts`: exact decimal to base units, integer USDC conversion (rounded up), eligibility and freshness check through `MarketService` (CoinGecko plus RPC mint inspection only). `createPaymentRequest` and `requestRequirement` use it; `createTargetOrder` maps failures to `token_ineligible` or `market_unavailable`.
