@@ -1,6 +1,5 @@
 import "server-only";
 import { InvoiceStore } from "@/lib/invoices/store";
-import { parseToleranceBps } from "@/lib/invoices/settlement";
 import type { InvoiceDeps } from "@/lib/invoices/service";
 import type { Directory, DirectoryEntry, TargetDeps } from "@/lib/payments/targets";
 import { serverEnv } from "@/lib/env";
@@ -13,18 +12,12 @@ export function invoiceStore(): InvoiceStore {
 }
 
 /**
- * D-06 is unresolved. The tolerance defaults to the most conservative value (0 bps, minimum equals
- * target) and can be raised with INVOICE_SETTLEMENT_TOLERANCE_BPS (0 to 100) once approved.
+ * D-06 is approved at 50 bps. The tolerance comes from the validated environment
+ * (INVOICE_SETTLEMENT_TOLERANCE_BPS, 0 to 10000). An invalid value throws; it is never silently
+ * replaced, because a misconfigured tolerance must not change what merchants are paid.
  */
 export function invoiceDeps(): InvoiceDeps {
-  let toleranceBps = 0;
-  try {
-    toleranceBps = parseToleranceBps(process.env.INVOICE_SETTLEMENT_TOLERANCE_BPS);
-  } catch {
-    // Misconfiguration must never loosen the rule. Fall back to the strictest value.
-    toleranceBps = 0;
-  }
-  return { store: invoiceStore(), fx: marketService(), toleranceBps };
+  return { store: invoiceStore(), fx: marketService(), toleranceBps: serverEnv().INVOICE_SETTLEMENT_TOLERANCE_BPS };
 }
 
 async function entryFor(column: "username_normalized" | "id", value: string): Promise<DirectoryEntry | null> {

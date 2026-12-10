@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15 - Phase 6 FEAT-002 transaction level verification and shared settlement (branch build-paydeck)
+- Rewrote SOL payment verification. New pure module `src/lib/solana/tx-evidence.ts` derives the real swap input from the finalized transaction (fee, recipient ATA rent, parsed system and token instructions including inner instructions, token balances) and rejects an input above the Jupiter order's authorized amount, unrelated transfers, unexplained SOL debits and other tokens leaving the payer. Insufficient evidence yields Requires Review, never Paid. SPL input gets equivalent checks. The RPC schema now carries `fee`, instructions and inner instructions.
+- Added migration `supabase/migrations/20261215000000_phase6_settlement_verification.sql`: `payments.required_target_usdc_base_units`, `required_minimum_usdc_base_units`, `settlement_evidence`; `invoices.settlement_tolerance_bps`; request status `underpaid`; `settle_payment` now enforces the minimum for payment requests and records expected, actual, tolerance and minimum; one confirmed payment per request.
+- D-06 approved: `INVOICE_SETTLEMENT_TOLERANCE_BPS` default 50, integer 0 to 10000, validated in `src/lib/env.ts` and rejected when invalid. Applies to invoices only. Payment requests use zero tolerance. Added `evaluateSettlement` in `src/lib/invoices/settlement.ts`.
+- Wired `SOLANA_RPC_FALLBACK_URL` for Solana RPC reads only (`src/lib/solana/rpc.ts`, `rpc-mint.ts`).
+- Updated existing tests whose expectations changed with the requirement (tolerance default and range, SOL `inputSpentBaseUnits`, SPL over-authorization reason). No test was removed or loosened.
+- New tests: `tests/unit/tx-evidence.test.ts`, `settlement-verify.test.ts`, `rpc-fallback.test.ts`, `tests/integration/phase6-settlement.test.ts`.
+
 ## 2026-12-10 - Phase 5 refunds, landing page and operational hardening (branch build-paydeck)
 - Added merchant initiated full and partial refunds: `supabase/migrations/20261214000000_phase5_refunds.sql`, `src/lib/refunds/`, `src/lib/solana/transfer.ts`, `src/lib/solana/verify-refund.ts`, `POST /api/refunds`, `POST /api/refunds/:reference/verify`, `src/features/refunds/refund-panel.tsx`, refund list and panel on `/receipt/:reference`.
 - Refund limits live in SQL: verified received amount minus confirmed, in flight and signing window refunds, under a payment row lock. Confirmation needs the exact amount, the merchant as signer and the server issued blockhash, read from a finalized transaction.

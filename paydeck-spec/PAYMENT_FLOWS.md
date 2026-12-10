@@ -45,7 +45,10 @@ Do not trust client-provided amount, destination, status, token mint, or success
 
 - Invoice target is derived from the fiat invoice amount using approved CoinGecko price/conversion data and a documented timestamp policy.
 - Invoice stores a USDC settlement target and minimum acceptable settlement in base units.
-- Exact default tolerance and rounding policy remain an approval gate in `DECISIONS.md`.
+- Approved tolerance (D-06): `INVOICE_SETTLEMENT_TOLERANCE_BPS`, default 50. Minimum is `ceil(target * (10000 - bps) / 10000)` in USDC base units. The tolerance applies to invoices only.
+- Payment requests require the full target (zero tolerance). A request settled below it is Underpaid (terminal) with the same no top-up and no automatic refund rule.
+- Settlement verification is shared by invoices and payment requests. The amount is the USDC the recipient account gained in the finalized transaction, measured by the backend. Each settlement stores expected, actual, tolerance and minimum (`payments.settlement_evidence`).
+- Swap input is derived from the transaction, not from the payer balance drop. Network fee, recipient ATA rent and permitted owned account rent are separated out. The input must not exceed the amount the Jupiter order authorized. Debits to unrelated accounts, unexplained SOL debits, another token leaving the payer, or missing fee, instruction or inner instruction data lead to Requires Review, never Paid.
 - If actual finalized USDC received is at least the configured minimum: mark `Paid`.
 - If actual finalized USDC received is below minimum: mark `Underpaid`.
 - Full actual output goes to merchant in either case.

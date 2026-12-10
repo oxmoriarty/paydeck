@@ -32,6 +32,7 @@ export interface InvoiceRow {
   currency_code: Fiat;
   settlement_target_usdc_base_units: string;
   minimum_settlement_usdc_base_units: string;
+  settlement_tolerance_bps?: number | null;
   status: InvoiceStatus;
   expires_at: string;
   consumed_by_payment_id: string | null;
@@ -41,7 +42,7 @@ export interface InvoiceRow {
   merchant_wallet: string | null;
 }
 
-export type RequestStatus = "pending" | "paid" | "expired" | "cancelled";
+export type RequestStatus = "pending" | "paid" | "underpaid" | "expired" | "cancelled";
 
 export interface PaymentRequestRow {
   id: string;

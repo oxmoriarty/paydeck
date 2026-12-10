@@ -5,7 +5,10 @@
  */
 import bs58 from "bs58";
 import { deriveAta } from "@/lib/solana/ata";
-import type { ParsedTx } from "@/lib/solana/rpc";
+import type { ParsedInstruction, ParsedTx } from "@/lib/solana/rpc";
+import { SYSTEM_PROGRAM } from "@/lib/solana/tx-evidence";
+
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
 
 export const addr = (n: number) => bs58.encode(new Uint8Array(32).fill(n));
 export const sigOf = (n: number) => bs58.encode(new Uint8Array(64).fill(n));
@@ -18,6 +21,25 @@ export const OTHER = addr(13);
 export const GAS_PAYER = addr(14);
 export const BONK = addr(15);
 export const BLOCKHASH = addr(21);
+export const TEMP_WSOL = addr(31);
+export const UNRELATED = addr(32);
+
+/** Parsed system program transfer, as returned by getTransaction with jsonParsed encoding. */
+export const sysTransfer = (source: string, destination: string, lamports: number): ParsedInstruction => ({
+  program: "system",
+  programId: SYSTEM_PROGRAM,
+  parsed: { type: "transfer", info: { source, destination, lamports } },
+});
+export const sysCreateAccount = (source: string, newAccount: string, lamports: number): ParsedInstruction => ({
+  program: "system",
+  programId: SYSTEM_PROGRAM,
+  parsed: { type: "createAccount", info: { source, newAccount, lamports, space: 165, owner: TOKEN_PROGRAM } },
+});
+export const initTokenAccount = (account: string, mint: string, owner: string): ParsedInstruction => ({
+  program: "spl-token",
+  programId: TOKEN_PROGRAM,
+  parsed: { type: "initializeAccount3", info: { account, mint, owner } },
+});
 
 const compact = (n: number) => Uint8Array.from(n < 0x80 ? [n] : [(n & 0x7f) | 0x80, n >> 7]);
 
@@ -64,7 +86,21 @@ export interface TxFixtureOpts {
   inputBefore?: string;
   inputAfter?: string;
   payerLamportsBefore?: number;
+  /** Defaults to the balance implied by a correct swap: before minus swap input minus fee. */
   payerLamportsAfter?: number;
+  /** SOL spent by the swap itself. Defaults to 100_000_000 for SOL input and 0 for SPL input. */
+  swapLamports?: number;
+  /** Network plus priority fee. Defaults to 5000. */
+  fee?: number;
+  /** Replaces the default instruction list entirely. */
+  instructions?: ParsedInstruction[];
+  /** Appended to the default instruction list. */
+  extraInstructions?: ParsedInstruction[];
+  innerInstructions?: ParsedInstruction[];
+  /** Simulates an RPC that did not return these fields. */
+  omit?: ("fee" | "instructions" | "innerInstructions")[];
+  /** Extra lamports debited from the payer (and explained by instructions the test supplies). */
+  extraPayerDebit?: number;
 }
 
 /** Finalized parsed transaction for a swap into the recipient's USDC ATA. */
@@ -91,16 +127,34 @@ export async function finalizedTx(o: TxFixtureOpts): Promise<ParsedTx> {
     pre.push({ accountIndex: 2, mint: o.inputMint, owner: payer, programId: TOKEN_PROGRAM, uiTokenAmount: { amount: o.inputBefore ?? "1000", decimals: 9 } });
     post.push({ accountIndex: 2, mint: o.inputMint, owner: payer, programId: TOKEN_PROGRAM, uiTokenAmount: { amount: o.inputAfter ?? "0", decimals: 9 } });
   }
+  const fee = o.fee ?? 5000;
+  const before = o.payerLamportsBefore ?? 2_000_000_000;
+  const swapLamports = o.swapLamports ?? (o.inputMint ? 0 : 100_000_000);
+  const extra = o.extraPayerDebit ?? 0;
+  const after = o.payerLamportsAfter ?? before - swapLamports - fee - extra;
+  const funded = before - after - fee;
+  const defaults: ParsedInstruction[] =
+    funded > 0 && !o.inputMint ? [sysTransfer(payer, TEMP_WSOL, funded - extra), initTokenAccount(TEMP_WSOL, WSOL_MINT, payer)] : [];
+  const omit = new Set(o.omit ?? []);
   return {
     slot: 1,
     meta: {
       err: o.err ?? null,
-      preBalances: [o.payerLamportsBefore ?? 2_000_000_000, 0, 0],
-      postBalances: [o.payerLamportsAfter ?? 1_000_000_000, 0, 0],
+      ...(omit.has("fee") ? {} : { fee }),
+      ...(omit.has("innerInstructions") ? {} : { innerInstructions: o.innerInstructions ? [{ index: 0, instructions: o.innerInstructions }] : [] }),
+      preBalances: [before, 0, 0],
+      postBalances: [after, 0, 0],
       preTokenBalances: pre,
       postTokenBalances: post,
     },
-    transaction: { signatures: [o.signature], message: { recentBlockhash: o.blockhash ?? BLOCKHASH, accountKeys: keys } },
+    transaction: {
+      signatures: [o.signature],
+      message: {
+        recentBlockhash: o.blockhash ?? BLOCKHASH,
+        accountKeys: keys,
+        ...(omit.has("instructions") ? {} : { instructions: o.instructions ?? [...defaults, ...(o.extraInstructions ?? [])] }),
+      },
+    },
   };
 }
 

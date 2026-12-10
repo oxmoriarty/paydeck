@@ -8,21 +8,22 @@ const BPS = 10_000n;
 const SCALE = 10n ** BigInt(SCALE_DIGITS);
 
 /**
- * D-06 (UNRESOLVED, flagged for approval). The most conservative configurable behavior:
- * - 1 USDC is treated as 1 USD (no separate USDC price lookup, so no extra rounding source).
- * - The settlement target is rounded UP to the next USDC base unit (never in the payer's favor).
- * - The default tolerance is 0 bps: the minimum equals the target, so any shortfall is Underpaid.
- * - A non zero tolerance can be configured, bounded to MAX_TOLERANCE_BPS. The minimum is rounded UP.
+ * D-06 (approved 2026-12-15): invoices accept a small shortfall. The minimum acceptable settlement is
+ * `target * (10000 - bps) / 10000` in USDC base units (BigInt, rounded UP so the merchant is never
+ * short-changed by rounding). The default is 50 bps (99.5%). The tolerance applies to invoices only.
+ * Payment requests always require the full target. Underpaid is terminal: no top-up, no automatic refund.
  */
-export const DEFAULT_TOLERANCE_BPS = 0;
-export const MAX_TOLERANCE_BPS = 100;
+export const DEFAULT_TOLERANCE_BPS = 50;
+export const MAX_TOLERANCE_BPS = 10_000;
 
+/** Parses INVOICE_SETTLEMENT_TOLERANCE_BPS. Empty or unset means the default. Anything else must be an integer in 0..10000. */
 export function parseToleranceBps(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") return DEFAULT_TOLERANCE_BPS;
-  if (!/^\d{1,3}$/.test(raw.trim())) throw new RangeError("invalid_tolerance");
-  const n = Number(raw);
-  if (n < 0 || n > MAX_TOLERANCE_BPS) throw new RangeError("invalid_tolerance");
-  return n;
+  const text = raw.trim();
+  if (!/^\d{1,5}$/.test(text) || Number(text) > MAX_TOLERANCE_BPS) {
+    throw new RangeError(`INVOICE_SETTLEMENT_TOLERANCE_BPS must be an integer from 0 to ${MAX_TOLERANCE_BPS} (basis points), got "${text.slice(0, 20)}"`);
+  }
+  return Number(text);
 }
 
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
@@ -36,7 +37,7 @@ export interface Settlement {
 }
 
 export function minimumFor(target: bigint, toleranceBps: number): bigint {
-  if (toleranceBps < 0 || toleranceBps > MAX_TOLERANCE_BPS) throw new RangeError("invalid_tolerance");
+  if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > MAX_TOLERANCE_BPS) throw new RangeError("invalid_tolerance");
   const min = ceilDiv(target * (BPS - BigInt(toleranceBps)), BPS);
   return min < 1n ? 1n : min > target ? target : min;
 }
@@ -64,4 +65,33 @@ export function usdcToBaseUnits(input: string): bigint | null {
   if (!m) return null;
   const v = BigInt(m[1] + (m[2] ?? "").padEnd(USDC_DECIMALS, "0"));
   return v > 0n ? v : null;
+}
+
+export interface SettlementCheck {
+  outcome: "paid" | "underpaid";
+  expectedUsdcBaseUnits: bigint;
+  actualUsdcBaseUnits: bigint;
+  toleranceBps: number;
+  minimumUsdcBaseUnits: bigint;
+  /** Amount above the expected target. Overpayment is accepted as Paid and never refunded automatically. */
+  excessUsdcBaseUnits: bigint;
+}
+
+/**
+ * Shared settlement decision for a verified on-chain USDC amount. `actual` must come from finalized
+ * on-chain balances, never from a client or Jupiter reported value. The SQL function `settle_payment`
+ * applies the same rule atomically; this function documents and tests it, and builds the evidence record.
+ */
+export function evaluateSettlement(expected: bigint, actual: bigint, toleranceBps: number): SettlementCheck {
+  if (expected <= 0n) throw new RangeError("invalid_expected");
+  if (actual <= 0n) throw new RangeError("invalid_actual");
+  const minimum = minimumFor(expected, toleranceBps);
+  return {
+    outcome: actual >= minimum ? "paid" : "underpaid",
+    expectedUsdcBaseUnits: expected,
+    actualUsdcBaseUnits: actual,
+    toleranceBps,
+    minimumUsdcBaseUnits: minimum,
+    excessUsdcBaseUnits: actual > expected ? actual - expected : 0n,
+  };
 }

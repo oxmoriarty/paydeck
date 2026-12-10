@@ -27,7 +27,7 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | 3 | Phantom and Solflare Mainnet proof | Kiro + user | Blocked on user | Not performed. No Jupiter key, RPC provider or funded wallet. Procedure in HANDOFF.md. Phase 3 gate is NOT met. |
 | 4 | Username payments and requests | Kiro | Implemented, tested on PGlite with doubles, Mainnet unverified | `POST /api/recipients/resolve` (signed in, rate limited, uniform 404, expiring HMAC `recipientReference`, no wallet returned). `POST /api/payments/order` now takes exactly one of `recipientReference`, `invoiceReference`, `paymentRequestReference`. All four Personal and Merchant combinations tested. Requests: `POST /api/payment-requests`, 15m/1h/24h/7d expiry (default 24h), single use, named payer enforced, amount enforced against the real quote. `/app/pay`, `/app/requests`, `/app/activity`. |
 | 4 | Receive QR and payment links | Kiro | Implemented | `/app/receive` shows a permanent QR and link to `/u/<username>` (username only, no wallet, no Solana Pay). The landing page does no account lookup. Invoice QR and link at `/app/invoices/<reference>` and `/i/<reference>`. |
-| 4 | Merchant profiles and invoices | Kiro | Implemented, D-06 default pending approval | `POST /api/invoices` (merchant only, NGN/USD/EUR, 15m/1h/24h, target and minimum computed server side), cancel, `POST /api/account/upgrade` (Personal to Merchant), `/app/invoices`, `/app/sales` dashboard, `/receipt/<reference>`. Tolerance default 0 bps, configurable via `INVOICE_SETTLEMENT_TOLERANCE_BPS`. See DECISIONS.md D-06. |
+| 4 | Merchant profiles and invoices | Kiro | Implemented, D-06 approved at 50 bps | `POST /api/invoices` (merchant only, NGN/USD/EUR, 15m/1h/24h, target and minimum computed server side), cancel, `POST /api/account/upgrade` (Personal to Merchant), `/app/invoices`, `/app/sales` dashboard, `/receipt/<reference>`. Tolerance default 50 bps (Phase 6), configurable via `INVOICE_SETTLEMENT_TOLERANCE_BPS`. See DECISIONS.md D-06. |
 | 4 | Guest invoice checkout | Kiro | Implemented, wallet flow unverified | `GET /api/public/invoices/:reference` (safe projection), `POST /api/public/invoices/:reference/payment-order`, `/i/<reference>`. Guest execute, reconcile and read go through the existing payment routes, authorized by the unguessable payment reference plus payer wallet signature. Guests cannot use username payments or requests (tested). |
 | 4 | Underpaid/overpaid/concurrency rules | Kiro | Implemented, tested on PGlite | Migration `20261213000000_phase4_invoices_requests.sql`. `record_submission` takes the invoice row lock and refuses a second attempt before anything is sent to Jupiter. Invoice moves open, processing, paid or underpaid. Failed attempt releases the invoice. Expiry never blocks reconciliation of a submitted payment. 34 Phase 4 tests plus the Phase 3 settle tests. Real parallel connections were not exercised (PGlite is single connection). |
 | 5 | Full and partial refunds | Kiro | Implemented, tested with doubles, Mainnet unverified | Migration `20261214000000_phase5_refunds.sql`, `POST /api/refunds` and `POST /api/refunds/:reference/verify`, refund panel on the receipt. Server builds a USDC TransferChecked from the merchant wallet to the verified payer wallet. Limits enforced in SQL under a payment row lock. Verified only from a finalized transaction with exact amount, merchant signer and issued blockhash. 23 service and DB tests, 18 transaction builder and verifier tests. Never run with a real wallet. Needs a wallet with `solana:signAndSendTransaction`. Rent for a missing payer USDC account is paid by the merchant and not yet shown in the UI. |
@@ -42,13 +42,13 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | Task | Status | Notes |
 |---|---|---|
 | FEAT-001 Baseline and inspection | Completed | Gap report in HANDOFF.md, "Kiro, Phase 6 inspection". Baseline: typecheck, lint, 325 tests and build pass. |
-| SOL tx-level verification with authorized-input cap | Not started | |
-| Settlement parity for payment requests | Not started | |
+| SOL tx-level verification with authorized-input cap | Completed (FEAT-002) | `tx-evidence.ts`, `verify-payment.ts`, tests in `tests/unit/tx-evidence.test.ts`. |
+| Settlement parity for payment requests | Completed (FEAT-002) | Migration `20261215000000`, `tests/integration/phase6-settlement.test.ts`. |
 | Wallet replacement | Not started | |
 | Admin Review dashboard | Not started | |
 | Draft invoices | Not started | |
 | Token-denominated requests | Not started | |
-| 50 bps invoice tolerance | Not started | |
+| 50 bps invoice tolerance | Completed (FEAT-002) | Default 50, validated 0 to 10000, D-06 approved. |
 | Refund wallet compatibility | Not started | |
 | Immediate and scheduled reconciliation with persisted retries | Not started | |
 | Config and live verification docs | Not started | |

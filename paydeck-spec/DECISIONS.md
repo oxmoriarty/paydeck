@@ -50,7 +50,7 @@ These are explicit gates, not permission to guess.
 Verify the user's actual plan, API key type, supported endpoints, rate limits, cache rules, and whether required Solana on-chain endpoints and fiat currencies are available without a paid upgrade. If an endpoint is unavailable, stop and present options. Do not substitute Jupiter or RPC market data.
 
 ### D-02 — Solana RPC provider
-Select a provider only after confirming a genuinely usable free tier with no card requirement. Record rate limits, transaction-history availability, commitment support, and reliability. Configure primary and fallback if both are acceptable. Public RPC may be used for development testing but not assumed suitable for deployment.
+Select a provider only after confirming a genuinely usable free tier with no card requirement. Record rate limits, transaction-history availability, commitment support, and reliability. Configure primary and fallback if both are acceptable. **Phase 6 (2026-12-15):** `SOLANA_RPC_FALLBACK_URL` is wired in `src/lib/solana/rpc.ts` and `rpc-mint.ts`. It is used for Solana RPC reads only, and only when the primary is unreachable or returns a non-2xx status. A valid primary answer (including "not found" or a JSON-RPC error) is never re-asked of the fallback, so the fallback cannot be used to shop for a result. It is never used for CoinGecko or Jupiter. Public RPC may be used for development testing but not assumed suitable for deployment.
 
 ### D-03 — Wallet library compatibility
 Choose the current maintained Solana Kit/Wallet Standard integration after verifying current official documentation and support for the five target wallets. Test desktop and mobile separately. Phantom and Solflare are release-blocking mandatory wallets.
@@ -68,7 +68,11 @@ Original requirement: use the canonical Solana Mainnet USDC mint from an authori
 ### D-06 — Minimum acceptable invoice settlement
 Product rule is that the received USDC output must meet the invoice's configured minimum acceptable settlement amount. Define the default tolerance and rounding policy before launch. Do not silently invent a settlement tolerance. Store the invoice's settlement target and minimum in integer base units.
 
-**Phase 4 (2026-12-10): NOT APPROVED. Conservative default implemented, awaiting user decision.**
+**Phase 6 (2026-12-15): APPROVED. Option 2 at 50 bps (0.5%) is the default.** Invoice minimum acceptable settlement is `ceil(target * (10000 - bps) / 10000)` in USDC base units (BigInt), so exactly 99.5% of the target is Paid and one base unit less is Underpaid. The tolerance applies to invoices only. Payment requests always require the full target (zero tolerance), and a request that settles below it becomes Underpaid. Underpaid is terminal: no top-up, no automatic refund; the merchant may refund or create a new invoice. Overpayment is Paid, the excess is recorded and the merchant keeps it. Each settlement stores expected, actual, tolerance and minimum in `payments.settlement_evidence`, and the invoice stores the tolerance used. The minimum comes from the amount the backend measured on chain (finalized token balances), never from a client or Jupiter value.
+
+Configuration: `INVOICE_SETTLEMENT_TOLERANCE_BPS`, integer 0 to 10000, default 50, validated in `src/lib/env.ts`. An invalid value is rejected with an error naming the variable instead of falling back. Changing it never alters existing invoices (the minimum is stored per invoice). The older text below records the options considered; where it says 0 bps default or a 0 to 100 range, this paragraph supersedes it.
+
+**Phase 4 (2026-12-10): was NOT APPROVED, conservative default of 0 bps. Superseded by the Phase 6 approval above.**
 
 Options considered:
 1. **Zero tolerance, minimum equals target (implemented default).** Any shortfall, even 1 base unit, makes the invoice Underpaid and consumes it. Simplest to explain, safest for the merchant. Cost: normal slippage (Jupiter default is around 0.5%) can make a payer who sent the suggested amount Underpaid, and an Underpaid invoice cannot be topped up. The UI mitigates this with a payer side buffer suggestion (1.5%, estimate only) and a visible warning when the quote's worst case is below the minimum. The server also refuses an order whose expected output is below the minimum.
@@ -77,9 +81,9 @@ Options considered:
 
 Rounding (implemented): 1 USDC is treated as 1 USD (no separate USDC price lookup). The target is the fiat amount converted with the D-07 rates and rounded UP to the next USDC base unit. The minimum is `ceil(target * (10000 - bps) / 10000)`, never above the target and never below 1.
 
-Configuration: `INVOICE_SETTLEMENT_TOLERANCE_BPS` (0 to 100, default 0). Invalid values fall back to 0. The value is applied when an invoice is created and stored on the invoice as an integer minimum, so changing it never alters existing invoices.
+Configuration (superseded, see Phase 6 above): `INVOICE_SETTLEMENT_TOLERANCE_BPS` (was 0 to 100, default 0, invalid values fell back to 0). The value is applied when an invoice is created and stored on the invoice as an integer minimum, so changing it never alters existing invoices.
 
-Recommendation: option 2 at 50 bps (0.5%), applied to the minimum only, because it matches the price impact warn threshold and removes most slippage caused Underpaid outcomes without hiding a large shortfall. Keep the target at the full amount. This is a recommendation, not a decision. Approval owner: user. Until approved, deployments should keep the default of 0.
+Recommendation: option 2 at 50 bps (0.5%), applied to the minimum only, because it matches the price impact warn threshold and removes most slippage caused Underpaid outcomes without hiding a large shortfall. Keep the target at the full amount. Approved by the user on 2026-12-15.
 
 Open sub-question: should the USDC price depeg be handled by a CoinGecko USDC price lookup instead of the 1 USDC = 1 USD assumption? Not implemented.
 

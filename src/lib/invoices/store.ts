@@ -9,6 +9,8 @@ export interface NewInvoice {
   currency_code: string;
   settlement_target_usdc_base_units: string;
   minimum_settlement_usdc_base_units: string;
+  /** Tolerance in force when the invoice was created, kept for traceability. */
+  settlement_tolerance_bps?: number;
   expires_at: string;
 }
 

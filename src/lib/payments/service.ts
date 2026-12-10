@@ -266,6 +266,8 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     order_expires_at: expiresAt.toISOString(),
     order_transaction: order.transaction as string,
     quote,
+    required_target_usdc_base_units: input.requirement?.targetUsdcBaseUnits.toString() ?? null,
+    required_minimum_usdc_base_units: input.requirement?.minimumUsdcBaseUnits.toString() ?? null,
     });
   } catch (e) {
     if (e instanceof StoreError && e.code === "rejected") {
@@ -471,6 +473,7 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
       usdcMint: config.usdcMint,
       usdcTokenProgram: config.usdcTokenProgram,
       inputMint: p.input_mint,
+      // The order's authorized input. The verified swap input may never exceed it.
       inputAmountBaseUnits: BigInt(p.input_amount_base_units ?? "0"),
       recentBlockhash: p.recent_blockhash,
     };
@@ -486,9 +489,11 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
 
     switch (result.kind) {
       case "verified": {
+        // The amount is the USDC the backend measured on chain. Evidence is stored with the settlement.
         const s = await store.settle(reference, result.actualUsdcBaseUnits, {
           signature,
-          input_spent: result.inputSpentBaseUnits?.toString() ?? null,
+          input_spent: result.inputSpentBaseUnits.toString(),
+          evidence: result.evidence,
         });
         return { ok: true, payment: await view(), settled: s?.outcome === "settled" || s?.outcome === "already_settled" };
       }
@@ -497,6 +502,10 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
         break;
       case "mismatch":
         await markReview(deps, p, `verification_${result.reason}`, true);
+        break;
+      case "insufficient_evidence":
+        // Not enough on-chain evidence to prove the payer side. Never Paid: a person must review it.
+        await markReview(deps, p, `verification_insufficient_${result.reason}`);
         break;
       case "pending":
       case "not_found":

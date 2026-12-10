@@ -68,6 +68,7 @@ export async function createInvoice(deps: InvoiceDeps, input: CreateInvoiceInput
     currency_code: input.currency,
     settlement_target_usdc_base_units: settlement.targetUsdcBaseUnits.toString(),
     minimum_settlement_usdc_base_units: settlement.minimumUsdcBaseUnits.toString(),
+    settlement_tolerance_bps: settlement.toleranceBps,
     expires_at: new Date(nowOf(deps) + seconds * 1000).toISOString(),
   });
   return { ok: true, invoice };
@@ -112,17 +113,20 @@ export async function createPaymentRequest(deps: Pick<InvoiceDeps, "store" | "no
   return { ok: true, request };
 }
 
+/** The invoice tolerance does not apply to payment requests. They require the full target. */
+export const REQUEST_TOLERANCE_BPS = 0;
+
 /** USDC the payer must deliver for a request. Fiat requests convert at order time with the same policy as invoices. */
 export async function requestRequirement(deps: InvoiceDeps, req: PaymentRequestRow) {
   if (req.amount_mode === "token") {
     const target = usdcToBaseUnits(trimDecimal(req.amount_value));
     if (target === null) throw new RangeError("invalid_request_amount");
-    return { targetUsdcBaseUnits: target, minimumUsdcBaseUnits: minimumFor(target, deps.toleranceBps) };
+    return { targetUsdcBaseUnits: target, minimumUsdcBaseUnits: minimumFor(target, REQUEST_TOLERANCE_BPS) };
   }
   const currency = req.currency_code as Fiat;
   const major = parseDecimal(req.amount_value);
   if (major === null) throw new RangeError("invalid_request_amount");
   const minor = (major * 10n ** BigInt(CURRENCY_EXPONENT[currency])) / 10n ** 18n;
-  const s = computeSettlement(minor, currency, await deps.fx.usdRates(), nowOf(deps), deps.toleranceBps);
+  const s = computeSettlement(minor, currency, await deps.fx.usdRates(), nowOf(deps), REQUEST_TOLERANCE_BPS);
   return { targetUsdcBaseUnits: s.targetUsdcBaseUnits, minimumUsdcBaseUnits: s.minimumUsdcBaseUnits };
 }

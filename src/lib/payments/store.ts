@@ -21,9 +21,13 @@ export interface Applied {
 }
 
 export interface SettleResult {
-  outcome: "settled" | "already_settled" | "invoice_conflict" | "not_settleable";
+  outcome: "settled" | "already_settled" | "invoice_conflict" | "minimum_unknown" | "not_settleable";
   payment: PaymentRow;
   invoice_status: string | null;
+  /** paid | underpaid for invoice and request payments. Absent for plain username payments. */
+  settlement_result?: "paid" | "underpaid" | null;
+  /** expected, actual, tolerance and minimum, as stored in payments.settlement_evidence. */
+  settlement?: Record<string, unknown>;
 }
 
 export interface NewPayment {
@@ -46,6 +50,9 @@ export interface NewPayment {
   order_expires_at: string;
   order_transaction: string;
   quote: unknown;
+  /** Server derived minimum for invoice and request payments. Fixed at order time, never from the client. */
+  required_target_usdc_base_units?: string | null;
+  required_minimum_usdc_base_units?: string | null;
 }
 
 /** Thin typed wrapper over the payment SQL functions. All state rules live in SQL. */

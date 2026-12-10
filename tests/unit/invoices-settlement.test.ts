@@ -36,10 +36,11 @@ describe("settlement target and minimum (D-06 conservative defaults)", () => {
     // 1.00 EUR = 1/0.9 USD = 1.111111... USDC, rounded up.
     expect(computeSettlement(100n, "EUR", rates, NOW, 0).targetUsdcBaseUnits).toBe(1_111_112n);
   });
-  it("defaults to zero tolerance so the minimum equals the target", () => {
+  it("defaults to the approved 50 bps tolerance (minimum is 99.5% of the target)", () => {
     const s = computeSettlement(2550n, "USD", rates, NOW, parseToleranceBps(undefined));
-    expect(s.minimumUsdcBaseUnits).toBe(s.targetUsdcBaseUnits);
-    expect(s.toleranceBps).toBe(0);
+    expect(s.toleranceBps).toBe(50);
+    expect(s.minimumUsdcBaseUnits).toBe((s.targetUsdcBaseUnits * 9950n + 9999n) / 10_000n);
+    expect(computeSettlement(2550n, "USD", rates, NOW, 0).minimumUsdcBaseUnits).toBe(s.targetUsdcBaseUnits);
   });
   it("applies a configured tolerance and rounds the minimum UP, never above the target", () => {
     expect(minimumFor(1_000_001n, 50)).toBe(995_001n); // 995000.995 rounds up
@@ -51,10 +52,16 @@ describe("settlement target and minimum (D-06 conservative defaults)", () => {
     }
   });
   it("bounds and validates the configured tolerance", () => {
-    expect(parseToleranceBps("")).toBe(0);
+    expect(parseToleranceBps("")).toBe(50);
+    expect(parseToleranceBps(undefined)).toBe(50);
     expect(parseToleranceBps("25")).toBe(25);
-    for (const bad of ["101", "-1", "1.5", "abc", "1000"]) expect(() => parseToleranceBps(bad), bad).toThrow();
-    expect(() => minimumFor(100n, 101)).toThrow();
+    expect(parseToleranceBps("0")).toBe(0);
+    expect(parseToleranceBps("10000")).toBe(10_000);
+    for (const bad of ["10001", "-1", "1.5", "abc", "1e2", "0x10", "99999", "100000"]) {
+      expect(() => parseToleranceBps(bad), bad).toThrow(/INVOICE_SETTLEMENT_TOLERANCE_BPS/);
+    }
+    expect(() => minimumFor(100n, 10_001)).toThrow();
+    expect(() => minimumFor(100n, 1.5)).toThrow();
   });
   it("refuses stale rates instead of guessing", () => {
     expect(() => computeSettlement(100n, "USD", rates, NOW + 10 * 60_000, 0)).toThrow(FxUnavailableError);

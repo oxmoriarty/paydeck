@@ -71,7 +71,9 @@ Validate allowed fiat currencies and token-denominated request semantics in serv
 - `consumed_by_payment_id uuid null`
 - `created_at`, `updated_at`
 
-`amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The default minimum settlement tolerance is an unresolved gate; do not hardcode a product assumption until approved.
+`amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The minimum comes from `INVOICE_SETTLEMENT_TOLERANCE_BPS` (approved default 50, D-06) at creation, and the tolerance used is stored in `settlement_tolerance_bps`.
+
+Phase 6 additions (migration `20261215000000`): `invoices.settlement_tolerance_bps integer null (0..10000)`; `payment_requests.status` also allows `underpaid`; `payments.required_target_usdc_base_units` and `required_minimum_usdc_base_units numeric(38,0) null` (server derived at order time for invoice and request payments, never from the client); `payments.settlement_evidence jsonb null` (expected, actual, tolerance, minimum, result, verification evidence); a unique index allowing one confirmed payment per payment request. `settle_payment` applies the minimum to requests as well as invoices and returns `minimum_unknown` (Requires Review) for a request payment without a stored minimum.
 
 ### `payments`
 - `id uuid primary key`

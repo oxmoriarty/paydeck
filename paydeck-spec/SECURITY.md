@@ -19,7 +19,7 @@
 
 ### Fake payment success
 **Threat:** client claims success or forges Jupiter response.  
-**Mitigation:** independent RPC verification at finalized commitment; verify mint, recipient, amount, signature uniqueness, and invoice association.
+**Mitigation:** independent RPC verification at finalized commitment; verify mint, recipient, amount, signature uniqueness, and invoice or request association. Payer side: the swap input is derived from the transaction (fee, ATA rent and instructions separated), capped at the Jupiter order's authorized amount, and unrelated debits or missing evidence send the payment to Requires Review. Amounts that decide Paid or Underpaid come only from finalized on-chain balances. `SOLANA_RPC_FALLBACK_URL` serves RPC reads only when the primary is unreachable, never CoinGecko or Jupiter data.
 
 ### Duplicate/replayed payment
 **Threat:** replayed signature or repeated API request.  

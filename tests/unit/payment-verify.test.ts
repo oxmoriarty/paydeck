@@ -28,7 +28,7 @@ describe("ATA derivation", () => {
 describe("analyzeFinalizedTransaction (amounts come from on-chain balances)", () => {
   it("verifies a swap and derives the received USDC from pre/post balances, not from any reported value", async () => {
     const tx = await finalizedTx({ signature: SIG, usdcBefore: "1000000", usdcAfter: "6500000" });
-    expect(await analyzeFinalizedTransaction(tx, exp())).toEqual({ kind: "verified", actualUsdcBaseUnits: 5_500_000n, inputSpentBaseUnits: null });
+    expect(await analyzeFinalizedTransaction(tx, exp())).toMatchObject({ kind: "verified", actualUsdcBaseUnits: 5_500_000n, inputSpentBaseUnits: 100_000_000n });
   });
 
   it("treats a created ATA (no pre balance) as zero before", async () => {
@@ -39,7 +39,7 @@ describe("analyzeFinalizedTransaction (amounts come from on-chain balances)", ()
   it("checks SPL input spend against the order amount", async () => {
     const e = exp({ inputMint: BONK, inputAmountBaseUnits: 1000n });
     expect(await analyzeFinalizedTransaction(await finalizedTx({ signature: SIG, inputMint: BONK }), e)).toMatchObject({ kind: "verified", inputSpentBaseUnits: 1000n });
-    expect(await analyzeFinalizedTransaction(await finalizedTx({ signature: SIG, inputMint: BONK, inputBefore: "5000" }), e)).toEqual({ kind: "mismatch", reason: "input_mismatch" });
+    expect(await analyzeFinalizedTransaction(await finalizedTx({ signature: SIG, inputMint: BONK, inputBefore: "5000" }), e)).toEqual({ kind: "mismatch", reason: "input_exceeds_authorized" });
     expect(await analyzeFinalizedTransaction(await finalizedTx({ signature: SIG, inputMint: BONK, inputBefore: "5", inputAfter: "5" }), e)).toEqual({ kind: "mismatch", reason: "input_mismatch" });
   });
 

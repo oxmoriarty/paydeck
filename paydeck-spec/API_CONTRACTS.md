@@ -79,6 +79,8 @@ Returns safe payment status and verified details to authorized participant or gu
 ### `POST /api/payments/:reference/reconcile`
 Triggers safe server-side verification/reconciliation. Rate limit and authorize appropriately.
 
+Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices and requests. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`. A payment request settled below its minimum has request status `underpaid`.
+
 ## Invoices
 
 ### `POST /api/invoices`

@@ -11,6 +11,7 @@ import { logError } from "@/lib/log";
 
 const env = z.object({
   SOLANA_RPC_URL: z.string().url(),
+  SOLANA_RPC_FALLBACK_URL: z.string().url().optional().or(z.literal("")),
   SOLANA_USDC_MINT: z.string().min(32),
   SOLANA_USDC_TOKEN_PROGRAM: z.string().min(32),
   JUPITER_API_BASE_URL: z.string().url().optional().or(z.literal("")),
@@ -47,7 +48,7 @@ export function paymentDeps(): PaymentDeps {
   deps = {
     store: new PaymentStore(supabaseRpc),
     jupiter,
-    rpc: new HttpSolanaRpc(e.SOLANA_RPC_URL),
+    rpc: new HttpSolanaRpc(e.SOLANA_RPC_URL, fetch, e.SOLANA_RPC_FALLBACK_URL || undefined),
     market: marketService(),
     config: {
       usdcMint: e.SOLANA_USDC_MINT,

@@ -1,5 +1,6 @@
 import { deriveAta, WRAPPED_SOL_MINT } from "./ata";
 import type { ParsedTx, SolanaRpc } from "./rpc";
+import { analyzePayerSide, DEFAULT_TOKEN_ACCOUNT_RENT, type EvidenceInsufficient, type EvidenceMismatch, type PayerEvidence } from "./tx-evidence";
 
 export interface VerificationExpectation {
   signature: string;
@@ -10,7 +11,12 @@ export interface VerificationExpectation {
   usdcMint: string;
   usdcTokenProgram: string;
   inputMint: string;
+  /** Amount the Jupiter order authorized the payer to spend. The computed swap input may never exceed it. */
   inputAmountBaseUnits: bigint;
+  /** Largest rent the payer may fund for the recipient's USDC account. Defaults to 165 byte token account rent. */
+  maxAtaRentLamports?: bigint;
+  /** Rent for each new payer owned token account left behind. Defaults to 165 byte token account rent. */
+  ownedAccountRentLamports?: bigint;
   /** Blockhash of the order transaction, binds the on-chain transaction to this order. */
   recentBlockhash: string | null;
 }
@@ -22,14 +28,39 @@ export type MismatchReason =
   | "destination_missing"
   | "wrong_destination_account"
   | "no_usdc_received"
-  | "input_mismatch";
+  | EvidenceMismatch;
 
 export type VerificationResult =
   | { kind: "not_found" }
   | { kind: "pending"; confirmationStatus: string | null }
   | { kind: "failed_onchain" }
   | { kind: "mismatch"; reason: MismatchReason }
-  | { kind: "verified"; actualUsdcBaseUnits: bigint; inputSpentBaseUnits: bigint | null };
+  /** The transaction lacks the data needed to prove the payer side. Never Paid, goes to Requires Review. */
+  | { kind: "insufficient_evidence"; reason: EvidenceInsufficient }
+  | { kind: "verified"; actualUsdcBaseUnits: bigint; inputSpentBaseUnits: bigint; evidence: VerifiedEvidence };
+
+/** Numbers derived from the chain, stored with the payment as verification evidence (strings, base units). */
+export interface VerifiedEvidence {
+  usdcMint: string;
+  recipientUsdcAccount: string;
+  usdcReceived: string;
+  swapInput: string;
+  feeLamports: string;
+  ataRentLamports: string;
+  ownedAccountRentLamports: string;
+  netPayerDebitLamports: string;
+}
+
+const toEvidence = (e: PayerEvidence, exp: VerificationExpectation, ata: string, received: bigint): VerifiedEvidence => ({
+  usdcMint: exp.usdcMint,
+  recipientUsdcAccount: ata,
+  usdcReceived: received.toString(),
+  swapInput: e.swapInputBaseUnits.toString(),
+  feeLamports: e.feeLamports.toString(),
+  ataRentLamports: e.ataRentLamports.toString(),
+  ownedAccountRentLamports: e.ownedAccountRentLamports.toString(),
+  netPayerDebitLamports: e.netDebitLamports.toString(),
+});
 
 type TokenBalances = NonNullable<ParsedTx["meta"]>["preTokenBalances"];
 
@@ -69,21 +100,23 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
   const received = BigInt(post.uiTokenAmount.amount) - before;
   if (received <= 0n) return { kind: "mismatch", reason: "no_usdc_received" };
 
-  let inputSpent: bigint | null = null;
-  if (exp.inputMint === WRAPPED_SOL_MINT) {
-    const idx = keys.findIndex((k) => k.pubkey === exp.payerWallet);
-    const spent = BigInt(tx.meta.preBalances[idx] ?? 0) - BigInt(tx.meta.postBalances[idx] ?? 0);
-    if (spent <= 0n) return { kind: "mismatch", reason: "input_mismatch" };
-  } else {
-    const sum = (list: TokenBalances) =>
-      (list ?? [])
-        .filter((b) => b.mint === exp.inputMint && b.owner === exp.payerWallet)
-        .reduce((acc, b) => acc + BigInt(b.uiTokenAmount.amount), 0n);
-    const spent = sum(tx.meta.preTokenBalances) - sum(tx.meta.postTokenBalances);
-    if (spent <= 0n || spent > exp.inputAmountBaseUnits) return { kind: "mismatch", reason: "input_mismatch" };
-    inputSpent = spent;
-  }
-  return { kind: "verified", actualUsdcBaseUnits: received, inputSpentBaseUnits: inputSpent };
+  const payerSide = analyzePayerSide(tx, {
+    payer: exp.payerWallet,
+    recipientAta: ata,
+    inputMint: exp.inputMint,
+    wrappedSolMint: WRAPPED_SOL_MINT,
+    authorizedInput: exp.inputAmountBaseUnits,
+    maxAtaRentLamports: exp.maxAtaRentLamports ?? DEFAULT_TOKEN_ACCOUNT_RENT,
+    ownedAccountRentLamports: exp.ownedAccountRentLamports ?? DEFAULT_TOKEN_ACCOUNT_RENT,
+  });
+  if (payerSide.kind === "mismatch") return { kind: "mismatch", reason: payerSide.reason };
+  if (payerSide.kind === "insufficient") return { kind: "insufficient_evidence", reason: payerSide.reason };
+  return {
+    kind: "verified",
+    actualUsdcBaseUnits: received,
+    inputSpentBaseUnits: payerSide.evidence.swapInputBaseUnits,
+    evidence: toEvidence(payerSide.evidence, exp, ata, received),
+  };
 }
 
 /** Looks the signature up on chain and only returns `verified` for a finalized, successful, matching transaction. */

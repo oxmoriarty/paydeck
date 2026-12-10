@@ -35,8 +35,11 @@ JUPITER_API_BASE_URL=
 # Solana RPC server-only
 SOLANA_RPC_URL=
 SOLANA_RPC_FALLBACK_URL=
+# Optional. Solana RPC reads only, used when the primary is unreachable or returns non-2xx.
+# Never used for CoinGecko or Jupiter data.
 
 # Payment configuration
+# Also set INVOICE_SETTLEMENT_TOLERANCE_BPS (default 50, integer 0 to 10000, invoices only).
 SOLANA_USDC_MINT=
 SOLANA_USDC_TOKEN_PROGRAM=
 PAYMENT_ORDER_EXPIRY_SECONDS=

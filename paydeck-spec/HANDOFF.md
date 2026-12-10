@@ -18,7 +18,7 @@ See `DECISIONS.md` D-01 through D-10. The most important are:
 - CoinGecko actual plan and endpoint availability.
 - Free no-card Solana RPC provider.
 - Current Jupiter receiver/execute schema and Mainnet proof.
-- Default invoice settlement tolerance and rounding policy.
+- (Resolved in Phase 6) Default invoice settlement tolerance is 50 bps with minimum rounded up.
 - Wallet compatibility tests.
 - Reconciliation scheduling under free-tier constraints.
 
@@ -243,7 +243,7 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 **NOT verified:** any live payment, guest wallet flow in Phantom or Solflare, hosted Supabase RLS, CoinGecko live rates, QR scanning on devices.
 
 **Decisions required from the user**
-- **D-06 invoice tolerance** is NOT approved. Default is 0 bps (minimum equals target). Options and a recommendation (50 bps) are in DECISIONS.md. Do not launch on the default without reading the Underpaid consequence.
+- **D-06 invoice tolerance** is approved at 50 bps in Phase 6 (see DECISIONS.md). Underpaid is terminal, with no top-up and no automatic refund.
 - D-11 lists the Phase 4 choices the spec did not fix. Please confirm or correct.
 
 **Known gaps and risks**
@@ -278,10 +278,10 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 | Gate | State | What is needed |
 |---|---|---|
 | D-01 CoinGecko plan | Unverified. No key. Keyless MCP price lookup only. | Key, set `COINGECKO_API_KEY` and `COINGECKO_API_BASE_URL`, one live call per endpoint (token pools, token data, `exchange_rates`), record plan and limits. |
-| D-02 RPC provider | Not chosen. Public RPC answered a dev query only. | Pick a free no card provider, confirm finalized `getTransaction`, `getSignaturesForAddress`, `getSignatureStatuses` with history and `getLatestBlockhash`, record limits. `SOLANA_RPC_FALLBACK_URL` is not used by code yet. |
+| D-02 RPC provider | Not chosen. Public RPC answered a dev query only. | Pick a free no card provider, confirm finalized `getTransaction`, `getSignaturesForAddress`, `getSignatureStatuses` with history and `getLatestBlockhash`, record limits. `SOLANA_RPC_FALLBACK_URL` is used for RPC reads only (Phase 6). |
 | D-03 Wallet compatibility | Not tested. | Phantom and Solflare on desktop and mobile: connect, sign message, `solana:signTransaction` for payments, `solana:signAndSendTransaction` for refunds. The other three target wallets are untested and not release blocking. |
 | D-04 Jupiter receiver and Mainnet proof | Docs verified, no Mainnet transaction. | Low value payment to a wallet without a USDC account, then with one. Confirm which routers create the ATA. Confirm co-signed transaction signing in both wallets and keyless taker orders. |
-| D-06 Invoice tolerance | NOT approved. Default 0 bps. | Choose 0 to 100 bps (recommendation 50) and set `INVOICE_SETTLEMENT_TOLERANCE_BPS`. |
+| D-06 Invoice tolerance | Approved: 50 bps default (Phase 6). | Optionally set `INVOICE_SETTLEMENT_TOLERANCE_BPS` (integer 0 to 10000). Apply the new migration `20261215000000`. |
 | D-08 Reconciliation | Fallback implemented, scheduler not running. | Choose a scheduler (DEPLOYMENT.md). Vercel Hobby cron is daily at best. Set `RECONCILE_SECRET` and `CRON_SECRET`. |
 | D-09 Gmail SMTP | Not configured. | Configure in Supabase Auth, send and receive verification and reset emails, record sending limits. |
 | D-10 Production terms | Not reviewed. | Check Vercel Hobby and Supabase Free terms for the intended use. |
@@ -341,6 +341,14 @@ Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: 
 9. Draft invoices do not exist. Payment requests have no token-denominated (`currency`) amount.
 10. Invoice tolerance defaults to 0 bps (`INVOICE_SETTLEMENT_TOLERANCE_BPS`), not the intended 50 bps.
 11. Refund wallet compatibility: refunds need `solana:signAndSendTransaction`, and the UI does not show the rent cost for a missing payer USDC account.
+
+**FEAT-002 resolution (Kiro, 2026-12-15 UTC): defects 1, 2, 5 and 10 are fixed.**
+- Defect 1: `src/lib/solana/tx-evidence.ts` computes the swap input from the finalized transaction (fee, recipient ATA rent, system program debits and inner instructions, token balances) and `verify-payment.ts` rejects an input above the order's authorized amount. Unexplained or unrelated debits are a mismatch. Missing fee, instructions or inner instructions, or an unparsed system instruction, is `insufficient_evidence` and goes to Requires Review, never Paid. SPL input gets the same checks (no other token leaving the payer, no SOL debit beyond fee and permitted rent).
+- Defect 2: migration `20261215000000_phase6_settlement_verification.sql` extends `settle_payment`. The minimum for a request is stored on the payment at order time (`required_*`, server derived) and compared with the measured on-chain USDC. A request below it becomes `underpaid` (new status). A request payment with no stored minimum goes to Requires Review.
+- Defect 5: `SOLANA_RPC_FALLBACK_URL` is wired for RPC reads only.
+- Defect 10: default 50 bps, validated 0 to 10000.
+- Limits: a Jito tip or any other payer SOL transfer to an unrelated account is treated as a mismatch (Requires Review), which may need an operator decision on first Mainnet runs. Evidence parsing is verified only against hand built jsonParsed fixtures, not live Mainnet transactions. The fee payer is taken as the first account key; co-signers are not restricted because RFQ routers add their own signers.
+
 
 **Additional findings**
 - Repeated verify calls on a terminal refund add repeated `refund_state` audit rows.

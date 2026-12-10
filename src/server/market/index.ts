@@ -8,6 +8,7 @@ const marketEnv = z.object({
   COINGECKO_API_KEY: z.string().min(1),
   COINGECKO_API_BASE_URL: z.string().url(),
   SOLANA_RPC_URL: z.string().url(),
+  SOLANA_RPC_FALLBACK_URL: z.string().url().optional().or(z.literal("")),
 });
 
 let service: MarketService | undefined;
@@ -22,9 +23,10 @@ export function marketService(): MarketService {
   const env = marketEnv.safeParse(process.env);
   if (!env.success) throw new CoinGeckoError("not_configured");
   const rpc = env.data.SOLANA_RPC_URL;
+  const fallback = env.data.SOLANA_RPC_FALLBACK_URL || undefined;
   service = new MarketService({
     client: new CoinGeckoClient({ apiKey: env.data.COINGECKO_API_KEY, baseUrl: env.data.COINGECKO_API_BASE_URL }),
-    fetchMints: (mints) => fetchMintAccounts(rpc, mints),
+    fetchMints: (mints) => fetchMintAccounts(rpc, mints, fetch, fallback),
   });
   return service;
 }

@@ -14,11 +14,23 @@ const tokenBalance = z.object({
   uiTokenAmount: z.object({ amount: z.string(), decimals: z.number() }),
 });
 
+/** jsonParsed instruction. `parsed` is an object for known programs (system, token) and a string for memo. */
+const instruction = z.object({
+  programId: z.string(),
+  program: z.string().optional(),
+  parsed: z.unknown().optional(),
+  accounts: z.array(z.string()).optional(),
+});
+export type ParsedInstruction = z.infer<typeof instruction>;
+
 export const parsedTransactionSchema = z.object({
   slot: z.number(),
   meta: z
     .object({
       err: z.unknown().nullable(),
+      /** Network and priority fee in lamports, charged to the fee payer (first account key). */
+      fee: z.number().int().nonnegative().optional(),
+      innerInstructions: z.array(z.object({ index: z.number(), instructions: z.array(instruction) })).nullish(),
       preBalances: z.array(z.number()),
       postBalances: z.array(z.number()),
       preTokenBalances: z.array(tokenBalance).nullish(),
@@ -30,6 +42,7 @@ export const parsedTransactionSchema = z.object({
     message: z.object({
       recentBlockhash: z.string(),
       accountKeys: z.array(z.object({ pubkey: z.string(), signer: z.boolean() })),
+      instructions: z.array(instruction).optional(),
     }),
   }),
 });
@@ -55,16 +68,33 @@ export interface SolanaRpc {
 
 const envelope = z.object({ result: z.unknown().optional(), error: z.unknown().optional() });
 
+/**
+ * JSON-RPC over HTTP. `fallbackUrl` (SOLANA_RPC_FALLBACK_URL) is used for Solana RPC reads only, and
+ * only when the primary endpoint is unreachable or answers with a non-2xx status. A valid answer from
+ * the primary, including "not found" or a JSON-RPC error, is never re-asked of the fallback, so the
+ * fallback cannot be used to shop for a more favorable result. It is never used for CoinGecko or
+ * Jupiter, which have their own adapters and no fallback.
+ */
 export class HttpSolanaRpc implements SolanaRpc {
   constructor(
     private url: string,
     private fetchImpl: typeof fetch = fetch,
+    private fallbackUrl?: string,
   ) {}
 
   private async call(method: string, params: unknown[]): Promise<unknown> {
+    try {
+      return await this.callOnce(this.url, method, params);
+    } catch (e) {
+      if (this.fallbackUrl && e instanceof RpcError && e.code === "unavailable") return this.callOnce(this.fallbackUrl, method, params);
+      throw e;
+    }
+  }
+
+  private async callOnce(url: string, method: string, params: unknown[]): Promise<unknown> {
     let res: Response;
     try {
-      res = await this.fetchImpl(this.url, {
+      res = await this.fetchImpl(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),

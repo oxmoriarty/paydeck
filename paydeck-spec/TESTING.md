@@ -72,6 +72,14 @@ Before claiming live payment functionality:
 
 Do not publish secrets or unnecessary personal information in test evidence.
 
+## Phase 6 verification and settlement tests
+
+- `tests/unit/tx-evidence.test.ts`: SOL input from evidence, fee and ATA rent separation, over-authorization, unrelated and hidden transfers, missing metadata, wrong signer, mint and recipient, SPL equivalents.
+- `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, request zero tolerance, BigInt range, bps parsing.
+- `tests/unit/rpc-fallback.test.ts`: fallback only on unreachable or non-2xx primary.
+- `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices and requests, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
+- Fixtures are hand built jsonParsed shapes, not live Mainnet transactions. Live verification is still blocked (no RPC, wallet or funds).
+
 ## Critical acceptance criteria
 
 1. No private key or seed phrase is ever collected or stored.
