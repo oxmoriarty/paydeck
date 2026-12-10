@@ -47,7 +47,7 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | Wallet replacement | Not started | |
 | Admin Review dashboard | Not started | |
 | Draft invoices | Completed (FEAT-004) | Migration `20261217000000`, `publishInvoice`, `POST /api/invoices/:reference/publish`, draft option in the form, `tests/integration/invoice-drafts.test.ts`. Drafts are private, never payable, never expire. |
-| Token-denominated requests | Not started | |
+| Token-denominated requests | Completed (FEAT-005) | Migration `20261218000000`, `src/lib/invoices/token-request.ts`, request form option, `tests/integration/token-requests.test.ts`. CoinGecko only for eligibility and price; recomputed at creation and at each payment start; zero tolerance settlement. Verified on PGlite with a fake CoinGecko only. |
 | 50 bps invoice tolerance | Completed (FEAT-002) | Default 50, validated 0 to 10000, D-06 approved. |
 | Refund wallet compatibility | Not started | |
 | Immediate and scheduled reconciliation with persisted retries | Completed (FEAT-003) | Migration `20261216000000`, `retry-policy.ts`, `runReconcileAttempt` in `service.ts`, `tests/integration/reconcile-retries.test.ts`. No external scheduler configured. |

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-18 - Phase 6 FEAT-005 token denominated payment requests (branch build-paydeck)
+- Migration `supabase/migrations/20261218000000_phase6_token_requests.sql`: `payment_requests.token_mint`, `token_decimals`, `token_amount_base_units`, constraint `payment_requests_denomination_valid` (replaces `payment_requests_currency_valid`), `create_payment_request` and `request_json` updated. Existing rows are unchanged.
+- `src/lib/invoices/token-request.ts`: exact decimal to base units, integer USDC conversion (rounded up), eligibility and freshness check through `MarketService` (CoinGecko plus RPC mint inspection only). `createPaymentRequest` and `requestRequirement` use it; `createTargetOrder` maps failures to `token_ineligible` or `market_unavailable`.
+- `POST /api/payment-requests` accepts `tokenMint` for token mode. The price is recomputed when a payer starts a payment; stale or ineligible tokens are rejected; Jupiter is never used for market data.
+- UI: "Other token" option on the request form; pay page shows the token and mint.
+- Tests: `tests/integration/token-requests.test.ts` (22).
+
 ## 2026-12-17 - Phase 6 FEAT-004 draft invoices (branch build-paydeck)
 - Migration `supabase/migrations/20261217000000_phase6_invoice_drafts.sql`: `invoices.expiry_seconds`, `invoices_draft_guard` trigger, `create_invoice` accepts `draft` or `open`, new `publish_invoice`, `merchant_sales` reports `draft_invoices`. Existing rows are unchanged.
 - `POST /api/invoices` accepts `draft: true`. New `POST /api/invoices/:reference/publish` validates required fields, recomputes the settlement from fresh rates and starts the expiry window at publish.

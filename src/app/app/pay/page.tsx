@@ -47,7 +47,13 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           <h1 className="text-2xl font-semibold">Payment request from @{view.requester}</h1>
           <dl className="grid grid-cols-2 gap-2 text-sm">
             <dt className="text-muted">Amount</dt>
-            <dd className="tabular-nums">{view.amountMode === "token" ? `${view.amount} USDC` : `${view.amount} ${view.currency}`}</dd>
+            <dd className="tabular-nums">{`${view.amount} ${view.currency}`}</dd>
+            {view.tokenMint && (
+              <>
+                <dt className="text-muted">Token</dt>
+                <dd className="break-all font-mono text-xs">{view.tokenMint}</dd>
+              </>
+            )}
             {view.description && (
               <>
                 <dt className="text-muted">Note</dt>
@@ -59,7 +65,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
             <dt className="text-muted">Status</dt>
             <dd className="capitalize">{view.status}</dd>
           </dl>
-          {owed && <p className="text-sm text-muted">The requester receives at least {usdc(owed)}.</p>}
+          {owed && <p className="text-sm text-muted">The requester receives at least {usdc(owed)}.{view.tokenMint ? " This is recalculated from the current market price when you start the payment." : ""}</p>}
+          {view.status === "pending" && !owed && view.tokenMint && <Notice tone="error">The price for this token is not available right now. Try again shortly.</Notice>}
           {view.status === "pending" ? (
             <RequestCheckout reference={view.reference} owedUsdcBaseUnits={owed} summary="You choose the token. The requester receives USDC." />
           ) : (

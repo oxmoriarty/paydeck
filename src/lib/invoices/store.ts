@@ -25,6 +25,9 @@ export interface NewPaymentRequest {
   amount_value: string;
   currency_code: string;
   amount_mode: "fiat" | "token";
+  token_mint?: string | null;
+  token_decimals?: number | null;
+  token_amount_base_units?: string | null;
   description: string | null;
   expires_at: string;
 }

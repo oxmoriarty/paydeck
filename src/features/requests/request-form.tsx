@@ -15,6 +15,7 @@ export function RequestForm() {
   const [payer, setPayer] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
+  const [mint, setMint] = useState("");
   const [description, setDescription] = useState("");
   const [expiry, setExpiry] = useState("24h");
   const [busy, setBusy] = useState(false);
@@ -32,8 +33,8 @@ export function RequestForm() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           payerUsername: payer.trim().replace(/^@/, "") || null,
-          amountMode: currency === "USDC" ? "token" : "fiat",
-          currency,
+          amountMode: currency === "USDC" || currency === "TOKEN" ? "token" : "fiat",
+          ...(currency === "TOKEN" ? { tokenMint: mint.trim() } : { currency }),
           amount: amount.trim(),
           description: description.trim() || null,
           expiry,
@@ -63,9 +64,13 @@ export function RequestForm() {
             <option>NGN</option>
             <option>EUR</option>
             <option>USDC</option>
+            <option value="TOKEN">Other token</option>
           </select>
         </div>
       </div>
+      {currency === "TOKEN" && (
+        <Field id="req-mint" label="Token mint address" value={mint} onChange={(e) => setMint(e.target.value)} autoComplete="off" hint="The amount is in this token. You are paid in USDC at the market price when the payer pays. Only eligible tokens with a fresh price can be requested." />
+      )}
       <Field id="req-desc" label="Note (optional)" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={280} />
       <div className="space-y-1.5">
         <label htmlFor="req-expiry" className="text-sm font-medium">Expires in</label>
@@ -75,7 +80,7 @@ export function RequestForm() {
           ))}
         </select>
       </div>
-      <Button type="submit" loading={busy} disabled={!amount.trim()}>Create request</Button>
+      <Button type="submit" loading={busy} disabled={!amount.trim() || (currency === "TOKEN" && !mint.trim())}>Create request</Button>
       {error && <Notice tone="error">{error}</Notice>}
       {link && (
         <div className="space-y-2">

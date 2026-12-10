@@ -57,12 +57,19 @@ export const createRequestSchema = z
   .object({
     payerUsername: usernameSchema.nullish(),
     amountMode: z.enum(["fiat", "token"]),
-    currency: z.enum(["NGN", "USD", "EUR", "USDC"]),
-    amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,6})?$/),
+    /** Fiat code, or "USDC" for the legacy USDC request. Ignored when `tokenMint` is set (the symbol comes from CoinGecko). */
+    currency: z.enum(["NGN", "USD", "EUR", "USDC"]).optional(),
+    /** Token requests only. The requested token. Eligibility and price come from CoinGecko on the server. */
+    tokenMint: walletAddressSchema.optional(),
+    /** Major units. Token requests may use up to the token's decimals (checked on the server). */
+    amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,18})?$/),
     description: z.string().trim().max(280).nullish(),
     expiry: z.enum(["15m", "1h", "24h", "7d"]).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => (v.amountMode === "token" ? v.tokenMint !== undefined || v.currency === "USDC" : v.currency !== undefined && v.currency !== "USDC" && v.tokenMint === undefined), {
+    message: "Provide a fiat currency, or for a token request a token mint.",
+  });
 
 export const upgradeSchema = z.object({ businessName: z.string().trim().min(1).max(120) }).strict();
 

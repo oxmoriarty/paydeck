@@ -5,7 +5,7 @@ import type { Directory, DirectoryEntry, TargetDeps } from "@/lib/payments/targe
 import { serverEnv } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 import { marketService } from "@/server/market";
-import { paymentDeps, supabaseRpc } from "@/server/payments";
+import { paymentDeps, supabaseRpc, usdcMint } from "@/server/payments";
 
 export function invoiceStore(): InvoiceStore {
   return new InvoiceStore(supabaseRpc);
@@ -17,7 +17,14 @@ export function invoiceStore(): InvoiceStore {
  * replaced, because a misconfigured tolerance must not change what merchants are paid.
  */
 export function invoiceDeps(): InvoiceDeps {
-  return { store: invoiceStore(), fx: marketService(), toleranceBps: serverEnv().INVOICE_SETTLEMENT_TOLERANCE_BPS };
+  return {
+    store: invoiceStore(),
+    fx: { usdRates: () => marketService().usdRates() },
+    toleranceBps: serverEnv().INVOICE_SETTLEMENT_TOLERANCE_BPS,
+    // CoinGecko only (MarketService). Jupiter is never a market data source.
+    tokens: { checkEligibility: (...args) => marketService().checkEligibility(...args) },
+    usdcMint: usdcMint(),
+  };
 }
 
 async function entryFor(column: "username_normalized" | "id", value: string): Promise<DirectoryEntry | null> {

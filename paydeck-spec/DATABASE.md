@@ -50,12 +50,13 @@ Only merchant accounts may access merchant profile records. Keep collected data 
 - `amount_value numeric(38, 18) not null`
 - `currency_code text not null`
 - `amount_mode text not null check in ('fiat','token')`
+- `token_mint text null`, `token_decimals smallint null`, `token_amount_base_units numeric(39, 0) null` (migration `20261218000000_phase6_token_requests.sql`). Token requests for a specific mint store the exact requested quantity in base units; the USDC owed is never stored on the request.
 - `description text null`
 - `expires_at timestamptz not null`
 - `status text not null`
 - `created_at`, `updated_at`
 
-Validate allowed fiat currencies and token-denominated request semantics in server logic.
+Constraint `payment_requests_denomination_valid` allows exactly: fiat (NGN, USD, EUR, no token fields); legacy USDC token request (`currency_code = 'USDC'`, no token fields); token request (valid base58 `token_mint`, `token_decimals` 0 to 18, `token_amount_base_units > 0`, `currency_code` a 1 to 16 character display symbol supplied by CoinGecko). Eligibility and price rules are enforced in server logic, not SQL. `request_json` returns `token_amount_base_units` as text.
 
 ### `invoices`
 - `id uuid primary key`

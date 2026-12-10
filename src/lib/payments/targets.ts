@@ -1,4 +1,5 @@
-import { requestRequirement, type Failure, type InvoiceDeps } from "../invoices/service";
+import { requestRequirement, tokenFailure, type Failure, type InvoiceDeps } from "../invoices/service";
+import { TokenPricingError } from "../invoices/token-request";
 import type { InvoiceRow, PaymentRequestRow } from "../invoices/types";
 import { FxUnavailableError } from "../market/fx";
 import { normalizeUsername } from "../validation/username";
@@ -142,6 +143,7 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
     requirement = await requestRequirement(deps.invoices, req);
   } catch (e) {
     if (e instanceof FxUnavailableError) return fail(503, "rates_unavailable", "Exchange rates are unavailable right now. Try again shortly.");
+    if (e instanceof TokenPricingError) return tokenFailure(e);
     throw e;
   }
   return createOrder(deps.payments, {

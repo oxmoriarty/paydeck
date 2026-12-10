@@ -108,7 +108,12 @@ Merchant owner only. Cannot cancel a payment already submitted without reconcili
 ## Payment requests
 
 ### `POST /api/payment-requests`
-Authenticated account creates request with amount, currency, description, optional payer username, and expiry.
+Authenticated account creates request with amount, denomination, description, optional payer username, and expiry. Strict body (unknown keys rejected):
+- Fiat (default): `{ amountMode: "fiat", currency: "NGN"|"USD"|"EUR", amount }`.
+- Token: `{ amountMode: "token", tokenMint, amount }`. `amount` is in major units of the token and may not have more fractional digits than the token has decimals. The server reads decimals from the chain (RPC inspection), the symbol, eligibility and price from CoinGecko, and stores the quantity as exact integer base units. The client never supplies a symbol, price or decimals. The legacy USDC request `{ amountMode: "token", currency: "USDC", amount }` (or `tokenMint` equal to the USDC mint) needs no price.
+- Token requests require an eligible token and a fresh CoinGecko price (not the cached `usable` window). Errors: `503 market_unavailable` (CoinGecko or mint inspection unavailable, fails closed), `422 token_ineligible` with `reasons[]` (for example `LIQUIDITY_BELOW_MIN`, `PRICE_STALE`), `422 invalid_amount`.
+- Response `201`: `{ request, link, pricing? }`. `request` includes `tokenMint`, `tokenDecimals` and `tokenAmountBaseUnits` (string) for token requests. `pricing` (`targetUsdcBaseUnits`, `priceUsd` scaled by 1e18, `fetchedAt`) is indicative only. The price is not stored on the request.
+- When a payer starts a payment (`POST /api/payments/order` with `paymentRequestReference`) eligibility and the CoinGecko price are checked again and the USDC owed is recomputed. A price rise that leaves the quote below the new minimum returns `422 amount_below_requirement`; a price drop lowers what is owed. The same `token_ineligible` and `market_unavailable` errors apply.
 
 ### `GET /api/payment-requests/:reference`
 Returns request details to requester and intended payer according to access rules.

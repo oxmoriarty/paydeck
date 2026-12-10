@@ -54,6 +54,11 @@ export interface PaymentRequestRow {
   amount_value: string;
   currency_code: string;
   amount_mode: "fiat" | "token";
+  /** Token requests for a specific mint (not the legacy USDC request). Null otherwise. */
+  token_mint?: string | null;
+  token_decimals?: number | null;
+  /** Exact requested quantity in token base units (string, never rounded). */
+  token_amount_base_units?: string | null;
   description: string | null;
   expires_at: string;
   status: RequestStatus;
@@ -180,6 +185,10 @@ export interface RequestView {
   amountMode: "fiat" | "token";
   currency: string;
   amount: string;
+  /** The requested token for a token request (the legacy USDC request has none). */
+  tokenMint: string | null;
+  tokenDecimals: number | null;
+  tokenAmountBaseUnits: string | null;
   description: string | null;
   expiresAt: string;
   status: RequestStatus;
@@ -194,6 +203,9 @@ export function toRequestView(r: PaymentRequestRow, now: number): RequestView {
     amountMode: r.amount_mode,
     currency: r.currency_code,
     amount: trimDecimal(r.amount_value),
+    tokenMint: r.token_mint ?? null,
+    tokenDecimals: r.token_decimals ?? null,
+    tokenAmountBaseUnits: r.token_amount_base_units ?? null,
     description: r.description,
     expiresAt: r.expires_at,
     status: expired ? "expired" : r.status,

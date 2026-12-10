@@ -109,7 +109,7 @@ Confirm the intended use is permitted under the chosen Vercel and Supabase plan 
 
 ### D-11 — Phase 4 behaviors not fixed by the spec (Kiro, 2026-12-10, for review)
 - **Draft invoices:** implemented in Phase 6 FEAT-004 (see PAYMENT_FLOWS.md and DATABASE.md). Drafts are private, never payable, never expire, and are published explicitly. There is still no draft editing flow: a merchant cancels a draft and creates a new one.
-- **Token denominated requests:** supported for USDC only (`currency_code = 'USDC'`). Requests for other tokens are not supported.
+- **Token denominated requests:** USDC (no price needed) and, since Phase 6 FEAT-005, any token that passes CoinGecko eligibility with a fresh price (stored as mint, decimals and exact base units; USDC owed recomputed at creation and at each payment start; zero tolerance). The requester is always settled in USDC.
 - **Request payer rules:** a request with a named payer can be read and paid only by that account. A request without a named payer is payable by any signed in account (not by guests). One confirmed payment closes the request.
 - **Order amount rule:** invoices and requests reject an order whose expected USDC output (Jupiter `outAmount`) is below the minimum. The worst case (`otherAmountThreshold`) below the minimum is shown to the payer as an Underpaid risk but is not blocked.
 - **Guest payments:** guest payer authorization is the unguessable payment reference plus the payer wallet signature on the exact ordered transaction. Guests are treated as guests even if signed in on the public invoice route, so these payments do not appear in an account's activity.
