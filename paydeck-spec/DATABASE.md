@@ -208,3 +208,7 @@ Implement and test policies; these are behavioral requirements, not copy-paste S
 - Add unique indexes and check constraints.
 - Use database transactions for invoice consumption and settlement updates.
 - Test concurrent attempts to pay the same invoice.
+
+## Hosted Supabase status (Phase 6, FEAT-009)
+
+There are ten migrations, `20261211000000_foundation.sql` through `20261220000000_phase6_admin_review.sql`. All have been applied only on PGlite. None has run on a hosted Supabase project. The ordered list, post-migration checks and RLS checks are in SUPABASE_RUNBOOK.md. A new migration must sort after `20261220000000`. No schema change was made in FEAT-009.

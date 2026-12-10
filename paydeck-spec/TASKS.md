@@ -51,4 +51,4 @@ This file is the live implementation tracker. Initial state is **Not started** f
 | 50 bps invoice tolerance | Completed (FEAT-002) | Default 50, validated 0 to 10000, D-06 approved. |
 | Refund wallet compatibility | Completed (FEAT-008) | `src/lib/wallet/refund-capability.ts`, refund panel, `tests/unit/refund-capability.test.ts`, matrix in AUTH_WALLET.md. No wallet tested. Sign only wallets refused (D-11). |
 | Immediate and scheduled reconciliation with persisted retries | Completed (FEAT-003) | Migration `20261216000000`, `retry-policy.ts`, `runReconcileAttempt` in `service.ts`, `tests/integration/reconcile-retries.test.ts`. No external scheduler configured. |
-| Config and live verification docs | Not started | |
+| Config and live verification docs (FEAT-009) | Completed | `npm run config:check`, SUPABASE_RUNBOOK.md, MAINNET_ACCEPTANCE.md, final review in SECURITY.md, 20 item checklist in HANDOFF.md. All live, hosted Supabase, wallet and Mainnet checks remain blocked or untested. |

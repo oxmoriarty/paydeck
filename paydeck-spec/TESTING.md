@@ -108,3 +108,26 @@ Do not publish secrets or unnecessary personal information in test evidence.
 15. Landing page explains product, includes clear CTAs, and uses accurate product mockups.
 16. UI meets responsive and accessibility requirements.
 17. No unresolved critical/high severity issue remains at release.
+
+## Phase 6 final verification (FEAT-009, 2026-12-10)
+
+### Real results from the final run
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | 33 files, 498 tests pass (baseline at FEAT-008 was 489 tests in 32 files, plus 9 config check tests) |
+| `npm run build` | Pass |
+| `npm run config:check` | Exit 1: every required variable except `NEXT_PUBLIC_SOLANA_NETWORK` is empty. This is expected here and is the recorded BLOCKED state |
+
+### Test result types (kept separate on purpose)
+| Type | Status | Notes |
+|---|---|---|
+| Unit (vitest, no I/O) | Passing | `tests/unit/*`. Includes `config-check.test.ts` |
+| PGlite integration (embedded Postgres, real migrations) | Passing | `tests/integration/*`. PGlite is single connection, so true parallel races are simulated. Not a hosted Supabase |
+| Hosted Supabase (RLS, auth, email, SMTP, redirects, migrations on real Postgres) | Blocked by missing credentials or infrastructure | Missing: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` and a Gmail app password in the Supabase dashboard. Runbook: SUPABASE_RUNBOOK.md |
+| Live API (CoinGecko, Jupiter, Solana RPC) | Blocked by missing credentials or infrastructure | Missing: `COINGECKO_API_KEY`, `COINGECKO_API_BASE_URL`, `SOLANA_RPC_URL`. `JUPITER_API_KEY` and `JUPITER_API_BASE_URL` are optional (keyless tier) but no live call was made. All provider fixtures are hand built |
+| Wallet (Phantom, Solflare, Jupiter Wallet, Backpack, Trust Wallet) | Not tested | Tables in AUTH_WALLET.md and MAINNET_ACCEPTANCE.md |
+| Mainnet (real low value payment, finalized verification, refund) | Not tested | User performed only. Procedure: MAINNET_ACCEPTANCE.md |
+
+A unit or PGlite pass never counts as evidence for the hosted Supabase, live API, wallet or Mainnet rows.

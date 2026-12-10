@@ -113,3 +113,7 @@ Before wallet signing, show a concise total and expandable details:
 - total estimated sender cost.
 
 Clearly label estimates. After finalization, show actual on-chain amounts and fees where verifiable.
+
+## Configuration and live status (Phase 6, FEAT-009)
+
+Before running any live flow, run `npm run config:check`. It reports presence and shape only. The lifecycle described above has been exercised only on PGlite and hand built fixtures. Live Jupiter order and execute, live RPC verification, wallet signing and Mainnet settlement are untested. The operator procedure is MAINNET_ACCEPTANCE.md. Nothing in the lifecycle is automatic on Mainnet: the payer signs every payment and the merchant signs every refund.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 - Phase 6 FEAT-009 configuration check, runbooks and acceptance checklist (branch build-paydeck)
+- `src/lib/config-check.ts` and `scripts/check-config.mjs` (`npm run config:check`): read only presence and shape check for app, Supabase, CoinGecko, Jupiter, Solana RPC primary and fallback, payments, tolerance and reconcile secrets. Never prints values. Tests: `tests/unit/config-check.test.ts` (9).
+- New `SUPABASE_RUNBOOK.md` (hosted setup, migrations 1 to 10, auth, email verification, password recovery, `/auth/callback` allow-list, Gmail SMTP app password handling) and `MAINNET_ACCEPTANCE.md` (user performed low value Mainnet procedure and untested result tables).
+- Final lifecycle review recorded in SECURITY.md (no code defect found). 20 item acceptance checklist and external test actions in HANDOFF.md. TASKS, DECISIONS (D-14), TESTING, PAYMENT_FLOWS, DATABASE, API_CONTRACTS updated.
+- Nothing was run live. Live API, hosted Supabase, wallet and Mainnet checks are blocked or untested.
+
 ## 2026-12-10 - Phase 6 FEAT-008 refund wallet compatibility (branch build-paydeck)
 - `src/lib/wallet/refund-capability.ts`: capability detection (`supported`, `sign_only`, `no_connect`, `unsupported`), actionable unsupported errors, signer authorization check, wallet error mapping. `signAndSendRefund` asserts capability first.
 - Refund panel lists sign capable wallets, disables unsupported ones with an explanation, verifies the connected account is the bound merchant wallet before signing. No relay, no custody, no wallet substitution. API contracts unchanged.

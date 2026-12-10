@@ -9,7 +9,7 @@ The application name is **Paydeck**. All agents must use this name consistently 
 
 - This bundle is the approved specification baseline. The application was built on branch `build-paydeck` through Phase 5 (see `TASKS.md` and the Kiro sections below).
 - No credentials, API plan, RPC provider, hosted Supabase project, or live integration exists. Nothing has run against a live provider.
-- Phases 6 to 8 are Not started in `TASKS.md`.
+- Phase 6 remediation (FEAT-001 to FEAT-009) is complete on this branch. Phases 7 and 8 are Not started in `TASKS.md`. Live, hosted Supabase, wallet and Mainnet checks remain untested (see the FEAT-009 checklist below).
 - Do not claim a provider integration or wallet flow has passed until evidence is recorded here.
 
 ## Current unresolved gates
@@ -368,3 +368,74 @@ Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: 
 - Phase 6 independent review rows in TASKS.md were unstarted; a Phase 6 remediation section is added there.
 
 **FEAT-007 resolution (Kiro, 2026-12-20 UTC): Admin Review dashboard added.** Migration `20261220000000_phase6_admin_review.sql`, `src/lib/admin/review.ts`, `src/server/admin/index.ts`, routes `/api/admin/review*`, pages `/admin/review*`. Decisions are in DECISIONS.md D-13. To create an admin, insert the Supabase auth user id into `admin_users` with the service role (no UI). Verified successful and Verified failed run the shared verification (`runReconcileAttempt` with source `manual`), so they cannot mark Paid on their own. Limits: verified on PGlite and mocked routes only (no live Supabase session, RPC or Mainnet), no admin rate limit, no second factor beyond Supabase Auth, the page UI was typechecked and built but not viewed in a browser, no way to list or revoke admins from the app. A payment can receive repeated decisions while it stays in Requires Review.
+
+### Kiro, Phase 6 FEAT-009 final verification and acceptance checklist (2026-12-10 UTC)
+
+- Agent: Kiro (implementation sub-agent). Branch `build-paydeck`, local commit, not pushed. Nothing was run against a live provider, a hosted Supabase project, a wallet or Mainnet.
+- Added: `npm run config:check`, SUPABASE_RUNBOOK.md, MAINNET_ACCEPTANCE.md, final lifecycle review in SECURITY.md (no code defect found), D-14.
+- Real verification results: `npm run typecheck` pass, `npm run lint` pass, `npm test` 33 files and 498 tests pass, `npm run build` pass. `npm run config:check` exits 1 because all required values are empty (the recorded BLOCKED state).
+- Doc hygiene: no committed secrets found (pattern scan of tracked files, `.env.local` untracked and ignored). No em dashes in new content. Six baseline specification files (AGENTS, CHANGELOG older entries, COINGECKO_AI_TOOLING, DECISIONS D-01 to D-11 headings, IMPLEMENTATION_PLAN, README) already contained em dashes in headings before Phase 6 and were left unchanged to avoid rewriting the approved baseline.
+
+#### Live check status (BLOCKED, exact missing variables)
+
+| Live check | Status | Missing |
+|---|---|---|
+| CoinGecko (key, plan, endpoints) | Blocked by missing credentials or infrastructure | `COINGECKO_API_KEY`, `COINGECKO_API_BASE_URL` |
+| Jupiter order and execute | Blocked by missing credentials or infrastructure | A funded wallet and an RPC. `JUPITER_API_KEY` and `JUPITER_API_BASE_URL` are optional (keyless tier) and unset |
+| Solana RPC primary and fallback | Blocked by missing credentials or infrastructure | `SOLANA_RPC_URL` (`SOLANA_RPC_FALLBACK_URL` optional) |
+| Hosted Supabase (migrations, RLS, auth) | Blocked by missing credentials or infrastructure | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| Gmail SMTP | Blocked by missing credentials or infrastructure | Gmail app password entered in the Supabase dashboard (not an app variable) |
+| Reconcile endpoint on a deployment | Blocked by missing credentials or infrastructure | `RECONCILE_SECRET` (and `CRON_SECRET` for Vercel Cron), a deployment |
+| App origin and SIWS | Blocked by missing credentials or infrastructure | `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN`, `SIWS_URI`, `RATE_LIMIT_SECRET` |
+| USDC settings | Blocked by missing credentials or infrastructure | `SOLANA_USDC_MINT`, `SOLANA_USDC_TOKEN_PROGRAM` (defaults exist in `.env.example` but `.env.local` is empty) |
+
+#### Phase acceptance checklist (20 items)
+
+Allowed statuses: Completed and tested / Implemented but external testing pending / Blocked by missing credentials or infrastructure / Not implemented. "Completed and tested" here means unit and PGlite integration tests pass and no external system is needed to support the claim. It never means live or Mainnet tested.
+
+| # | Item | Status | Notes |
+|---|---|---|---|
+| 1 | SOL verification fixed | Implemented but external testing pending | Input computed from on-chain evidence (`tx-evidence.ts`). Tested on hand built fixtures only, never on a real Mainnet transaction |
+| 2 | SOL input cap enforced | Completed and tested | Order's authorized input is the cap. Unit and PGlite tests. Real transaction shapes (Jito tips and similar) may need an operator decision |
+| 3 | SPL verification validated | Implemented but external testing pending | Fixtures only, no real SPL swap checked |
+| 4 | Payment request settlement verification | Completed and tested | `settle_payment`, zero tolerance, `underpaid` status. PGlite only |
+| 5 | Wallet replacement | Implemented but external testing pending | PGlite with real ed25519 test keys. No hosted Supabase session, no real wallet signature, no HTTP level test of unauthenticated routes |
+| 6 | Admin Review dashboard | Implemented but external testing pending | PGlite and mocked routes. UI never viewed in a browser |
+| 7 | Admin authorization and audit trail tested | Completed and tested | PGlite and route unit tests (non admin 404, append only audit). Hosted RLS not tested |
+| 8 | Draft invoice | Completed and tested | PGlite |
+| 9 | Non-USDC requests | Implemented but external testing pending | Fake CoinGecko only. Needs live CoinGecko and a real swap |
+| 10 | Tolerance 50 bps | Completed and tested | Default 50, validated 0 to 10000, boundary tests |
+| 11 | Refund signing compatibility for five wallets | Blocked by missing credentials or infrastructure | Capability detection tested. Phantom, Solflare, Jupiter Wallet, Backpack and Trust Wallet are all untested |
+| 12 | Immediate reconciliation primary | Implemented but external testing pending | `runReconcileAttempt(..., "immediate")` after execute. PGlite and fakes only |
+| 13 | Persisted retries | Completed and tested | Backoff, lease, exhaustion, restart simulation on PGlite. True parallel connections not exercised |
+| 14 | Scheduled reconciliation backup | Implemented but external testing pending | Route works in tests. Only the daily Vercel cron exists. No frequent external scheduler is configured (D-08) |
+| 15 | Vercel Hobby limits respected | Implemented but external testing pending | One daily cron, bounded work per call, no long running functions. Never deployed, limits taken from documentation checked 2026-12-10 |
+| 16 | Reconciliation endpoint secured | Completed and tested | Constant time bearer compare, 403 without a secret of at least 24 characters. Tested against route handlers, not a deployment |
+| 17 | External configuration validated | Blocked by missing credentials or infrastructure | The validator and check exist and are unit tested. No real configuration exists to validate |
+| 18 | Automated tests and build pass | Completed and tested | typecheck, lint, 498 tests, build all pass (see above) |
+| 19 | Documentation updated | Completed and tested | TASKS, HANDOFF, DECISIONS, CHANGELOG, TESTING, PAYMENT_FLOWS, DATABASE, API_CONTRACTS, SECURITY, plus two runbooks |
+| 20 | Outstanding external and Mainnet tests documented | Completed and tested | This section, TESTING.md result types, MAINNET_ACCEPTANCE.md |
+
+Not implemented (known gaps, no checklist item changes status for them): wallet replacement old wallet proof and notification email, admin grant UI, admin rate limit, draft editing, an external frequent scheduler.
+
+#### Test results by type
+
+| Type | Status |
+|---|---|
+| Unit | Passing (see TESTING.md) |
+| PGlite integration | Passing (not a hosted Supabase) |
+| Hosted Supabase | Blocked by missing credentials or infrastructure |
+| Live API (CoinGecko, Jupiter, RPC) | Blocked by missing credentials or infrastructure |
+| Wallet | Not tested (five wallets) |
+| Mainnet | Not tested |
+
+#### Exact user actions to finish external testing
+
+1. Create `.env.local` values (never commit them): `COINGECKO_API_KEY` and `COINGECKO_API_BASE_URL` (Demo `https://api.coingecko.com/api/v3` or paid `https://pro-api.coingecko.com/api/v3`), `SOLANA_RPC_URL` (and optionally `SOLANA_RPC_FALLBACK_URL`), `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN`, `SIWS_URI`, `RATE_LIMIT_SECRET` (16+ characters), `RECONCILE_SECRET` (24+ characters, letters and numbers if reused as `CRON_SECRET`), Supabase URL, anon key and service role key, USDC mint and token program. Optional: `JUPITER_API_KEY`, `JUPITER_API_BASE_URL`.
+2. Run `npm run config:check` until it exits 0. Fix each reported variable by name.
+3. Follow SUPABASE_RUNBOOK.md: create the project, apply the ten migrations in order, check RLS, set the redirect allow-list, set up Gmail SMTP with an app password, test signup, verification and password recovery. Record results in this file.
+4. Create the first admin by inserting your auth user id into `admin_users` (SQL editor).
+5. Deploy to Vercel with the same variables. Call the reconcile endpoint with and without the bearer secret and record 200 and 403. Decide on a frequent scheduler (D-08) or accept the daily cron.
+6. Follow MAINNET_ACCEPTANCE.md by hand with small amounts. Fill in the wallet table (Phantom and Solflare first) and the scenario table. Record signatures.
+7. Review each failure as a defect. Do not mark any checklist item above as Completed and tested for hosted, live, wallet or Mainnet claims until the evidence is written here.
+

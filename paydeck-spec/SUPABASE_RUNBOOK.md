@@ -1,0 +1,80 @@
+# Hosted Supabase Runbook
+
+Status: **written, not executed.** No hosted Supabase project, SMTP account or deployment exists in the build environment. Every step below is for the operator. Record results in HANDOFF.md under "Hosted Supabase" when run. Until then the hosted Supabase test type is `Blocked by missing credentials or infrastructure`.
+
+Run `npm run config:check` first. It reports which variables are present and plausible, and never prints a value.
+
+## 1. Create the project
+
+1. Create a Supabase project (free tier). Note that free projects pause after inactivity (see DEPLOYMENT.md).
+2. Copy from Project Settings, API: the project URL, the anon key and the service role key.
+3. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local` (local) and in Vercel (Production, mark the service role key sensitive). The service role key is server-only and must differ from the anon key.
+
+## 2. Apply migrations in filename order
+
+Apply every file in `supabase/migrations/`, oldest first, through the SQL editor or `supabase db push`. Stop at the first error and do not continue.
+
+| Order | File |
+|---|---|
+| 1 | `20261211000000_foundation.sql` |
+| 2 | `20261212000000_payments_phase3.sql` |
+| 3 | `20261213000000_phase4_invoices_requests.sql` |
+| 4 | `20261214000000_phase5_refunds.sql` |
+| 5 | `20261215000000_phase6_settlement_verification.sql` |
+| 6 | `20261216000000_phase6_reconcile_retries.sql` |
+| 7 | `20261217000000_phase6_invoice_drafts.sql` |
+| 8 | `20261218000000_phase6_token_requests.sql` |
+| 9 | `20261219000000_phase6_wallet_replacement.sql` |
+| 10 | `20261220000000_phase6_admin_review.sql` (latest) |
+
+The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
+
+Check after applying: `select proname from pg_proc where proname in ('settle_payment','claim_payment_reconcile','replace_wallet','publish_invoice','admin_reopen_for_verification');` returns five rows. Every table in `public` shows `rowsecurity = true` in `pg_tables`.
+
+Caveat: the migrations were run only on PGlite (embedded Postgres), never on hosted Supabase. A syntax or extension difference may appear. Report any error verbatim in HANDOFF.md.
+
+## 3. RLS checks (hosted)
+
+1. Create two test users. Sign in as each through the app.
+2. Confirm each user sees only its own rows in `payments`, `invoices`, `payment_requests`, `refunds`.
+3. As an authenticated client, an insert into `invoices` or `refunds` is denied, and `select public.create_refund(...)` fails.
+4. `payment_reconcile_attempts` and `payment_review_decisions` are not readable by `anon` or `authenticated`.
+
+## 4. Auth and email verification
+
+1. Authentication, Providers: enable Email. Turn on "Confirm email".
+2. Authentication, URL Configuration:
+   - Site URL: the exact production origin, for example `https://paydeck.example`.
+   - Redirect URLs allow-list: `https://<origin>/auth/callback` and `https://<origin>/auth/callback?next=/signup` and `https://<origin>/auth/callback?next=/reset-password/update`. Add `http://localhost:3000/auth/callback` (with the same two `next` forms) only for local testing. Supabase matches the redirect URL against this list, so a missing entry makes the email link fall back to the Site URL.
+3. The app sends `emailRedirectTo = <origin>/auth/callback?next=/signup` on signup and `redirectTo = <origin>/auth/callback?next=/reset-password/update` on reset. `src/app/auth/callback/route.ts` exchanges the code and only follows same-site relative `next` paths.
+4. Test: sign up with a real mailbox, open the link, confirm you land on `/signup` signed in with a verified email. Reusing the link must fail and redirect to `/login?error=link`.
+
+## 5. Password recovery
+
+1. From `/login`, request a reset for the test account.
+2. Open the emailed link. It must land on `/reset-password/update` with a session.
+3. Set a new password, sign out, sign in with the new password. The old password must fail.
+4. The request response must not reveal whether the email exists.
+
+## 6. Gmail SMTP with an app password
+
+Supabase's built-in mailer is heavily limited. D-09 chose Gmail custom SMTP.
+
+1. In the Google account, turn on 2-Step Verification. Create an app password (Google Account, Security, App passwords). The 16 character value is shown once.
+2. In Supabase, Authentication, Emails, SMTP Settings: enable custom SMTP.
+   - Host `smtp.gmail.com`, port `465` (or `587`), username the full Gmail address, password the app password (no spaces), sender email the same address, sender name `Paydeck`.
+3. Handling rules for the app password:
+   - It lives only in the Supabase dashboard. It is not an app environment variable and must not be placed in `.env.local`, `.env.example`, Vercel, the repository, logs, chat or screenshots.
+   - If it is exposed, revoke it in the Google account immediately and create a new one.
+   - Rotate it by creating a new app password, saving it in the Supabase SMTP settings, then revoking the old one.
+4. Limits: a personal Gmail account allows a few hundred messages per day. Do not plan bulk email. Verification and reset only.
+5. Test: send a signup email and a reset email to an outside mailbox. Check the spam folder and the sender name. Record the date and result.
+6. The app cannot read SMTP settings, so `npm run config:check` cannot verify them. This step is manual evidence only.
+
+## 7. Admin bootstrap (optional)
+
+Insert the Supabase auth user id into `admin_users` using the SQL editor (service role). There is no UI. See D-13.
+
+## 8. Record results
+
+In HANDOFF.md, under "Hosted Supabase test results", record for each step above: date, operator, pass or fail, and any error text with secrets removed. Do not mark any hosted Supabase item as tested without that record.

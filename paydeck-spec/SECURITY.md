@@ -65,6 +65,26 @@
 **Threat:** a merchant or other signed in user reaches the admin tools, an admin or a compromised admin session marks a payment Paid or rewrites history, or the dashboard leaks secrets.
 **Mitigation:** admin authority comes only from the `admin_users` table (enabled row, checked server side with the id returned by Supabase Auth `getUser`). Client metadata, JWT `user_metadata`, `account_type` and merchant status are never read. `admin_users` and `payment_review_decisions` have RLS enabled and no grants for `anon` or `authenticated`. Every admin SQL function is service role only and checks the admin id again. Non admins get 404 from every route and page. Mutations check the Origin header. No decision can set Paid: Verified successful re-opens the payment into `confirming` and the shared finalized RPC verification and `settle_payment` decide, and the audit function refuses a `confirmed` result unless the payment is verified. Verified failed first runs the same verification and can only close a payment whose evidence stayed permanently unverifiable. There is no manual invoice settlement and no admin refund. Every decision (admin id, action, previous and resulting state, review reason, explanation, evidence references, time) goes to an append only table (update, delete and truncate rejected by triggers). The views expose no order transaction, quote, keys or env values. **Residual risk:** admin accounts have no second factor beyond Supabase Auth, there is no admin rate limit, and an operator with the service role can still edit the database directly. Create admin rows only through the service role or SQL editor.
 
+### Final payment lifecycle review (Phase 6, FEAT-009, 2026-12-10)
+Scope: a read-through of the code paths from order creation to settlement and refund, plus the checks below. It is a review by the implementing agent, **not** an independent audit. It did not use live providers, a hosted Supabase project, a browser or a wallet.
+
+| Area | What was checked | Result |
+|---|---|---|
+| Recipient and amount authority | Recipient resolved server side, order amount and minimum stored server side, signed transaction must equal the ordered message bytes and be signed by the stored payer wallet (`executePayment`) | No defect found |
+| Paid only after verification | `settle_payment` is called only from the `verified` branch of `reconcilePayment` after `getSignatureStatus = finalized` and `analyzeFinalizedTransaction`. Jupiter's execute response is stored as evidence only | No defect found |
+| SOL and SPL input cap | `analyzePayerSide` computes the input from on-chain data and rejects above the order's authorized amount. Missing evidence goes to Requires Review | No defect found. Evidence parsing is tested on hand built fixtures only |
+| Duplicate and replayed signatures | Unique signature index, `signature_in_use`, idempotency keys scoped per payment and request hash | No defect found |
+| Ambiguous execute | A timeout moves to Confirming, then immediate verification and persisted retries | No defect found (PGlite and fakes only) |
+| Reconcile endpoint | Constant time bearer compare, 403 before work, body ignored, bounded batch, atomic claim and lease | No defect found |
+| Status and reconcile routes | `canView` gate, 404 for other users, same origin and rate limit on the POST | No defect found |
+| Refunds | Merchant signer bound, exact amount verification at finalized, limits in SQL under a row lock, sign only wallets refused | No defect found. No wallet tested |
+| Wallet replacement and admin | SQL guards, single use challenge, append only audit, non admin 404 | No defect found |
+| Secrets | `.env.local` is git ignored, `.env.example` has no values, the config check never prints a value (unit test asserts it), logger redacts | No defect found. Grep of the repository and docs for key shaped strings found none |
+
+Observations (not defects, no code change): the manual reconcile route calls `serverEnv()` before its `try` block, so a missing server variable returns the framework's generic 500 without a structured log line. The error message names variable names only, never values. Residual risks already listed above still apply: no old wallet proof on replacement, no admin second factor, PGlite single connection means true parallel claim races are only simulated, and nothing was run against Mainnet. No code defect was found, so no fix or regression test was added beyond the config check tests.
+
+### Configuration verification (Phase 6, FEAT-009)
+`npm run config:check` (`scripts/check-config.mjs`, logic in `src/lib/config-check.ts`) is a read only operator check. It reports `ok`, `missing`, `invalid` or `optional_absent` per variable with the rule that failed, and never prints, returns or logs a value, including for invalid values. It checks presence and shape only: it makes no network call, so it cannot prove a key is valid or a plan is entitled. It cannot see Supabase dashboard settings such as SMTP or the redirect allow-list.
 ### API abuse and provider exhaustion
 **Threat:** quote/login/public invoice endpoints are spammed.  
 **Mitigation:** per-IP/user rate limits, throttling, caching, bounded retries, request size limits, abuse monitoring.

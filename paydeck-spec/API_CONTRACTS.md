@@ -151,3 +151,9 @@ Body `{ action, explanation, evidenceRefs }` (strict schema; action is `verified
 - Use integer base units and decimal-safe arithmetic.
 - Version breaking contracts.
 - Apply CORS/CSRF protections appropriate to the session model.
+
+## Configuration check (Phase 6, FEAT-009)
+
+There is no HTTP endpoint for configuration status. The check is the local operator command `npm run config:check` (`scripts/check-config.mjs`). It reads `.env.local` and the process environment, prints `ok`, `missing`, `invalid` or `optional_absent` per variable with the failed rule, never prints values, makes no network call, and exits 1 when any required variable is not ok. A web route was avoided on purpose so that configuration state is never exposed over HTTP.
+
+`POST|GET /api/internal/payments/reconcile` (unchanged): `Authorization: Bearer <RECONCILE_SECRET>` or `CRON_SECRET`, at least 24 characters. 403 for a missing or wrong secret, 503 `not_configured` when payments are not configured, 200 `{ payments, refunds }` otherwise.

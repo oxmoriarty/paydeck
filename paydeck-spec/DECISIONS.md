@@ -151,3 +151,10 @@ For every unresolved item, document:
 - recommended option,
 - approval owner,
 - final decision.
+
+### D-14: Configuration verification and external test status (Kiro, 2026-12-10)
+- **Config check is presence and shape only.** No network call, no value output. A passing check does not prove a key works. Live checks stay blocked until the operator runs them with real credentials.
+- **CoinGecko plan** is inferred from the base URL host (`api.coingecko.com` Demo header, `pro-api.coingecko.com` paid header) because the client already selects the header that way. Any other host is invalid. There is no keyless mode and no default URL (D-01 unchanged).
+- **Jupiter** key and base URL stay optional (keyless tier). **RPC fallback** is optional, must differ from the primary, and is for reads only.
+- **SMTP and the auth redirect allow-list** are Supabase dashboard settings the app cannot read. They are covered by the runbook and manual evidence, never by the config check.
+- **Status vocabulary** for acceptance items is fixed: Completed and tested, Implemented but external testing pending, Blocked by missing credentials or infrastructure, Not implemented. "Completed and tested" means unit or PGlite tests pass and no external system is needed to make the claim.
