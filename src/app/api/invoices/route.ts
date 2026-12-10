@@ -37,7 +37,8 @@ export async function POST(request: Request) {
           settlementTargetUsdcBaseUnits: inv.settlement_target_usdc_base_units,
           minimumSettlementUsdcBaseUnits: inv.minimum_settlement_usdc_base_units,
         },
-        link: `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/i/${inv.reference}`,
+        // A draft has no public link until it is published.
+        link: inv.status === "draft" ? null : `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/i/${inv.reference}`,
       },
       201,
     );

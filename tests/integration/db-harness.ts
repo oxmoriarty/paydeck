@@ -22,11 +22,13 @@ alter default privileges in schema public grant execute on functions to anon, au
 
 export type Actor = { role: "anon" | "authenticated" | "service_role"; userId?: string };
 
-export async function createDb(): Promise<PGlite> {
+/** Applies every migration in order. `until` stops before the named file, to test upgrades over existing data. */
+export async function createDb(until?: string): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(SUPABASE_SHIM);
   const dir = path.resolve(__dirname, "../../supabase/migrations");
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    if (until && file >= until) break;
     await db.exec(readFileSync(path.join(dir, file), "utf8"));
   }
   return db;

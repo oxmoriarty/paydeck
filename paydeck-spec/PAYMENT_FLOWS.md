@@ -23,6 +23,8 @@ Use explicit, validated state transitions. A payment can be `Confirmed` at a tra
 - `Expired`
 - `Cancelled`
 
+Lifecycle: Draft -> Awaiting Payment -> Processing -> Paid or Underpaid. Awaiting Payment can also become Expired, and Draft or Awaiting Payment can become Cancelled. Draft is entered only at creation (`draft: true`) and left only by an explicit publish or by cancelling. A Draft is private: guests and payers get a not found response, no order can be created, and it never expires. Publish validates the required fields, recomputes the settlement target and minimum from fresh rates and starts the expiry window at publish time. Expiry applies only to Awaiting Payment.
+
 A transaction submitted before invoice expiry must still be reconciled even if the invoice expires during confirmation. A successful Underpaid transaction consumes the invoice and prevents another payment.
 
 ## Required backend verification

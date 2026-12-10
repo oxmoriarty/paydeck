@@ -39,6 +39,8 @@ export interface CreateInvoiceInput {
   amount: string;
   currency: Fiat;
   expiry?: InvoiceExpiry;
+  /** Save as Draft. A draft is private, never payable, and does not expire until it is published. */
+  draft?: boolean;
 }
 
 /** Merchant only. The settlement target and minimum are computed here, never accepted from the client. */
@@ -70,8 +72,48 @@ export async function createInvoice(deps: InvoiceDeps, input: CreateInvoiceInput
     minimum_settlement_usdc_base_units: settlement.minimumUsdcBaseUnits.toString(),
     settlement_tolerance_bps: settlement.toleranceBps,
     expires_at: new Date(nowOf(deps) + seconds * 1000).toISOString(),
+    expiry_seconds: seconds,
+    status: input.draft ? "draft" : "open",
   });
   return { ok: true, invoice };
+}
+
+/**
+ * Explicit publish: Draft to Awaiting Payment. Required fields are validated, the settlement target and
+ * minimum are recomputed from fresh rates, and the expiry window starts now (the draft never expired).
+ */
+export async function publishInvoice(
+  deps: InvoiceDeps,
+  input: { merchantUserId: string; reference: string },
+): Promise<{ ok: true; invoice: InvoiceRow } | Failure> {
+  const inv = await deps.store.getInvoice(input.reference);
+  if (!inv || inv.merchant_user_id !== input.merchantUserId) return fail(404, "not_found", "Invoice not found.");
+  if (inv.status !== "draft") return fail(409, "not_draft", "Only a draft invoice can be published.");
+  if (!inv.description.trim()) return fail(422, "description_required", "Add a description before publishing.");
+  if (!inv.merchant_wallet) return fail(422, "wallet_required", "Link a wallet to your account before publishing.");
+  const minor = BigInt(inv.amount_minor);
+  if (minor <= 0n) return fail(422, "invalid_amount", "Enter a valid amount.");
+  const seconds = inv.expiry_seconds ?? INVOICE_EXPIRY_SECONDS[DEFAULT_INVOICE_EXPIRY];
+
+  let settlement;
+  try {
+    settlement = computeSettlement(minor, inv.currency_code, await deps.fx.usdRates(), nowOf(deps), deps.toleranceBps);
+  } catch (e) {
+    if (e instanceof FxUnavailableError) return fail(503, "rates_unavailable", "Exchange rates are unavailable right now. Try again shortly.");
+    if (e instanceof RangeError) return fail(422, "invalid_amount", "This amount is too small or too large.");
+    throw e;
+  }
+  const r = await deps.store.publishInvoice(inv.reference, input.merchantUserId, {
+    settlement_target_usdc_base_units: settlement.targetUsdcBaseUnits.toString(),
+    minimum_settlement_usdc_base_units: settlement.minimumUsdcBaseUnits.toString(),
+    settlement_tolerance_bps: settlement.toleranceBps,
+    expires_at: new Date(nowOf(deps) + seconds * 1000).toISOString(),
+  });
+  if (r.outcome === "published" && r.invoice) return { ok: true, invoice: r.invoice };
+  if (r.outcome === "not_found") return fail(404, "not_found", "Invoice not found.");
+  if (r.outcome === "not_draft") return fail(409, "not_draft", "Only a draft invoice can be published.");
+  if (r.outcome === "missing_wallet") return fail(422, "wallet_required", "Link a wallet to your account before publishing.");
+  return fail(422, "invalid_invoice", "This draft is missing required details.");
 }
 
 export interface CreateRequestInput {

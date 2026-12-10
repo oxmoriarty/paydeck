@@ -99,7 +99,8 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
 
   if (input.target.kind === "invoice") {
     const inv: InvoiceRow | null = await deps.invoices.store.getInvoice(input.target.reference);
-    if (!inv || !inv.merchant_wallet) return fail(404, "invoice_not_found", "Invoice not found.");
+    // A draft is private. Its existence is not revealed to the payer.
+    if (!inv || !inv.merchant_wallet || inv.status === "draft") return fail(404, "invoice_not_found", "Invoice not found.");
     if (inv.status !== "open" || Date.parse(inv.expires_at) <= now) {
       return fail(409, "invoice_unavailable", INVOICE_MESSAGES[inv.status === "open" ? "expired" : inv.status] ?? "This invoice cannot be paid.");
     }

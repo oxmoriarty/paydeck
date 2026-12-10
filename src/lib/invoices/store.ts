@@ -12,6 +12,10 @@ export interface NewInvoice {
   /** Tolerance in force when the invoice was created, kept for traceability. */
   settlement_tolerance_bps?: number;
   expires_at: string;
+  /** Chosen expiry length. Drafts keep it so the window starts at publish. */
+  expiry_seconds?: number;
+  /** Defaults to open. */
+  status?: "open" | "draft";
 }
 
 export interface NewPaymentRequest {
@@ -24,6 +28,8 @@ export interface NewPaymentRequest {
   description: string | null;
   expires_at: string;
 }
+
+export type PublishOutcome = "published" | "not_draft" | "missing_wallet" | "invalid" | "not_found";
 
 export type CancelOutcome = "cancelled" | "in_flight" | "not_cancellable" | "not_found";
 
@@ -40,6 +46,16 @@ export class InvoiceStore {
   async cancelInvoice(reference: string, merchantUserId: string) {
     return (await this.rpc("cancel_invoice", { p_reference: reference, p_merchant: merchantUserId })) as {
       outcome: CancelOutcome;
+      invoice?: InvoiceRow;
+    };
+  }
+  async publishInvoice(
+    reference: string,
+    merchantUserId: string,
+    p: { settlement_target_usdc_base_units: string; minimum_settlement_usdc_base_units: string; settlement_tolerance_bps: number; expires_at: string },
+  ) {
+    return (await this.rpc("publish_invoice", { p_reference: reference, p_merchant: merchantUserId, p })) as {
+      outcome: PublishOutcome;
       invoice?: InvoiceRow;
     };
   }

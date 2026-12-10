@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17 - Phase 6 FEAT-004 draft invoices (branch build-paydeck)
+- Migration `supabase/migrations/20261217000000_phase6_invoice_drafts.sql`: `invoices.expiry_seconds`, `invoices_draft_guard` trigger, `create_invoice` accepts `draft` or `open`, new `publish_invoice`, `merchant_sales` reports `draft_invoices`. Existing rows are unchanged.
+- `POST /api/invoices` accepts `draft: true`. New `POST /api/invoices/:reference/publish` validates required fields, recomputes the settlement from fresh rates and starts the expiry window at publish.
+- Drafts are private and never payable. Public invoice route, guest page and `createTargetOrder` treat a draft as not found. Drafts do not expire. A draft can be cancelled.
+- UI: Save as draft button, draft detail with Publish and Cancel, Drafts count on Sales.
+- Tests: `tests/integration/invoice-drafts.test.ts` (17). `createDb` in the harness accepts an `until` migration to test upgrades over existing data.
+
 ## 2026-12-10 - Phase 6 FEAT-003 persisted immediate and scheduled reconciliation (branch build-paydeck)
 - Execute now persists the signature and evidence, then verifies immediately through `runReconcileAttempt` (primary). The scheduled sweep and opportunistic processing after status polls are the backup and use the same code.
 - Migration `supabase/migrations/20261216000000_phase6_reconcile_retries.sql`: retry columns on `payments`, append only `payment_reconcile_attempts`, atomic `claim_payment_reconcile` with a lease, `finish_payment_reconcile`, bounded due lists.

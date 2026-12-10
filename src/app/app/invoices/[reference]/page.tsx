@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { CopyLink } from "@/features/account/copy-link";
 import { CancelInvoiceButton } from "@/features/invoices/cancel-button";
+import { PublishInvoiceButton } from "@/features/invoices/publish-button";
 import { formatMinor } from "@/lib/invoices/currency";
 import { INVOICE_STATUS_LABEL } from "@/lib/invoices/types";
 import { usdc } from "@/lib/format/usdc";
@@ -40,7 +41,7 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ refe
           <dt className="text-muted">Status</dt>
           <dd>{INVOICE_STATUS_LABEL[inv.status]}</dd>
           <dt className="text-muted">Expires</dt>
-          <dd>{new Date(inv.expires_at).toUTCString()}</dd>
+          <dd>{inv.status === "draft" ? "When published, after the chosen window" : new Date(inv.expires_at).toUTCString()}</dd>
           {row?.received_usdc_base_units && (
             <>
               <dt className="text-muted">Received</dt>
@@ -69,7 +70,13 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ refe
             <CopyLink value={link} />
           </>
         )}
-        {inv.status === "open" && <CancelInvoiceButton reference={inv.reference} />}
+        {inv.status === "draft" && (
+          <>
+            <p className="text-sm text-muted">This draft is private. Customers cannot see or pay it until you publish it. Amounts are recalculated when you publish.</p>
+            <PublishInvoiceButton reference={inv.reference} />
+          </>
+        )}
+        {(inv.status === "open" || inv.status === "draft") && <CancelInvoiceButton reference={inv.reference} />}
       </Card>
     </PageShell>
   );

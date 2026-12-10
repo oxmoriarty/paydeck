@@ -69,7 +69,10 @@ Validate allowed fiat currencies and token-denominated request semantics in serv
 - `status text not null`
 - `expires_at timestamptz not null`
 - `consumed_by_payment_id uuid null`
+- `expiry_seconds integer null check (> 0)` (Phase 6, migration `20261217000000`)
 - `created_at`, `updated_at`
+
+Draft invoices (Phase 6): `status = 'draft'` is private to the merchant. It is created only through `create_invoice` with `status: 'draft'` (any other start besides `open` is rejected) and can only move to `open` through `publish_invoice` or to `cancelled`. A trigger (`invoices_draft_guard`) blocks any move back to draft and any other exit from draft. Drafts never expire: lazy expiry in `get_invoice` and `merchant_sales` only touches `status = 'open'`, so a draft's `expires_at` is a placeholder. `expiry_seconds` keeps the merchant's chosen window; `publish_invoice` sets `expires_at = now + expiry_seconds`, recomputes the settlement target and minimum from fresh rates (passed by the server) and validates description, amount, expiry and a linked wallet. Existing rows are untouched (the new column is nullable, no status is rewritten). `create_payment` already requires `status = 'open'`, so a draft cannot be paid. Clients have no insert grant and read only their own invoices under RLS. `merchant_sales` adds `draft_invoices`.
 
 `amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The minimum comes from `INVOICE_SETTLEMENT_TOLERANCE_BPS` (approved default 50, D-06) at creation, and the tolerance used is stored in `settlement_tolerance_bps`.
 

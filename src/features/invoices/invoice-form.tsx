@@ -17,9 +17,9 @@ export function InvoiceForm() {
   const [expiry, setExpiry] = useState("15m");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [created, setCreated] = useState<{ link: string; reference: string; target: string; minimum: string } | null>(null);
+  const [created, setCreated] = useState<{ link: string | null; reference: string; target: string; minimum: string } | null>(null);
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent, draft = false) {
     e.preventDefault();
     setError("");
     setCreated(null);
@@ -28,7 +28,7 @@ export function InvoiceForm() {
       const res = await fetch("/api/invoices", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ description: description.trim(), amount: amount.trim(), currency, expiry }),
+        body: JSON.stringify({ description: description.trim(), amount: amount.trim(), currency, expiry, ...(draft ? { draft: true } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message ?? "Could not create the invoice.");
@@ -69,14 +69,21 @@ export function InvoiceForm() {
           ))}
         </select>
       </div>
-      <Button type="submit" loading={busy} disabled={!description.trim() || !amount.trim()}>Create invoice</Button>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" loading={busy} disabled={!description.trim() || !amount.trim()}>Create invoice</Button>
+        <Button type="button" variant="secondary" loading={busy} disabled={!description.trim() || !amount.trim()} onClick={(e) => submit(e, true)}>
+          Save as draft
+        </Button>
+      </div>
       {error && <Notice tone="error">{error}</Notice>}
       {created && (
         <div className="space-y-2">
-          <Notice tone="success">Invoice created. Each invoice can be paid once.</Notice>
-          <CopyLink value={created.link} />
+          <Notice tone="success">
+            {created.link ? "Invoice created. Each invoice can be paid once." : "Draft saved. It is private until you publish it."}
+          </Notice>
+          {created.link && <CopyLink value={created.link} />}
           <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/app/invoices/${created.reference}`}>
-            Open invoice and QR
+            {created.link ? "Open invoice and QR" : "Open draft"}
           </a>
         </div>
       )}

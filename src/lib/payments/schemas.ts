@@ -48,6 +48,8 @@ export const createInvoiceSchema = z
     amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/),
     currency: z.enum(["NGN", "USD", "EUR"]),
     expiry: z.enum(["15m", "1h", "24h"]).optional(),
+    /** Save as a private Draft instead of publishing. */
+    draft: z.boolean().optional(),
   })
   .strict();
 

@@ -15,6 +15,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ reference: 
   const reference = invoiceReferenceSchema.safeParse((await ctx.params).reference);
   if (!reference.success) return json({ error: "not_found", message: "Invoice not found." }, 404);
   const inv = await invoiceStore().getInvoice(reference.data);
-  if (!inv) return json({ error: "not_found", message: "Invoice not found." }, 404);
+  if (!inv || inv.status === "draft") return json({ error: "not_found", message: "Invoice not found." }, 404);
   return json({ invoice: toPublicInvoice(inv, Date.now()) });
 }

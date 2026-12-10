@@ -33,6 +33,8 @@ export interface InvoiceRow {
   settlement_target_usdc_base_units: string;
   minimum_settlement_usdc_base_units: string;
   settlement_tolerance_bps?: number | null;
+  /** Chosen expiry length in seconds. Null for invoices created before drafts existed. */
+  expiry_seconds?: number | null;
   status: InvoiceStatus;
   expires_at: string;
   consumed_by_payment_id: string | null;
@@ -104,6 +106,7 @@ export interface SalesView {
     paid_invoices: number;
     underpaid_invoices: number;
     open_invoices: number;
+    draft_invoices: number;
     expired_invoices: number;
     cancelled_invoices: number;
   };

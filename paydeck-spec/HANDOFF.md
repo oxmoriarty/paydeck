@@ -350,6 +350,8 @@ Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: 
 - Limits: a Jito tip or any other payer SOL transfer to an unrelated account is treated as a mismatch (Requires Review), which may need an operator decision on first Mainnet runs. Evidence parsing is verified only against hand built jsonParsed fixtures, not live Mainnet transactions. The fee payer is taken as the first account key; co-signers are not restricted because RFQ routers add their own signers.
 
 
+**FEAT-004 resolution (Kiro, 2026-12-17 UTC): defect 9 (drafts) is fixed.** Migration `20261217000000_phase6_invoice_drafts.sql`, `publishInvoice` in `src/lib/invoices/service.ts`, `POST /api/invoices/:reference/publish`, UI Save as draft and Publish. Decisions: a draft computes indicative settlement values at save time (rates must be available) and recomputes them at publish; the expiry window starts at publish; drafts never expire; guests see a draft as not found; publish requires a linked wallet. No draft editing (cancel and recreate). Verified on PGlite only.
+
 **Additional findings**
 - Repeated verify calls on a terminal refund add repeated `refund_state` audit rows.
 - Statuses and transitions are not documented in one place for the request and refund tables.

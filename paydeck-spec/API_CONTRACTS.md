@@ -91,14 +91,19 @@ Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the U
 ### `POST /api/invoices`
 Merchant-only. Creates invoice with amount, currency, description, expiry selection. Server computes settlement target and minimum using approved pricing/conversion policy.
 
+Phase 6: optional body field `draft: boolean`. With `draft: true` the invoice is saved with status `draft`, the response has `link: null`, and nothing is publicly visible or payable. Without it the invoice is created Awaiting Payment (`open`) as before. Unknown fields are still rejected.
+
+### `POST /api/invoices/:reference/publish`
+Merchant owner only, same origin. No body. Moves a `draft` to `open` (Awaiting Payment): recomputes the settlement target and minimum from fresh rates, starts the expiry window now using the draft's chosen length, and returns `{ invoice, link }` like creation. Errors: `404 not_found` (unknown or not yours), `409 not_draft`, `422 description_required | wallet_required | invalid_amount | invalid_invoice`, `503 rates_unavailable`, `401`, `403`.
+
 ### `GET /api/public/invoices/:reference`
-Returns safe checkout projection only: merchant display name/logo as approved, description, fiat amount/currency, expiry, status, and safe payment instructions. Does not expose private merchant data.
+Returns safe checkout projection only: merchant display name/logo as approved, description, fiat amount/currency, expiry, status, and safe payment instructions. Does not expose private merchant data. A `draft` invoice returns `404 not_found`, the same as an unknown reference. `payment-order` also returns `404 invoice_not_found` for a draft.
 
 ### `POST /api/public/invoices/:reference/payment-order`
 Guest-capable invoice order endpoint. Server resolves merchant recipient wallet and invoice state. Guest wallet is the payer identity for this transaction only.
 
 ### `POST /api/invoices/:reference/cancel`
-Merchant owner only. Cannot cancel a payment already submitted without reconciliation.
+Merchant owner only. Cannot cancel a payment already submitted without reconciliation. A `draft` can be cancelled.
 
 ## Payment requests
 

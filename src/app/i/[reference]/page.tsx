@@ -18,7 +18,6 @@ const STATUS_COPY: Record<string, string> = {
   paid: "This invoice is paid.",
   underpaid: "This invoice received a payment below its minimum. The payment was received, but the invoice remains unpaid and cannot be paid again. Ask the merchant for a new invoice.",
   processing: "A payment for this invoice is being confirmed.",
-  draft: "This invoice is not ready yet.",
 };
 
 /** Public guest checkout. Shows the safe projection only. The merchant wallet never reaches the browser. */
@@ -26,7 +25,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
   const ref = invoiceReferenceSchema.safeParse((await params).reference);
   if (!ref.success) notFound();
   const row = await invoiceStore().getInvoice(ref.data);
-  if (!row) notFound();
+  if (!row || row.status === "draft") notFound();
   const inv = toPublicInvoice(row, nowMs());
   return (
     <PageShell>
