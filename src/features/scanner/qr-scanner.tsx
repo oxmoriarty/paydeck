@@ -99,7 +99,7 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
           <X className="size-5" aria-hidden />
         </button>
       </div>
-      <video ref={videoRef} className={scanning ? "aspect-square w-full rounded-lg bg-black object-cover" : "hidden"} aria-label="Camera preview" muted playsInline />
+      <video ref={videoRef} className={scanning ? "aspect-square w-full rounded-lg bg-black object-cover" : "sr-only"} aria-label="Camera preview" muted playsInline />
       {(!state || state.status === "starting") && <p className="text-sm text-muted">Starting the camera. Allow access when your browser asks.</p>}
       {state?.error && <Notice tone="error">{ERROR_TEXT[state.error]}</Notice>}
       {scanning && state.devices.length > 1 && (

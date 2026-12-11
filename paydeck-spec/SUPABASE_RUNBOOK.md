@@ -36,6 +36,8 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 18 | `20261228000000_admin_recovery_history.sql` |
 | 19 | `20261229000000_remove_payment_requests.sql` (latest) |
 
+**Before migration 19 (destructive):** it permanently deletes all `payment_requests` rows and the `payments.payment_request_id` column. Back up first, for example `create table backup_payment_requests as select * from public.payment_requests;` and `create table backup_payments_request_link as select id, payment_request_id from public.payments where payment_request_id is not null;`, or take a Supabase database backup or `pg_dump`. Keep the backup until the new flows are verified, then drop the backup tables.
+
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 
 Check after applying: `select proname from pg_proc where proname in ('settle_payment','claim_payment_reconcile','replace_wallet','publish_invoice','admin_reopen_for_verification');` returns five rows. Every table in `public` shows `rowsecurity = true` in `pg_tables`.

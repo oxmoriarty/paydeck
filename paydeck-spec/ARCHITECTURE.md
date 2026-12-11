@@ -59,7 +59,6 @@ The app must not use Jupiter for token metadata or market intelligence. A Jupite
 - `features/wallet/`
 - `features/payments/`
 - `features/invoices/`
-- `features/requests/`
 - `features/merchant/`
 - `lib/coingecko/`
 - `lib/jupiter/`
