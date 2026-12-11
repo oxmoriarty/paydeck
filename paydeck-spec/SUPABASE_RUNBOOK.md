@@ -33,7 +33,8 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 15 | `20261225000000_final_hardening_admin_rate_limit.sql` |
 | 16 | `20261226000000_final_hardening_concurrency_fixes.sql` |
 | 17 | `20261227000000_final_hardening_review_fixes.sql` |
-| 18 | `20261228000000_admin_recovery_history.sql` (latest) |
+| 18 | `20261228000000_admin_recovery_history.sql` |
+| 19 | `20261229000000_remove_payment_requests.sql` (latest) |
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 
@@ -46,7 +47,7 @@ Caveat: the migrations were run only on PGlite (embedded Postgres), never on hos
 ## 3. RLS checks (hosted)
 
 1. Create two test users. Sign in as each through the app.
-2. Confirm each user sees only its own rows in `payments`, `invoices`, `payment_requests`, `refunds`.
+2. Confirm each user sees only its own rows in `payments`, `invoices`, `refunds`.
 3. As an authenticated client, an insert into `invoices` or `refunds` is denied, and `select public.create_refund(...)` fails.
 4. `payment_reconcile_attempts` and `payment_review_decisions` are not readable by `anon` or `authenticated`.
 

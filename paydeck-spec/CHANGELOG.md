@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29 - Checkpoint 1: Payment Requests removed, invoice and payment model consolidated (branch product-model-consolidation)
+- Removed standalone Payment Requests: pages, routes (`/app/requests`, `/api/payment-requests`), the request form and checkout, `src/lib/invoices/token-request.ts`, request branches in the invoice and payment services, `paymentRequestReference` in the order schema, receipt and pay page branches, and the request tests and docs. There is no compatibility layer and no data preservation.
+- Migration `supabase/migrations/20261229000000_remove_payment_requests.sql` (new, forward only): drops `payment_requests`, `payments.payment_request_id` and the request functions, and redefines `guard_payment_update`, `enforce_payment_recipient_snapshot`, `sync_after_payment_update`, `create_payment`, `record_submission`, `settle_payment`, `payment_receipt`, `admin_review_queue`, `admin_review_detail` without request branches.
+- Invoice status transitions are now enforced in the database (`invoice_transition_allowed`, `invoices_transition_guard`) and mirrored by `INVOICE_TRANSITIONS`. Added the unique index `payments_one_confirmed_per_invoice`. The Awaiting Payment label is now title case. The public invoice projection exposes `minimumAcceptableUsdcBaseUnits` next to the nominal target and `/i/<reference>` shows both.
+- Tests: removed the request tests, converted the settlement and snapshot tests to invoices, added `tests/unit/payment-requests-removed.test.ts` and `tests/integration/payment-requests-removal.test.ts`.
+- Not verified: real Postgres run is `npm run pg:test`; no live Supabase, Jupiter, CoinGecko or wallet was used. See D-18.
+
 ## 2026-12-10 - Mobile return to browser wallet flow (review fixes)
 - Return page now shows an error with a link back when a network call fails, including during payment status polling.
 - Flow records and the replace proof are purged on return page load, cleared on Cancel and on log out. Docs now list the session token and wallet key as stored secrets and no longer present a client address comparison as a binding.

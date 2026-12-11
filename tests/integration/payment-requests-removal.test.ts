@@ -1,0 +1,113 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { describe, expect, it } from "vitest";
+import { INVOICE_STATUSES, invoiceTransitionAllowed } from "@/lib/invoices/types";
+import { as, createDb } from "./db-harness";
+import { IDS, newPayment, pgliteRpc, seedUsers } from "./payments-harness";
+import { InvoiceStore } from "@/lib/invoices/store";
+import { addr, PAYER, RECIPIENT } from "../fixtures/solana";
+
+const svc = { role: "service_role" } as const;
+const MIGRATION = "20261229000000_remove_payment_requests.sql";
+const sqlOf = (f: string) => readFileSync(path.resolve(__dirname, "../../supabase/migrations", f), "utf8");
+
+describe("remove payment requests migration", () => {
+  it("applies on top of data that references requests, keeps payments and drops the request objects", async () => {
+    const db = await createDb(MIGRATION);
+    await seedUsers(db, { payer: PAYER, recipient: RECIPIENT, other: addr(60) });
+    const req = await as<{ id: string }>(db, svc, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at) values ('req_old', $1, 5, 'USD', 'fiat', now() + interval '1 day') returning id", [IDS.recipient]);
+    await as(
+      db,
+      svc,
+      `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, payment_request_id,
+         input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status)
+       values ('pay_old_req', $1, $2, $3, $4, $5, 'm', 'p', 'o', 'p', 'initiated', 'unverified')`,
+      [IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id],
+    );
+    await db.exec(sqlOf(MIGRATION));
+
+    const q = async (sql: string) => (await db.query<{ n: string }>(sql)).rows[0].n;
+    expect(await q("select count(*)::text n from information_schema.tables where table_schema = 'public' and table_name = 'payment_requests'")).toBe("0");
+    expect(await q("select count(*)::text n from information_schema.columns where table_schema = 'public' and column_name = 'payment_request_id'")).toBe("0");
+    expect(await q("select count(*)::text n from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and (p.proname like '%payment_request%' or p.proname in ('request_json', 'snapshot_request_recipient'))")).toBe("0");
+    expect(await q("select count(*)::text n from pg_indexes where schemaname = 'public' and indexdef ilike '%payment_request%'")).toBe("0");
+    expect(await q("select count(*)::text n from pg_policies where tablename = 'payment_requests'")).toBe("0");
+    expect(await q("select count(*)::text n from payments where reference = 'pay_old_req'")).toBe("1");
+    // Each of the redefined functions still works without the request branch.
+    const store = new InvoiceStore(pgliteRpc(db));
+    expect(await store.receipt("pay_old_req")).toMatchObject({ payment: { reference: "pay_old_req" }, invoice: null });
+    expect(Object.keys((await store.receipt("pay_old_req")) ?? {})).not.toContain("payment_request");
+    await db.close();
+  });
+
+  it("is safe to apply to a fresh database in order and leaves the shared payment engine working", async () => {
+    const db = await createDb();
+    await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
+    const created = await as<{ r: { rejected?: string; reference?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify(newPayment({ reference: "pay_after_drop", recipient_wallet_address: RECIPIENT }))]);
+    expect(created[0].r.rejected).toBeUndefined();
+    expect(created[0].r.reference).toBe("pay_after_drop");
+    await db.close();
+  });
+});
+
+describe("database invoice status guard", () => {
+  let dbp: Promise<PGlite> | null = null;
+  const getDb = () => (dbp ??= (async () => {
+    const db = await createDb();
+    await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
+    return db;
+  })());
+  const invoice = async (ref: string, status: string) => {
+    const db = await getDb();
+    await as(db, svc, "insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code, settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, status, expires_at) values ($1, $2, 'x', 1000, 'USD', 1000000, 995000, $3, now() + interval '1 day')", [ref, IDS.recipient, status]);
+  };
+  const setStatus = async (ref: string, status: string) => {
+    const db = await getDb();
+    await as(db, svc, "update invoices set status = $2 where reference = $1", [ref, status]);
+  };
+
+  it("invoice_transition_allowed matches the TypeScript map for every pair", async () => {
+    const db = await getDb();
+    for (const from of INVOICE_STATUSES) {
+      for (const to of INVOICE_STATUSES) {
+        const rows = await as<{ ok: boolean }>(db, svc, "select public.invoice_transition_allowed($1, $2) as ok", [from, to]);
+        expect(rows[0].ok, `${from} -> ${to}`).toBe(invoiceTransitionAllowed(from, to));
+      }
+    }
+  });
+
+  it("rejects transitions outside the map", async () => {
+    await invoice("inv_g_cancelled", "open");
+    await setStatus("inv_g_cancelled", "cancelled");
+    await expect(setStatus("inv_g_cancelled", "open")).rejects.toThrow(/invalid invoice transition/);
+    await invoice("inv_g_draft", "draft");
+    await expect(setStatus("inv_g_draft", "processing")).rejects.toThrow();
+    await invoice("inv_g_open", "open");
+    await expect(setStatus("inv_g_open", "draft")).rejects.toThrow();
+    await setStatus("inv_g_open", "expired");
+    await expect(setStatus("inv_g_open", "open")).rejects.toThrow(/invalid invoice transition/);
+  });
+
+  it("allows the normal lifecycle: draft to open to processing and back to open", async () => {
+    await invoice("inv_g_life", "draft");
+    await setStatus("inv_g_life", "open");
+    await setStatus("inv_g_life", "processing");
+    await setStatus("inv_g_life", "open");
+    await setStatus("inv_g_life", "cancelled");
+  });
+
+  it("allows only one confirmed payment per invoice", async () => {
+    const db = await getDb();
+    const idx = await db.query<{ indexdef: string }>("select indexdef from pg_indexes where indexname = 'payments_one_confirmed_per_invoice'");
+    expect(idx.rows[0].indexdef).toMatch(/UNIQUE/i);
+    expect(idx.rows[0].indexdef).toMatch(/payment_status = 'confirmed'/);
+  });
+
+  it("the invoice recipient snapshot and merchant only creation are enforced by the database", async () => {
+    const db = await getDb();
+    await invoice("inv_g_snap", "open");
+    await expect(as(db, svc, "update invoices set recipient_wallet_address = 'Other' where reference = 'inv_g_snap'")).rejects.toThrow(/cannot change/);
+    await expect(invoice("inv_g_personal", "open").then(() => as(db, svc, "insert into invoices (reference, merchant_user_id, description, amount_minor, currency_code, settlement_target_usdc_base_units, minimum_settlement_usdc_base_units, expires_at) values ('inv_g_p2', $1, 'x', 1, 'USD', 1, 1, now())", [IDS.payer]))).rejects.toThrow(/merchant/);
+  });
+});

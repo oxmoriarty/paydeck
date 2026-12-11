@@ -196,7 +196,10 @@ describe("settle_payment", () => {
   it("does not settle onto a cancelled invoice", async () => {
     const inv = await seedInvoice(db, "inv_cancelled");
     const ref = await submittedForInvoice(inv);
+    // Legacy or corrupted state: the transition guard would refuse this, so it is bypassed to prove settlement still refuses.
+    await db.exec("alter table invoices disable trigger invoices_transition_guard");
     await as(db, svc, "update invoices set status = 'cancelled' where id = $1", [inv]);
+    await db.exec("alter table invoices enable trigger invoices_transition_guard");
     expect((await store.settle(ref, 1_000_000n))?.outcome).toBe("invoice_conflict");
   });
 

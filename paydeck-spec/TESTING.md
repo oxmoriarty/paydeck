@@ -37,7 +37,8 @@
 - Merchant invoice creation and guest checkout.
 - Permanent receive QR.
 - Invoice QR/payment link.
-- Payment request creation and completion.
+- Normal Pay by username and QR (no payment request feature exists).
+- Removal of Payment Requests: `tests/unit/payment-requests-removed.test.ts` (repo scan, removed routes and files, order schema, status model and labels, expiry options, tolerance and minimum), `tests/integration/payment-requests-removal.test.ts` (migration applies on data that references requests, request objects are gone by `information_schema` and `pg_proc`, invoice transition map matches SQL for every pair, invalid transitions rejected, one confirmed payment per invoice, snapshot immutability, merchant only creation).
 - Underpaid invoice behavior.
 - Overpayment behavior.
 - Full and partial refund.
@@ -77,13 +78,12 @@ Do not publish secrets or unnecessary personal information in test evidence.
 ## Phase 6 verification and settlement tests
 
 - `tests/unit/tx-evidence.test.ts`: SOL input from evidence, fee and ATA rent separation, over-authorization, unrelated and hidden transfers, missing metadata, wrong signer, mint and recipient, SPL equivalents.
-- `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, request zero tolerance, BigInt range, bps parsing.
+- `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, BigInt range, bps parsing.
 - `tests/unit/rpc-fallback.test.ts`: fallback only on unreachable or non-2xx primary.
-- `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices and requests, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
+- `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
 - `tests/unit/retry-policy.test.ts`: backoff values 30 to 3600 and cap, determinism, `bearerMatches` (constant time compare, disabled when unset or short).
 - `tests/integration/reconcile-retries.test.ts` (PGlite): immediate success, tx not yet available, not finalized, temporary RPC failure, repeated attempts with exact backoff, simulated restart (new store and deps, state only in the database), scheduled recovery, opportunistic processing, bounded batch, duplicate concurrent scheduler runs, lease expiry, resolved payments excluded, permanent failure to Requires Review, exhaustion to Requires Review, attempt log access (service role only, append only), unauthorized and authorized endpoint calls.
 - `tests/integration/invoice-drafts.test.ts` (PGlite): draft creation, rejection of other start states, drafts not payable (service and SQL), guest and payer see not found, publish validation and transition, settlement recomputed and expiry started at publish, no expiry while draft, normal expiry after publish, cancel from draft, RLS read isolation, no return to draft, upgrade over existing rows (migration applied on seeded data).
-- `tests/integration/token-requests.test.ts` (PGlite, fake CoinGecko with a test clock): base unit and USDC conversion math, fiat default unchanged, token request creation (exact base units, CoinGecko symbol, no stored price), legacy USDC and USDC mint need no price, unsupported token with reasons, unknown token, CoinGecko down fails closed, precision and zero amounts, schema rules, database denomination constraint, order through the shared engine with Jupiter called only for the swap, price rise and drop at payment start, token ineligible after creation, stale price (usable window and beyond), decimals mismatch, expired request, no Jupiter call when CoinGecko is down, zero tolerance settlement (exact Paid, one unit short Underpaid terminal), no second payment while one is in flight.
 - `tests/integration/wallet-replacement.test.ts` (PGlite, real ed25519 test keypairs): success with challenge consumed and audit row, reused challenge, invalid signature, wrong domain and nonce, expired challenge (service and SQL), wallet linked to another account (challenge left unspent), challenge for another account or address, client roles cannot call `replace_wallet`, direct update, insert and delete by clients denied, service role cannot change `address` or `user_id` outside the function, historical payment rows byte for byte unchanged. Unauthenticated and unverified checks are in the route code (session and email checks) and are not covered by an HTTP level test because routes need a live Supabase session; this is a gap.
 - `tests/integration/admin-review.test.ts` (PGlite): admin lookup (enabled, disabled, merchant), admin functions reject non admins, RLS and grants block merchants and anon, queue and detail contents, decision schema, Unresolved and Suspicious audit rows, Verified successful settling through the shared path, insufficient evidence and RPC outage staying in Requires Review, Verified failed (permanent, contradicted by chain, RPC down), invalid transitions, database refusal to record Paid without verification, audit constraints, audit immutability (update, delete, truncate).
 - `tests/unit/admin-routes.test.ts`: anonymous and non admin get 404 on every admin route and page, cross site POST refused, strict body validation.
@@ -113,7 +113,7 @@ Do not publish secrets or unnecessary personal information in test evidence.
 
 - Tolerance: 100 bps accepted, 101 and 10000 rejected in the parser, `config:check` and `minimumFor`; the largest tolerance never accepts less than 99%.
 - Admin Verified failed: the invoice stays `processing`, release needs the second step and an explanation, a non-admin cannot release, a system-failed payment still releases its invoice, the audit row and the failure roll back together, unrecorded re-verifications are listed.
-- Request settlement after `expires_at` while the payment is in flight still marks the request Paid.
+- Invoice settlement after `expires_at` while the payment is in flight still marks the invoice Paid.
 - Retry window is longer than 24 hours (`retry-policy.test.ts`). `recent-auth.test.ts` covers the sign-in freshness rule.
 - **Concurrency limit:** the claim, lease and settle tests run on a single-connection PGlite, so `Promise.all` calls are serialized. They prove the logic, not `for update` lock contention. Before launch, run the claim and settle checks against a real Postgres (a staging Supabase project) with parallel connections, and record the result in HANDOFF.md. Not done here.
 - **Fixtures:** `tx-evidence` tests use hand-built parsed transactions. Real public Jupiter transactions are now in `tests/fixtures/jupiter-mainnet/public-historical` (see "Jupiter fixtures and verifier validation" below). They are not Paydeck payments.

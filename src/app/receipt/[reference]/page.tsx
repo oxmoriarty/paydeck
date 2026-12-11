@@ -62,12 +62,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
               )}
             </>
           )}
-          {r.payment_request?.description && (
-            <>
-              <dt className="text-muted">Note</dt>
-              <dd>{r.payment_request.description}</dd>
-            </>
-          )}
           <dt className="text-muted">Status</dt>
           <dd className="capitalize">{p.payment_status.replace("_", " ")}</dd>
           {p.finalized_at && (

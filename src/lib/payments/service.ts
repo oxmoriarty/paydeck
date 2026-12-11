@@ -71,7 +71,7 @@ export const newReference = () => `pay_${randomBytes(18).toString("base64url")}`
 // Order creation
 // ---------------------------------------------------------------------------
 
-/** A payment that must deliver at least `minimumUsdcBaseUnits` (an invoice or a payment request). */
+/** A payment that must deliver at least `minimumUsdcBaseUnits` (an invoice). */
 export interface Requirement {
   minimumUsdcBaseUnits: bigint;
   targetUsdcBaseUnits: bigint;
@@ -87,7 +87,6 @@ export interface CreateOrderInput {
   idempotencyKey: string;
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
-  paymentRequestId?: string;
   requirement?: Requirement;
 }
 
@@ -99,7 +98,7 @@ export interface OrderCreated {
   transaction: string | null;
   requestId: string | null;
   quote: QuoteBreakdown | null;
-  /** Present for invoice and request orders. */
+  /** Present for invoice orders. */
   requirement?: RequirementCheck;
 }
 
@@ -119,7 +118,7 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
 
   const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
   const hash = sha256(
-    JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString(), input.invoiceId ?? null, input.paymentRequestId ?? null]),
+    JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString(), input.invoiceId ?? null]),
   );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
   if (!claim.created) {
@@ -254,7 +253,6 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     recipient_user_id: input.recipient.userId,
     recipient_wallet_address: input.recipient.wallet,
     invoice_id: input.invoiceId ?? null,
-    payment_request_id: input.paymentRequestId ?? null,
     input_mint: input.inputMint,
     input_token_program: inputProgram,
     input_amount_base_units: amount,
@@ -272,7 +270,7 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     });
   } catch (e) {
     if (e instanceof StoreError && e.code === "rejected") {
-      return fail(409, "target_unavailable", e.detail === "request_unavailable" ? "This request can no longer be paid." : "This invoice can no longer be paid.");
+      return fail(409, "target_unavailable", "This invoice can no longer be paid.");
     }
     throw e;
   }
@@ -367,7 +365,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     throw e;
   }
   if (submitted?.blocked) {
-    // Another attempt holds the invoice or request, or it expired or was cancelled. Nothing was sent to Jupiter.
+    // Another attempt holds the invoice, or it expired or was cancelled. Nothing was sent to Jupiter.
     await store.transition(payment.reference, ["awaiting_signature"], "failed", "order_blocked", { failureCode: "order_blocked", meta: { reason: submitted.blocked } });
     await release();
     return fail(409, "target_unavailable", failureText("order_blocked") ?? "This payment can no longer be submitted.");

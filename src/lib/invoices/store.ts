@@ -1,5 +1,5 @@
 import type { DbRpc } from "../payments/store";
-import type { ActivityItem, InvoiceRow, PaymentRequestRow, ReceiptView, SalesView } from "./types";
+import type { ActivityItem, InvoiceRow, ReceiptView, SalesView } from "./types";
 
 export interface NewInvoice {
   reference: string;
@@ -16,20 +16,6 @@ export interface NewInvoice {
   expiry_seconds?: number;
   /** Defaults to open. */
   status?: "open" | "draft";
-}
-
-export interface NewPaymentRequest {
-  reference: string;
-  requester_user_id: string;
-  payer_username: string | null;
-  amount_value: string;
-  currency_code: string;
-  amount_mode: "fiat" | "token";
-  token_mint?: string | null;
-  token_decimals?: number | null;
-  token_amount_base_units?: string | null;
-  description: string | null;
-  expires_at: string;
 }
 
 export type PublishOutcome = "published" | "not_draft" | "missing_wallet" | "invalid" | "not_found";
@@ -61,15 +47,6 @@ export class InvoiceStore {
       outcome: PublishOutcome;
       invoice?: InvoiceRow;
     };
-  }
-  async createRequest(input: NewPaymentRequest): Promise<PaymentRequestRow> {
-    return (await this.rpc("create_payment_request", { p: input })) as PaymentRequestRow;
-  }
-  async getRequest(reference: string): Promise<PaymentRequestRow | null> {
-    return ((await this.rpc("get_payment_request", { p_reference: reference })) as PaymentRequestRow | null) ?? null;
-  }
-  async listRequests(userId: string, limit = 50): Promise<PaymentRequestRow[]> {
-    return (await this.rpc("list_payment_requests", { p_user: userId, p_limit: limit })) as PaymentRequestRow[];
   }
   async upgradeToMerchant(userId: string, businessName: string) {
     return (await this.rpc("upgrade_to_merchant", { p_user: userId, p_business_name: businessName })) as {

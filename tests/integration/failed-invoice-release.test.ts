@@ -99,11 +99,13 @@ async function inReview(): Promise<{ ref: string; sig: string }> {
 const raw = async (sql: string, params: unknown[] = []) => {
   await db.exec("alter table payments disable trigger payments_guard");
   await db.exec("alter table invoices disable trigger invoices_settlement_guard");
+  await db.exec("alter table invoices disable trigger invoices_transition_guard");
   try {
     return await db.query(sql, params);
   } finally {
     await db.exec("alter table payments enable trigger payments_guard");
     await db.exec("alter table invoices enable trigger invoices_settlement_guard");
+    await db.exec("alter table invoices enable trigger invoices_transition_guard");
   }
 };
 

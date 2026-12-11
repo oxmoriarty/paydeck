@@ -4,15 +4,15 @@ import { orderRequestSchema } from "@/lib/payments/schemas";
 import { createTargetOrder, type OrderTarget } from "@/lib/payments/targets";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { PaymentsNotConfigured, walletForUser } from "@/server/payments";
-import { directory, targetDeps } from "@/server/invoices";
+import { targetDeps } from "@/server/invoices";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { CoinGeckoError } from "@/lib/market/coingecko-client";
 import { logError } from "@/lib/log";
 
 /**
- * Creates a Jupiter order for a signed in payer. The target is a server issued reference (recipient,
- * invoice or payment request). The destination wallet is always resolved here from trusted data.
+ * Creates a Jupiter order for a signed in payer. The target is a server issued reference (recipient
+ * or invoice). The destination wallet is always resolved here from trusted data.
  */
 export async function POST(request: Request) {
   const env = serverEnv();
@@ -27,17 +27,14 @@ export async function POST(request: Request) {
 
   const payer = await walletForUser(user.id);
   if (!payer) return json({ error: "wallet_required", message: "Verify your wallet before paying." }, 403);
-  const me = await directory.byUserId(user.id);
 
   const target: OrderTarget = d.recipientReference
     ? { kind: "recipient", reference: d.recipientReference }
-    : d.invoiceReference
-      ? { kind: "invoice", reference: d.invoiceReference }
-      : { kind: "request", reference: d.paymentRequestReference as string };
+    : { kind: "invoice", reference: d.invoiceReference as string };
 
   try {
     const result = await createTargetOrder(targetDeps(), {
-      payer: { userId: payer.userId, wallet: payer.wallet, username: me?.username ?? null },
+      payer: { userId: payer.userId, wallet: payer.wallet },
       target,
       inputMint: d.inputMint,
       inputAmountBaseUnits: BigInt(d.inputAmountBaseUnits),

@@ -54,7 +54,7 @@ Do not add every section merely to fill space. Keep the page focused and concise
 Suggested navigation:
 - Home / Overview
 - Pay
-- Request
+- Receive
 - Activity
 - Invoices (Merchant only)
 - Sales (Merchant only)
@@ -82,7 +82,7 @@ Avoid redundant navigation and excessive dashboard cards.
 - Generic credential errors to avoid enumeration.
 
 ### Personal home
-- Clear primary actions: Pay, Request, Receive.
+- Clear primary actions: Pay, Receive.
 - Wallet connection state and safe balance summary if implemented.
 - Recent verified activity only.
 - Avoid fake portfolio charts or unnecessary trading analytics.
@@ -94,11 +94,6 @@ Avoid redundant navigation and excessive dashboard cards.
 - Quote review with USDC output and fee breakdown.
 - Wallet signing and transaction state.
 - Final verified receipt.
-
-### Request
-- Amount, currency, optional description, optional payer username, expiry.
-- Shareable request link/QR.
-- Clear pending, paid, expired, and cancelled states.
 
 ### Receive
 - Permanent username receive QR.

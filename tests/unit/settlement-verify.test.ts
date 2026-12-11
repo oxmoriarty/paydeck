@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { evaluateSettlement, minimumFor, parseToleranceBps } from "@/lib/invoices/settlement";
-import { REQUEST_TOLERANCE_BPS } from "@/lib/invoices/service";
 
 const TARGET = 1_000_000n;
 
@@ -32,10 +31,6 @@ describe("evaluateSettlement (shared by invoices and requests, BigInt base units
     expect(evaluateSettlement(TARGET, 999_999n, 0).outcome).toBe("underpaid");
     expect(evaluateSettlement(TARGET, 1n, 100).outcome).toBe("underpaid");
     expect(() => minimumFor(TARGET, 10_000)).toThrow("invalid_tolerance");
-  });
-  it("payment requests use zero tolerance regardless of the invoice setting", () => {
-    expect(REQUEST_TOLERANCE_BPS).toBe(0);
-    expect(evaluateSettlement(TARGET, 999_999n, REQUEST_TOLERANCE_BPS).outcome).toBe("underpaid");
   });
   it("handles amounts beyond 2^53 exactly", () => {
     const big = 9_007_199_254_740_993n * 1_000_000n;

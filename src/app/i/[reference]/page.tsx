@@ -37,8 +37,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
           <dd>{inv.description}</dd>
           <dt className="text-muted">Amount</dt>
           <dd className="tabular-nums">{formatMinor(inv.amountMinor, inv.currency)}</dd>
-          <dt className="text-muted">Merchant receives</dt>
-          <dd className="tabular-nums">at least {usdc(inv.settlementTargetUsdcBaseUnits)}</dd>
+          <dt className="text-muted">Amount due</dt>
+          <dd className="tabular-nums">{usdc(inv.settlementTargetUsdcBaseUnits)}</dd>
+          <dt className="text-muted">Minimum accepted</dt>
+          <dd className="tabular-nums">{usdc(inv.minimumAcceptableUsdcBaseUnits)}</dd>
           <dt className="text-muted">Status</dt>
           <dd>{inv.statusLabel}</dd>
           <dt className="text-muted">Expires</dt>

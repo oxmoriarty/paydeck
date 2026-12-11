@@ -54,7 +54,6 @@ Request:
 {
   "recipientReference": "server-issued-reference",
   "invoiceReference": null,
-  "paymentRequestReference": null,
   "inputMint": "mint-address",
   "inputAmountBaseUnits": "integer-string",
   "currency": "NGN",
@@ -86,7 +85,7 @@ Phase 6 (retries): the call goes through the same atomic claim and persisted bac
 ### `GET|POST /api/internal/payments/reconcile`
 Scheduled backup. Requires `Authorization: Bearer <RECONCILE_SECRET>` (or `CRON_SECRET`), compared in constant time on SHA-256 digests, secrets under 24 characters are never accepted. Unauthorized: 403 with no work done. Any body or client supplied status is ignored. Processes at most 25 due payments (`submitted` or `confirming`, `reconcile_state = pending`, `next_retry_at` due, no live lease) plus expired unsigned orders, then refunds. Response: `{ payments: { found, ran, skipped, resolved, retry, review, expiredUnsigned }, refunds }`. Safe to call repeatedly and concurrently.
 
-Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices and requests. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`. A payment request settled below its minimum has request status `underpaid`.
+Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`.
 
 ## Invoices
 
@@ -106,19 +105,6 @@ Guest-capable invoice order endpoint. Server resolves merchant recipient wallet 
 
 ### `POST /api/invoices/:reference/cancel`
 Merchant owner only. Cannot cancel a payment already submitted without reconciliation. A `draft` can be cancelled.
-
-## Payment requests
-
-### `POST /api/payment-requests`
-Authenticated account creates request with amount, denomination, description, optional payer username, and expiry. Strict body (unknown keys rejected):
-- Fiat (default): `{ amountMode: "fiat", currency: "NGN"|"USD"|"EUR", amount }`.
-- Token: `{ amountMode: "token", tokenMint, amount }`. `amount` is in major units of the token and may not have more fractional digits than the token has decimals. The server reads decimals from the chain (RPC inspection), the symbol, eligibility and price from CoinGecko, and stores the quantity as exact integer base units. The client never supplies a symbol, price or decimals. The legacy USDC request `{ amountMode: "token", currency: "USDC", amount }` (or `tokenMint` equal to the USDC mint) needs no price.
-- Token requests require an eligible token and a fresh CoinGecko price (not the cached `usable` window). Errors: `503 market_unavailable` (CoinGecko or mint inspection unavailable, fails closed), `422 token_ineligible` with `reasons[]` (for example `LIQUIDITY_BELOW_MIN`, `PRICE_STALE`), `422 invalid_amount`.
-- Response `201`: `{ request, link, pricing? }`. `request` includes `tokenMint`, `tokenDecimals` and `tokenAmountBaseUnits` (string) for token requests. `pricing` (`targetUsdcBaseUnits`, `priceUsd` scaled by 1e18, `fetchedAt`) is indicative only. The price is not stored on the request.
-- When a payer starts a payment (`POST /api/payments/order` with `paymentRequestReference`) eligibility and the CoinGecko price are checked again and the USDC owed is recomputed. A price rise that leaves the quote below the new minimum returns `422 amount_below_requirement`; a price drop lowers what is owed. The same `token_ineligible` and `market_unavailable` errors apply.
-
-### `GET /api/payment-requests/:reference`
-Returns request details to requester and intended payer according to access rules.
 
 ## Refunds
 

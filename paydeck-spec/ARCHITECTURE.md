@@ -13,7 +13,7 @@
 - Next.js server-side API routes or equivalent server-only application layer.
 - Authentication/session validation.
 - Username resolution.
-- Invoice and payment-request lifecycle.
+- Invoice lifecycle (Merchant Invoices) and the shared payment engine used by Normal Pay.
 - CoinGecko market-data adapter.
 - Jupiter order/execute adapter.
 - Wallet challenge creation and verification.

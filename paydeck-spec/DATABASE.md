@@ -46,22 +46,6 @@ Wallet recovery (migration `20261223000000`). `wallet_challenges.purpose` also a
 
 Only merchant accounts may access merchant profile records. Keep collected data minimal.
 
-### `payment_requests`
-- `id uuid primary key`
-- `reference text not null unique`
-- `requester_user_id uuid not null references profiles(id)`
-- `payer_username text null`
-- `amount_value numeric(38, 18) not null`
-- `currency_code text not null`
-- `amount_mode text not null check in ('fiat','token')`
-- `token_mint text null`, `token_decimals smallint null`, `token_amount_base_units numeric(39, 0) null` (migration `20261218000000_phase6_token_requests.sql`). Token requests for a specific mint store the exact requested quantity in base units; the USDC owed is never stored on the request.
-- `description text null`
-- `expires_at timestamptz not null`
-- `status text not null`
-- `created_at`, `updated_at`
-
-Constraint `payment_requests_denomination_valid` allows exactly: fiat (NGN, USD, EUR, no token fields); legacy USDC token request (`currency_code = 'USDC'`, no token fields); token request (valid base58 `token_mint`, `token_decimals` 0 to 18, `token_amount_base_units > 0`, `currency_code` a 1 to 16 character display symbol supplied by CoinGecko). Eligibility and price rules are enforced in server logic, not SQL. `request_json` returns `token_amount_base_units` as text.
-
 ### `invoices`
 - `id uuid primary key`
 - `reference text not null unique`
@@ -81,7 +65,7 @@ Draft invoices (Phase 6): `status = 'draft'` is private to the merchant. It is c
 
 `amount_minor` must use the appropriate currency exponent and be interpreted through a currency utility. Settlement values are stored in USDC base units with exact arithmetic. The minimum comes from `INVOICE_SETTLEMENT_TOLERANCE_BPS` (approved default 50, D-06) at creation, and the tolerance used is stored in `settlement_tolerance_bps`.
 
-Phase 6 additions (migration `20261215000000`): `invoices.settlement_tolerance_bps integer null (0..10000 in this migration, tightened to 0..100 by `20261221000000`)`; `payment_requests.status` also allows `underpaid`; `payments.required_target_usdc_base_units` and `required_minimum_usdc_base_units numeric(38,0) null` (server derived at order time for invoice and request payments, never from the client); `payments.settlement_evidence jsonb null` (expected, actual, tolerance, minimum, result, verification evidence); a unique index allowing one confirmed payment per payment request. `settle_payment` applies the minimum to requests as well as invoices and returns `minimum_unknown` (Requires Review) for a request payment without a stored minimum.
+Phase 6 additions (migration `20261215000000`): `invoices.settlement_tolerance_bps integer null (0..10000 in this migration, tightened to 0..100 by `20261221000000`)`; `payments.required_target_usdc_base_units` and `required_minimum_usdc_base_units numeric(38,0) null` (server derived at order time for invoice payments, never from the client); `payments.settlement_evidence jsonb null` (expected, actual, tolerance, minimum, result, verification evidence). `settle_payment` applies the invoice minimum to the measured on-chain USDC.
 
 ### `payments`
 - `id uuid primary key`
@@ -91,7 +75,6 @@ Phase 6 additions (migration `20261215000000`): `invoices.settlement_tolerance_b
 - `recipient_user_id uuid null references profiles(id)`
 - `recipient_wallet_address text not null`
 - `invoice_id uuid null references invoices(id)`
-- `payment_request_id uuid null references payment_requests(id)`
 - `input_mint text not null`
 - `input_token_program text not null`
 - `input_amount_base_units numeric(38,0) null`
@@ -185,7 +168,6 @@ Implement and test policies; these are behavioral requirements, not copy-paste S
 - Merchant profiles: public checkout may read approved public business display fields; owner can manage their own profile.
 - Invoices: merchant owner can create/read/update their own invoices. Public invoice checkout reads only a safe projection for a valid invoice reference. Guests cannot query arbitrary invoice rows.
 - Payments: payer and recipient may see appropriately scoped payment details. Guest payment lookup is via unguessable reference and safe projection. Do not expose other users' history.
-- Payment requests: requester owns and manages their requests; intended payer may access only the request addressed to them or a public reference designed for that purpose.
 - Refunds: merchant owner can view/create refund requests for their own original payments. Recipient can see relevant refund status.
 - Wallet challenges: never directly accessible to ordinary clients.
 - Eligibility snapshots: read through server-side API; do not expose provider secrets.
@@ -219,7 +201,13 @@ Review follow-up migration `20261221000000_phase6_review_followups.sql`: `invoic
 
 Final hardening migration `20261222000000_final_hardening_failed_invoice_release.sql`: `payment_review_decisions.action` also allows `invoice_released`. New service role only function `admin_release_failed_invoice(admin, reference, signature, expected_version, reason, evidence)` returns `released`, `already_released`, `rejected` (with a reason) or `not_found`. It locks the payment, the invoice and the invoice's other payments, requires conclusive finalized failure evidence for the stored signature and an unchanged `payments.updated_at`, never writes paid and never moves `expires_at`. A `requires_review` payment becomes `failed` (`onchain_failure`); an admin closed payment keeps `admin_verified_failed`. Events: `admin_failed_invoice_released`, `admin_failed_invoice_release_rejected`.
 
-Recipient snapshot (migration `20261224000000_final_hardening_recipient_snapshot.sql`): `invoices.recipient_wallet_address` and `payment_requests.recipient_wallet_address` (text, null for drafts and for owners without a wallet). Triggers `invoices_recipient_snapshot` and `payment_requests_recipient_snapshot` set it from `wallets` on insert (any client value is overwritten), on publish for drafts, and reject every later change. `payments_recipient_snapshot` (before insert on `payments`) requires `recipient_wallet_address` of an invoice or request payment to equal the snapshot. `invoice_json.merchant_wallet` and `request_json.requester_wallet` return the snapshot (a draft returns the live wallet until published). Existing rows were backfilled from the current wallet. `admin_release_held_invoice` was dropped; `admin_release_failed_invoice` is the only release path and needs finalized failure evidence.
+Recipient snapshot (migration `20261224000000_final_hardening_recipient_snapshot.sql`): `invoices.recipient_wallet_address` (text, null for drafts and for owners without a wallet). Trigger `invoices_recipient_snapshot` sets it from `wallets` on insert (any client value is overwritten), on publish for drafts, and reject every later change. `payments_recipient_snapshot` (before insert on `payments`) requires `recipient_wallet_address` of an invoice payment to equal the snapshot. `invoice_json.merchant_wallet` returns the snapshot (a draft returns the live wallet until published). Existing rows were backfilled from the current wallet. `admin_release_held_invoice` was dropped; `admin_release_failed_invoice` is the only release path and needs finalized failure evidence.
+
+Consolidation migration `20261229000000_remove_payment_requests.sql` (a new forward migration, applied by hand like the others; nothing earlier was edited):
+- Drops the standalone Payment Requests feature with no data preserved: table `payment_requests` (with its policies, indexes, triggers), column `payments.payment_request_id` (with its foreign key and indexes), and the functions `create_payment_request`, `get_payment_request`, `list_payment_requests`, `request_json`, `snapshot_request_recipient`. Existing payments stay as ordinary payments.
+- Redefines, without any request branch, the functions that mentioned requests: `guard_payment_update`, `enforce_payment_recipient_snapshot`, `sync_after_payment_update`, `create_payment`, `record_submission`, `settle_payment`, `payment_receipt`, `admin_review_queue`, `admin_review_detail`. Admin review `payment_type` is now `invoice` or `username`.
+- Adds `invoice_transition_allowed(from, to)` and trigger `invoices_transition_guard`: draft goes to open or cancelled; open goes to processing, expired, cancelled, paid or underpaid; processing goes to open, expired, paid or underpaid; paid, underpaid, expired and cancelled are final. The TypeScript map `INVOICE_TRANSITIONS` in `src/lib/invoices/types.ts` is the single application definition and a test compares both for every pair. The stored code `open` is shown as Awaiting Payment.
+- Adds the unique partial index `payments_one_confirmed_per_invoice` (one successful transaction per invoice). Underpaid cannot be topped up because only an `open` invoice accepts a payment. Overpayment is recorded in `payments.settlement_evidence` (`actual_usdc`, `excess_usdc`) and `output_usdc_value`; the invoice recipient snapshot trigger stays as before.
 
 ## Migration audit (identifiers and ordering, 2026-12-28)
 

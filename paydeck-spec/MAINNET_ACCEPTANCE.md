@@ -45,14 +45,14 @@ Repeat for Phantom and Solflare (mandatory), then Jupiter Wallet, Backpack and T
 1. Create an invoice, save it as a draft first and confirm the pay link returns not found. Publish it.
 2. Pay it as a guest in a private window. Confirm the invoice moves Open, Processing, Paid, and the receipt page shows the evidence.
 
-## E. Payment request
+## E. Normal Pay
 
-1. Create a USDC request and pay it exactly. Confirm Paid.
-2. Create a token-denominated request only if the token is eligible in CoinGecko. Confirm the owed USDC is recomputed at payment start.
+1. Pay a Paydeck username with USDC and confirm Paid after finalization.
+2. Pay a username with another eligible token and confirm the recipient receives USDC.
 
 ## F. Underpayment
 
-1. Invoice tolerance is 50 bps: the minimum is the target minus 0.5 percent, rounded up. Pay an invoice below that minimum only if the route naturally produces it, or by using a payment request (zero tolerance) where a short route result is possible. Do not try to craft an underpayment by editing transactions: the signed transaction must equal the ordered one.
+1. Invoice tolerance is 50 bps: the minimum is the target minus 0.5 percent, rounded up. Pay an invoice below that minimum only if the route naturally produces it. Do not try to craft an underpayment by editing transactions: the signed transaction must equal the ordered one.
 2. Expected result: Underpaid, terminal, the invoice is consumed and cannot be topped up. If you cannot produce one safely, record `Not tested` with the reason.
 
 ## G. Duplicate signature
@@ -101,7 +101,7 @@ Fill in with `Pass`, `Fail` or `Not tested`, the date, the wallet version and th
 | USDC settlement | Not tested |
 | Finalized verification | Not tested |
 | Invoice (draft, publish, guest pay) | Not tested |
-| Payment request (USDC and token) | Not tested |
+| Normal Pay (username, USDC and token) | Not tested |
 | Underpayment | Not tested |
 | Duplicate signature | Not tested |
 | Ambiguous response reconciliation | Not tested |

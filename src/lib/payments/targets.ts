@@ -1,7 +1,5 @@
-import { requestRequirement, tokenFailure, type Failure, type InvoiceDeps } from "../invoices/service";
-import { TokenPricingError } from "../invoices/token-request";
-import type { InvoiceRow, PaymentRequestRow } from "../invoices/types";
-import { FxUnavailableError } from "../market/fx";
+import type { Failure, InvoiceDeps } from "../invoices/service";
+import type { InvoiceRow } from "../invoices/types";
 import { normalizeUsername } from "../validation/username";
 import { issueRecipientReference, verifyRecipientReference } from "./recipient-ref";
 import { createOrder, type OrderCreated, type PaymentDeps } from "./service";
@@ -69,12 +67,11 @@ export async function resolveRecipient(
 
 export type OrderTarget =
   | { kind: "recipient"; reference: string }
-  | { kind: "invoice"; reference: string }
-  | { kind: "request"; reference: string };
+  | { kind: "invoice"; reference: string };
 
 export interface TargetOrderInput {
   /** Null payer account means guest. Guests can only pay merchant invoices. */
-  payer: { userId: string | null; wallet: string; username?: string | null };
+  payer: { userId: string | null; wallet: string };
   target: OrderTarget;
   inputMint: string;
   inputAmountBaseUnits: bigint;
@@ -92,7 +89,7 @@ const INVOICE_MESSAGES: Record<string, string> = {
 
 /**
  * Resolves the destination from trusted server data and creates the order. The recipient wallet is
- * read again here: from the snapshot on an invoice or request, from the directory for a username payment. Nothing the client sends can choose a wallet.
+ * read again here: from the snapshot on an invoice, from the directory for a username payment. Nothing the client sends can choose a wallet.
  */
 export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInput): Promise<OrderCreated | Failure> {
   const base = { inputMint: input.inputMint, inputAmountBaseUnits: input.inputAmountBaseUnits, idempotencyKey: input.idempotencyKey };
@@ -120,38 +117,9 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
   // Everything below needs an account. Guests are limited to merchant invoices.
   if (input.payer.userId === null) return fail(401, "unauthorized", "Sign in to continue.");
 
-  if (input.target.kind === "recipient") {
-    const verified = verifyRecipientReference(deps.secret, input.target.reference, now);
-    if (!verified) return fail(422, "recipient_reference_invalid", "This recipient link expired. Look up the username again.");
-    const entry = await deps.directory.byUserId(verified.userId);
-    if (!entry || !entry.wallet) return RECIPIENT_UNAVAILABLE();
-    return createOrder(deps.payments, { ...base, payer: { userId: input.payer.userId, wallet: input.payer.wallet }, recipient: { userId: entry.userId, wallet: entry.wallet } });
-  }
-
-  const req: PaymentRequestRow | null = await deps.invoices.store.getRequest(input.target.reference);
-  if (!req) return fail(404, "request_not_found", "Request not found.");
-  if (req.status !== "pending" || Date.parse(req.expires_at) <= now) {
-    return fail(409, "request_unavailable", req.status === "paid" ? "This request is already paid." : "This request is no longer open.");
-  }
-  if (req.payer_username && normalizeUsername(req.payer_username) !== normalizeUsername(input.payer.username ?? "")) {
-    return fail(403, "request_not_for_you", "This request was sent to someone else.");
-  }
-  // The recipient was recorded when the request was created. A later wallet change does not redirect it.
-  const requesterWallet = req.requester_wallet;
-  if (!requesterWallet) return RECIPIENT_UNAVAILABLE();
-  let requirement;
-  try {
-    requirement = await requestRequirement(deps.invoices, req);
-  } catch (e) {
-    if (e instanceof FxUnavailableError) return fail(503, "rates_unavailable", "Exchange rates are unavailable right now. Try again shortly.");
-    if (e instanceof TokenPricingError) return tokenFailure(e);
-    throw e;
-  }
-  return createOrder(deps.payments, {
-    ...base,
-    payer: { userId: input.payer.userId, wallet: input.payer.wallet },
-    recipient: { userId: req.requester_user_id, wallet: requesterWallet },
-    paymentRequestId: req.id,
-    requirement,
-  });
+  const verified = verifyRecipientReference(deps.secret, input.target.reference, now);
+  if (!verified) return fail(422, "recipient_reference_invalid", "This recipient link expired. Look up the username again.");
+  const entry = await deps.directory.byUserId(verified.userId);
+  if (!entry || !entry.wallet) return RECIPIENT_UNAVAILABLE();
+  return createOrder(deps.payments, { ...base, payer: { userId: input.payer.userId, wallet: input.payer.wallet }, recipient: { userId: entry.userId, wallet: entry.wallet } });
 }

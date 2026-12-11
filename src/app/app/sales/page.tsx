@@ -27,7 +27,7 @@ export default async function SalesPage() {
           <dd className="tabular-nums">{s.paid_invoices}</dd>
           <dt className="text-muted">Underpaid invoices</dt>
           <dd className="tabular-nums">{s.underpaid_invoices}</dd>
-          <dt className="text-muted">Awaiting payment</dt>
+          <dt className="text-muted">Awaiting Payment</dt>
           <dd className="tabular-nums">{s.open_invoices}</dd>
           <dt className="text-muted">Drafts</dt>
           <dd className="tabular-nums">{s.draft_invoices}</dd>

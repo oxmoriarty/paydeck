@@ -36,7 +36,7 @@ export interface QueueItem {
   input_mint: string;
   input_amount_base_units: string | null;
   settlement_mint: string;
-  payment_type: "invoice" | "payment_request" | "username";
+  payment_type: "invoice" | "username";
   verification_status: string;
   review_reason: string | null;
   last_attempt_at: string | null;

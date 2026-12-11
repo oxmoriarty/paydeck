@@ -7,6 +7,8 @@ The application name is **Paydeck**. All agents must use this name consistently 
 
 ## Current project state
 
+- Checkpoint 1 (2026-12-29, branch `product-model-consolidation`): standalone Payment Requests are removed from code, UI, routes, tests, docs and the database (migration `20261229000000_remove_payment_requests.sql`, apply by hand after `20261228000000`). The product has Normal Pay and Merchant Invoices only. Invoice and payment statuses and transitions are defined once in TypeScript and enforced by the database. Verified locally on PGlite and a real Postgres (`npm run pg:test`). Not verified: any live Supabase, Jupiter, CoinGecko, RPC or wallet. See D-18 and CHANGELOG 2026-12-29.
+
 - This bundle is the approved specification baseline. The application was built on branch `build-paydeck` through Phase 5 (see `TASKS.md` and the Kiro sections below).
 - No credentials, API plan, RPC provider, hosted Supabase project, or live integration exists. Nothing has run against a live provider.
 - Phase 6 remediation (FEAT-001 to FEAT-009) is complete on this branch. Phases 7 and 8 are Not started in `TASKS.md`. Live, hosted Supabase, wallet and Mainnet checks remain untested (see the FEAT-009 checklist below).
@@ -102,7 +104,7 @@ For each handoff, record:
 - New migration is not applied to a live Supabase project.
 - D-03 SDK choice is still open. `@solana/addresses` is used only to derive ATAs. Wallet matrix (five wallets, desktop and mobile) is untested.
 - USDC input payments (a direct transfer) are rejected as unsupported. Jupiter cannot swap USDC to USDC.
-- Refunds, invoices, guest checkout and payment requests are Phase 4 and 5.
+- Refunds, invoices and guest checkout are Phase 4 and 5.
 
 **User needed steps before the Mainnet proof**
 1. Choose a no card RPC provider (D-02) and set `SOLANA_RPC_URL`. Set `SOLANA_USDC_MINT` and `SOLANA_USDC_TOKEN_PROGRAM` (values in `.env.example`). Optionally set `JUPITER_API_KEY` (free key at https://portal.jup.ag if available without a card), `PAYMENT_ORDER_EXPIRY_SECONDS`, and `RECONCILE_SECRET`.
@@ -240,11 +242,11 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 
 - Agent: Kiro (implementation sub-agent). Stage: Phase 4. Branch `build-paydeck`, local commit, not pushed.
 
-**Completed in code (PGlite integration tests and labelled doubles, none on Mainnet or hosted Supabase):** username recipient resolution with expiring references, Personal/Merchant payment combinations, payment requests with 15m/1h/24h/7d expiry, permanent receive QR and link (`/u/<username>`), merchant profile upgrade, invoices in NGN/USD/EUR with server computed integer target and minimum, invoice links and QR (`/i/<reference>`), guest checkout for merchant invoices only, one attempt locking at submission, Paid/Underpaid/overpaid settlement, merchant sales dashboard (`/app/sales`), receipts (`/receipt/<reference>`), activity (`/app/activity`).
+**Completed in code (PGlite integration tests and labelled doubles, none on Mainnet or hosted Supabase):** username recipient resolution with expiring references, Personal/Merchant payment combinations, permanent receive QR and link (`/u/<username>`), merchant profile upgrade, invoices in NGN/USD/EUR with server computed integer target and minimum, invoice links and QR (`/i/<reference>`), guest checkout for merchant invoices only, one attempt locking at submission, Paid/Underpaid/overpaid settlement, merchant sales dashboard (`/app/sales`), receipts (`/receipt/<reference>`), activity (`/app/activity`).
 
 **Tests run:** `npm run typecheck`, `npm run lint`, `npm test` (277 tests), `npm run build`. All passed. New: `tests/integration/phase4.test.ts` (34), `tests/unit/invoices-settlement.test.ts` (22). Fixtures are labelled. FX rates in tests are fixtures, not market data.
 
-**Concurrency design:** `record_submission` locks the payment row, then the invoice (or request) row, and refuses with `blocked` when the invoice is not open, expired, or already has an in flight or confirmed payment. The refused payment goes to `failed` (`order_blocked`) and nothing is sent to Jupiter. Triggers move the invoice open to processing on submission and back to open (or expired) if the only in flight payment fails. `settle_payment` (Phase 3) remains the second line of defense: a verified transfer that cannot be attached goes to `requires_review`. PGlite runs one connection, so truly parallel transactions were not exercised. Re-test with parallel connections on hosted Postgres.
+**Concurrency design:** `record_submission` locks the payment row, then the invoice row, and refuses with `blocked` when the invoice is not open, expired, or already has an in flight or confirmed payment. The refused payment goes to `failed` (`order_blocked`) and nothing is sent to Jupiter. Triggers move the invoice open to processing on submission and back to open (or expired) if the only in flight payment fails. `settle_payment` (Phase 3) remains the second line of defense: a verified transfer that cannot be attached goes to `requires_review`. PGlite runs one connection, so truly parallel transactions were not exercised. Re-test with parallel connections on hosted Postgres.
 
 **NOT verified:** any live payment, guest wallet flow in Phantom or Solflare, hosted Supabase RLS, CoinGecko live rates, QR scanning on devices.
 
@@ -256,7 +258,7 @@ Do not include seed phrases, private keys, SMTP credentials, API keys, session t
 - Clients can still insert an `invoices` row directly under the Phase 1 RLS policy (`invoices_insert_own`) with their own target and minimum. It only affects that merchant, but the supported path is `POST /api/invoices`. Recommend revoking the insert grant in Phase 5 hardening and updating the RLS tests.
 - Merchant initiated refunds are Phase 5. The receipt page states that a refund is a separate payment but no refund flow exists yet.
 - The stale invoice sweep is lazy (invoices and requests expire when read). `list_reconcilable_payments` still drives payment reconciliation. No scheduler exists (D-08).
-- Payment request `currency` in the order request body from API_CONTRACTS.md is not used. The fiat amount is derived from the request or invoice on the server.
+- `currency` in the order request body from API_CONTRACTS.md is not used. The fiat amount is derived from the invoice on the server.
 - Draft invoices are not implemented (D-11).
 - Wallet link (wallet replacement) is still not implemented.
 
@@ -337,28 +339,26 @@ Branch `build-paydeck` (PR #1, not pushed). Baseline before any Phase 6 change: 
 
 **Known defects (confirmed by reading the code)**
 1. SOL verification is incomplete. `analyzeFinalizedTransaction` in `src/lib/solana/verify-payment.ts` only checks that the payer's lamport balance dropped. It computes no input amount and does not cap it against the authorized input, so `inputSpentBaseUnits` is `null` for SOL and a larger than authorized spend is accepted. Lamport change also includes the network fee and ATA rent.
-2. Settlement minimum is applied to invoices only. `settle_payment` and the Phase 4 migration enforce `minimum_settlement_usdc_base_units` on invoices. Payment requests settle without an equivalent minimum.
-3. Statuses are plain `text` columns (`payment_status`, `verification_status`, invoice, request and refund `status`) with no check constraint or enum. Allowed values live only in the SQL transition map and in TypeScript.
+2. Settlement minimum is applied to invoices only. `settle_payment` and the Phase 4 migration enforce `minimum_settlement_usdc_base_units` on invoices. (Historical: the consolidation removed standalone Payment Requests, see D-18.)
+3. Statuses are plain `text` columns (`payment_status`, `verification_status`, invoice and refund `status`) with no check constraint or enum. Allowed values live only in the SQL transition map and in TypeScript.
 4. API_CONTRACTS.md has no request or response bodies for `POST /api/refunds`, `POST /api/refunds/:reference/verify` or the token eligibility response. The real contracts are in D-12 and the route code.
 5. `SOLANA_RPC_FALLBACK_URL` is in `.env.example` and DEPLOYMENT.md but is not read by `src/lib/env.ts` or `src/lib/solana/rpc.ts`.
 6. Wallet replacement is not implemented. `src/app/api/wallet/challenge/route.ts` and `verify/route.ts` return 501 for the wallet-link purpose.
 7. There is no admin review screen for payments or refunds in `Requires review`.
 8. The only scheduler is the daily `vercel.json` cron (`0 4 * * *`). Reconciliation after submit is not immediate and retries are not persisted.
-9. Draft invoices do not exist. Payment requests have no token-denominated (`currency`) amount.
+9. Draft invoices do not exist.
 10. Invoice tolerance defaults to 0 bps (`INVOICE_SETTLEMENT_TOLERANCE_BPS`), not the intended 50 bps.
 11. Refund wallet compatibility: refunds need `solana:signAndSendTransaction`, and the UI does not show the rent cost for a missing payer USDC account.
 
 **FEAT-002 resolution (Kiro, 2026-12-15 UTC): defects 1, 2, 5 and 10 are fixed.**
 - Defect 1: `src/lib/solana/tx-evidence.ts` computes the swap input from the finalized transaction (fee, recipient ATA rent, system program debits and inner instructions, token balances) and `verify-payment.ts` rejects an input above the order's authorized amount. Unexplained or unrelated debits are a mismatch. Missing fee, instructions or inner instructions, or an unparsed system instruction, is `insufficient_evidence` and goes to Requires Review, never Paid. SPL input gets the same checks (no other token leaving the payer, no SOL debit beyond fee and permitted rent).
-- Defect 2: migration `20261215000000_phase6_settlement_verification.sql` extends `settle_payment`. The minimum for a request is stored on the payment at order time (`required_*`, server derived) and compared with the measured on-chain USDC. A request below it becomes `underpaid` (new status). A request payment with no stored minimum goes to Requires Review.
+- Defect 2: migration `20261215000000_phase6_settlement_verification.sql` extends `settle_payment`. The minimum is stored on the payment at order time (`required_*`, server derived) and compared with the measured on-chain USDC. An invoice payment below it becomes `underpaid`.
 - Defect 5: `SOLANA_RPC_FALLBACK_URL` is wired for RPC reads only.
 - Defect 10: default 50 bps, validated 0 to 100.
 - Limits: a Jito tip or any other payer SOL transfer to an unrelated account is treated as a mismatch (Requires Review), which may need an operator decision on first Mainnet runs. Evidence parsing is verified only against hand built jsonParsed fixtures, not live Mainnet transactions. The fee payer is taken as the first account key; co-signers are not restricted because RFQ routers add their own signers.
 
 
 **FEAT-004 resolution (Kiro, 2026-12-17 UTC): defect 9 (drafts) is fixed.** Migration `20261217000000_phase6_invoice_drafts.sql`, `publishInvoice` in `src/lib/invoices/service.ts`, `POST /api/invoices/:reference/publish`, UI Save as draft and Publish. Decisions: a draft computes indicative settlement values at save time (rates must be available) and recomputes them at publish; the expiry window starts at publish; drafts never expire; guests see a draft as not found; publish requires a linked wallet. No draft editing (cancel and recreate). Verified on PGlite only.
-
-**FEAT-005 resolution (Kiro, 2026-12-18 UTC): defect 9 (token requests) is fixed.** Migration `20261218000000_phase6_token_requests.sql`, `src/lib/invoices/token-request.ts`, `POST /api/payment-requests` takes `tokenMint`. Decisions: the requester is still settled in USDC; the USDC owed is derived from the CoinGecko price and never stored on the request, so it is recomputed at creation (validation, indicative `pricing`) and at every payment start; only a `fresh` price (2 minutes) is accepted, a cached `usable` price is refused; decimals come from RPC mint inspection and must match the stored scale; the symbol shown comes from CoinGecko (the mint is shown on the pay page because symbols can be spoofed); the displayed owed amount on the pay page is informational and the order route is authoritative. A quote that no longer covers a risen price returns `amount_below_requirement`. Not verified live: CoinGecko responses are hand built fixtures and no Mainnet payment was made.
 
 **FEAT-006 resolution (Kiro, 2026-12-19 UTC): defect 6 (wallet replacement) is fixed.** Migration `20261219000000_phase6_wallet_replacement.sql`, routes `wallet/challenge` and `wallet/verify`, `src/server/repositories/wallets.ts`, `/app/settings`. Decisions: the `wallets` row serves as both connected and settlement wallet, so one update changes both; `replace_wallet` consumes the challenge itself so a failure never spends it; the guard trigger also blocks service role address edits outside the function (deletes stay allowed so account cascade works). Historical payment, refund and invoice snapshots are untouched. Limits: no old wallet proof, no security notification email (no SMTP), no HTTP level route test for unauthenticated or unverified callers, in flight payments keep the old snapshot, refunds of old payments still need the old wallet. Verified on PGlite only; no live wallet signature was tested.
 
@@ -398,7 +398,7 @@ Allowed statuses: Completed and tested / Implemented but external testing pendin
 | 1 | SOL verification fixed | Implemented but external testing pending | Input computed from on-chain evidence (`tx-evidence.ts`). Tested on hand built fixtures only, never on a real Mainnet transaction |
 | 2 | SOL input cap enforced | Completed and tested | Order's authorized input is the cap. Unit and PGlite tests. Real transaction shapes (Jito tips and similar) may need an operator decision |
 | 3 | SPL verification validated | Implemented but external testing pending | Fixtures only, no real SPL swap checked |
-| 4 | Payment request settlement verification | Completed and tested | `settle_payment`, zero tolerance, `underpaid` status. PGlite only |
+| 4 | Invoice settlement verification | Completed and tested | `settle_payment`, tolerance from `INVOICE_SETTLEMENT_TOLERANCE_BPS`, `underpaid` status. PGlite only |
 | 5 | Wallet replacement | Implemented but external testing pending | PGlite with real ed25519 test keys. No hosted Supabase session, no real wallet signature, no HTTP level test of unauthenticated routes |
 | 6 | Admin Review dashboard | Implemented but external testing pending | PGlite and mocked routes. UI never viewed in a browser |
 | 7 | Admin authorization and audit trail tested | Completed and tested | PGlite and route unit tests (non admin 404, append only audit). Hosted RLS not tested |

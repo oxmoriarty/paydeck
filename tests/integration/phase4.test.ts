@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
-import { createInvoice, createPaymentRequest } from "@/lib/invoices/service";
+import { createInvoice } from "@/lib/invoices/service";
 import { InvoiceStore } from "@/lib/invoices/store";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import type { UsdRates } from "@/lib/market/fx";
@@ -426,70 +426,6 @@ describe("expiry, cancellation and concurrency", () => {
     const inv2 = await invoices.getInvoice(inv.reference);
     expect(inv2?.status).toBe("paid");
     expect(inv2?.consumed_by_payment_id).toBe((await payments.get(first.payment.reference))?.id);
-  });
-});
-
-describe("payment requests", () => {
-  const request = async (over: Partial<Parameters<typeof createPaymentRequest>[1]> = {}) =>
-    ok(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: "payer", amountMode: "fiat", currency: "USD", amount: "5.00", description: "Lunch", ...over })).request;
-  const payReq = (reference: string, userId: string, wallet: string, username: string) =>
-    createTargetOrder(deps, { payer: { userId, wallet, username }, target: { kind: "request", reference }, inputMint: WSOL, inputAmountBaseUnits: 100_000_000n, idempotencyKey: key() });
-
-  it("supports the four expiry choices and a 24 hour default", async () => {
-    fresh();
-    const hours = async (expiry?: "15m" | "1h" | "24h" | "7d") => (Date.parse((await request({ expiry })).expires_at) - Date.now()) / 3_600_000;
-    expect(await hours()).toBeCloseTo(24, 1);
-    expect(await hours("15m")).toBeCloseTo(0.25, 1);
-    expect(await hours("1h")).toBeCloseTo(1, 1);
-    expect(await hours("7d")).toBeCloseTo(168, 0);
-  });
-
-  it("only the addressed payer can pay, the requester receives, and a paid request is single use", async () => {
-    fresh();
-    const req = await request();
-    expect(await payReq(req.reference, IDS.recipient, RECIPIENT, "shop")).toMatchObject({ ok: false, status: 403, error: "request_not_for_you" });
-    const r = ok(await payReq(req.reference, IDS.payer, PAYER, "payer"));
-    expect((await payments.get(r.payment.reference))).toMatchObject({ recipient_user_id: IDS.other, recipient_wallet_address: OTHER_WALLET, payment_request_id: req.id });
-    await submit(r, IDS.payer);
-    rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: PAYER, recipient: OTHER_WALLET, usdcAfter: "5000000" }));
-    ok(await reconcilePayment(deps.payments, r.payment.reference));
-    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
-    expect(await payReq(req.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, error: "request_unavailable" });
-  });
-
-  it("an expired request cannot be paid", async () => {
-    fresh();
-    const req = await request();
-    await as(db, svc, "update payment_requests set expires_at = now() - interval '1 second' where id = $1", [req.id]);
-    expect(await payReq(req.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, status: 409, error: "request_unavailable" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("expired");
-  });
-
-  it("enforces the requested amount like an invoice and validates input", async () => {
-    fresh();
-    const big = await request({ amount: "9.00" });
-    expect(await payReq(big.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, error: "amount_below_requirement" });
-    expect(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: null, amountMode: "fiat", currency: "BTC", amount: "1", description: null })).toMatchObject({ ok: false, error: "unsupported_currency" });
-    expect(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: null, amountMode: "token", currency: "USDC", amount: "0", description: null })).toMatchObject({ ok: false, error: "invalid_amount" });
-    const usdc = await request({ amountMode: "token", currency: "USDC", amount: "5" });
-    ok(await payReq(usdc.reference, IDS.payer, PAYER, "payer"));
-  });
-
-  it("an open link request (no named payer) can be paid by any signed in account, never by a guest", async () => {
-    fresh();
-    const req = await request({ payerUsername: null });
-    ok(await payReq(req.reference, IDS.recipient, RECIPIENT, "shop"));
-    expect(await createTargetOrder(deps, { payer: { userId: null, wallet: GUEST_WALLET }, target: { kind: "request", reference: req.reference }, inputMint: WSOL, inputAmountBaseUnits: 1n, idempotencyKey: key() })).toMatchObject({ ok: false, status: 401 });
-  });
-
-  it("RLS: the requester and addressed payer can read, an unrelated user cannot", async () => {
-    fresh();
-    const req = await request();
-    const read = (userId: string) => as(db, { role: "authenticated", userId }, "select reference from payment_requests where id = $1", [req.id]);
-    expect(await read(IDS.other)).toHaveLength(1);
-    expect(await read(IDS.payer)).toHaveLength(1);
-    expect(await read(IDS.recipient)).toHaveLength(0);
-    expect(await as(db, { role: "anon" }, "select 1 from payment_requests").catch(() => [])).toHaveLength(0);
   });
 });
 

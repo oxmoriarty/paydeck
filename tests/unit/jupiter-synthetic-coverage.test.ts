@@ -88,7 +88,7 @@ describe("SYNTHETIC: amounts, settlement minimum and Underpaid", () => {
       if (v.kind === "verified") expect(evaluateSettlement(target, v.actualUsdcBaseUnits, 50).outcome).toBe(outcome);
     }
   });
-  it("a payment request needs the full target (zero tolerance)", () => {
+  it("zero tolerance needs the full target", () => {
     expect(evaluateSettlement(5_000_000n, 4_999_999n, 0).outcome).toBe("underpaid");
   });
   it("a credit of zero or less is not a payment", async () => {

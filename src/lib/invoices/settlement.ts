@@ -11,7 +11,7 @@ const SCALE = 10n ** BigInt(SCALE_DIGITS);
  * D-06 (approved 2026-12-15): invoices accept a small shortfall. The minimum acceptable settlement is
  * `target * (10000 - bps) / 10000` in USDC base units (BigInt, rounded UP so the merchant is never
  * short-changed by rounding). The default is 50 bps (99.5%). The tolerance applies to invoices only.
- * Payment requests always require the full target. Underpaid is terminal: no top-up, no automatic refund.
+ * Underpaid is terminal: no top-up, no automatic refund. Overpayment is accepted as Paid and the excess is recorded.
  */
 export const DEFAULT_TOLERANCE_BPS = 50;
 /**
@@ -61,14 +61,6 @@ export function computeSettlement(amountMinor: bigint, currency: Fiat, rates: Us
     rates: { fetchedAt: rates.fetchedAt, endpoint: rates.endpoint },
     toleranceBps,
   };
-}
-
-/** USDC denominated request amount ("12.5") to base units. Null when invalid. */
-export function usdcToBaseUnits(input: string): bigint | null {
-  const m = /^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(input.trim());
-  if (!m) return null;
-  const v = BigInt(m[1] + (m[2] ?? "").padEnd(USDC_DECIMALS, "0"));
-  return v > 0n ? v : null;
 }
 
 export interface SettlementCheck {

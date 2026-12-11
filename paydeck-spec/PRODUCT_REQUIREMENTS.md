@@ -57,19 +57,11 @@ Payer enters a username or scans an app QR, enters an amount in a supported curr
 
 Payments may be denominated in fiat or token quantity. Fiat is the default amount-entry mode.
 
-## 6. Payment requests
+## 6. Normal Pay and Merchant Invoices
 
-A user can request payment from another person using:
-- recipient username,
-- amount,
-- currency (fiat or token; fiat default),
-- optional description,
-- expiry,
-- unique request reference.
+Paydeck has two ways to pay. Normal Pay: a signed-in payer pays a Paydeck user by username or QR. Merchant Invoices: a Merchant creates an invoice and any payer (including a guest) pays it. There is no separate payment request feature.
 
-Expiry choices: 15 minutes, 1 hour, 24 hours, or 7 days. Default: 24 hours.
-
-Requests are records and payment instructions; they do not move funds until the payer explicitly completes a payment.
+Invoice rules: Merchants only (a Personal account cannot create or manage invoices); expiry 15 minutes, 1 hour or 24 hours, default 15 minutes; one successful transaction per invoice, no partial payments, no top-up of an Underpaid invoice; overpayment is accepted and the received amount and excess are recorded; the recipient wallet is a snapshot that cannot change; the minimum acceptable USDC is `ceil(target * (10000 - bps) / 10000)` with `INVOICE_SETTLEMENT_TOLERANCE_BPS` an integer 0 to 100 (default 50). Refunds are a separate merchant-signed USDC transaction that references the original payment.
 
 ## 7. Merchant profiles and invoices
 
@@ -111,7 +103,7 @@ Guest checkout is available only for merchant invoices.
 - Jupiter routes the swap to USDC and sends output directly to the merchant wallet.
 - Backend independently verifies the transaction and updates the invoice.
 - Guest may see a payment confirmation.
-- Guest cannot access dashboards/history, create invoices/requests, or send username-based P2P payments.
+- Guest cannot access dashboards/history, create invoices, or send username-based P2P payments.
 
 The invoice reference is unique and bound to the merchant's verified wallet. Never trust a destination address supplied by the guest client.
 
