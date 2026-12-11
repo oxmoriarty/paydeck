@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 - Mobile return to browser wallet flow (review fixes)
+- Return page now shows an error with a link back when a network call fails, including during payment status polling.
+- Flow records and the replace proof are purged on return page load, cleared on Cancel and on log out. Docs now list the session token and wallet key as stored secrets and no longer present a client address comparison as a binding.
+- `prepareSign` removes the rotated record if building the wallet URL throws. Tests added for these paths. Still implemented, untested on device.
+
 ## 2026-12-10 - Mobile return to browser wallet flow (docs)
 - Phantom, Solflare and Backpack: connect, sign in, link, replace, recover and pay can return the user to their own mobile browser through the wallets' encrypted deeplinks. Refund only for Solflare and Backpack (Phantom deprecates signAndSendTransaction). Return route `/wallet/return`, code in `src/features/wallet/deeplink/`. Server endpoints unchanged.
 - Jupiter Wallet and Trust Wallet have no documented return path and keep install links.
