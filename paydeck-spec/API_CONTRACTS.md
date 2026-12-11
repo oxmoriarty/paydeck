@@ -90,6 +90,9 @@ Scheduled backup. Requires `Authorization: Bearer <RECONCILE_SECRET>` (or `CRON_
 
 Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`.
 
+### Invoice orders calculate the input (checkpoint 4)
+For `invoiceReference`, `inputAmountBaseUnits` is optional and ignored; the server returns the calculated `payment.inputAmountBaseUnits`, `quote.invoice` (`targetUsdcBaseUnits`, `minimumUsdcBaseUnits`, `netExpectedUsdcBaseUnits`, `spendableBaseUnits`, `inputDecimals`, `estimateInputBaseUnits`, `quotesUsed`) and `requirement`. For `recipientReference` the amount is required (`422 amount_required`). Error bodies may carry `detail` (base unit strings). Extra fields (a client tolerance or minimum) are rejected with 400. `POST /api/payments/execute` returns `409 order_insufficient` when the stored quote no longer covers the minimum.
+
 ## Invoices
 
 ### `POST /api/invoices`

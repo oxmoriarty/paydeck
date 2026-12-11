@@ -77,7 +77,8 @@ export interface TargetOrderInput {
   payer: { userId: string | null; wallet: string };
   target: OrderTarget;
   inputMint: string;
-  inputAmountBaseUnits: bigint;
+  /** Required for a username payment. Ignored for an invoice: the server calculates the input. */
+  inputAmountBaseUnits?: bigint;
   idempotencyKey: string;
 }
 

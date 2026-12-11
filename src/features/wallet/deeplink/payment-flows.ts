@@ -97,7 +97,8 @@ export interface PayContext {
   target: Record<string, string>;
   guest: boolean;
   inputMint: string;
-  inputAmountBaseUnits: string;
+  /** Absent for an invoice: the server calculates the input from the invoice. */
+  inputAmountBaseUnits?: string;
 }
 
 /** Context a caller stores when starting a refund flow. */
@@ -112,7 +113,8 @@ function payContext(ctx: Record<string, unknown>): PayContext | null {
   if (typeof orderUrl !== "string" || !orderUrl.startsWith("/api/") || !isSafeRelativePath(orderUrl)) return null;
   if (typeof target !== "object" || target === null || Array.isArray(target)) return null;
   if (!Object.values(target).every((v) => typeof v === "string")) return null;
-  if (typeof guest !== "boolean" || typeof inputMint !== "string" || typeof inputAmountBaseUnits !== "string") return null;
+  if (typeof guest !== "boolean" || typeof inputMint !== "string") return null;
+  if (inputAmountBaseUnits !== undefined && typeof inputAmountBaseUnits !== "string") return null;
   return { orderUrl, target: target as Record<string, string>, guest, inputMint, inputAmountBaseUnits };
 }
 
@@ -141,7 +143,7 @@ export async function preparePayment(input: {
     ...ctx.target,
     ...(ctx.guest ? { payerWallet: outcome.address } : {}),
     inputMint: ctx.inputMint,
-    inputAmountBaseUnits: ctx.inputAmountBaseUnits,
+    ...(ctx.inputAmountBaseUnits === undefined ? {} : { inputAmountBaseUnits: ctx.inputAmountBaseUnits }),
     idempotencyKey: uuid(),
   });
   if (!res.ok) {

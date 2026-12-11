@@ -66,7 +66,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
         {user ? (
           <>
             <p className="text-sm text-muted">{inv.instructions}</p>
-            <AccountInvoiceCheckout reference={inv.reference} owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits} />
+            <AccountInvoiceCheckout
+              reference={inv.reference}
+              owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits}
+              minimumUsdcBaseUnits={inv.minimumAcceptableUsdcBaseUnits}
+            />
           </>
         ) : (
           <InvoiceOptions

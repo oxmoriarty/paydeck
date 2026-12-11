@@ -32,6 +32,27 @@ export interface QuoteBreakdown {
     senderPays: boolean;
   };
   totalSenderCost: { inputMint: string; inputAmountBaseUnits: string; solLamports: string };
+  /**
+   * Present for invoice payments. Written by the server when the input was calculated, and used again to
+   * revalidate the order before /execute. Base unit strings, never rounded.
+   */
+  invoice?: InvoiceQuote;
+}
+
+export interface InvoiceQuote {
+  /** Authoritative nominal USDC amount of the invoice. */
+  targetUsdcBaseUnits: string;
+  /** Minimum acceptable USDC settlement (target with the server tolerance, rounded up). */
+  minimumUsdcBaseUnits: string;
+  /** Expected USDC from the order, net of a Token-2022 transfer fee. Must be >= minimum for the order to exist. */
+  netExpectedUsdcBaseUnits: string;
+  /** Spendable balance of the input token at order time. Null when unknown. */
+  spendableBaseUnits: string | null;
+  inputDecimals: number;
+  /** Initial CoinGecko based estimate of the input amount. Not authoritative. */
+  estimateInputBaseUnits: string;
+  /** Number of Jupiter /order quotes it took. */
+  quotesUsed: number;
 }
 
 export interface QuoteContext {

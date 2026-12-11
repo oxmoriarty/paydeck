@@ -37,10 +37,10 @@ export async function POST(request: Request) {
       payer: { userId: payer.userId, wallet: payer.wallet },
       target,
       inputMint: d.inputMint,
-      inputAmountBaseUnits: BigInt(d.inputAmountBaseUnits),
+      inputAmountBaseUnits: d.inputAmountBaseUnits === undefined ? undefined : BigInt(d.inputAmountBaseUnits),
       idempotencyKey: d.idempotencyKey,
     });
-    if (!result.ok) return json({ error: result.error, message: result.message, reasons: "reasons" in result ? result.reasons : undefined }, result.status);
+    if (!result.ok) return json({ error: result.error, message: result.message, reasons: "reasons" in result ? result.reasons : undefined, detail: "detail" in result ? result.detail : undefined }, result.status);
     return json({
       payment: result.payment,
       replayed: result.replayed,

@@ -8,19 +8,23 @@ const amountBaseUnits = z.string().regex(/^[1-9]\d{0,38}$/);
 export const recipientReferenceSchema = z.string().regex(/^rcp_[A-Za-z0-9_-]{20,300}\.[A-Za-z0-9_-]{20,64}$/);
 export const invoiceReferenceSchema = z.string().regex(/^inv_[A-Za-z0-9_-]{20,40}$/);
 
-/** Exactly one target. The client never sends a wallet address for the recipient. */
+/**
+ * Exactly one target. The client never sends a wallet address for the recipient. `inputAmountBaseUnits` is
+ * required for a username payment. For an invoice it is ignored: the server calculates the input from the invoice.
+ */
 export const orderRequestSchema = z
   .object({
     recipientReference: recipientReferenceSchema.nullish(),
     invoiceReference: invoiceReferenceSchema.nullish(),
     inputMint: walletAddressSchema,
-    inputAmountBaseUnits: amountBaseUnits,
+    inputAmountBaseUnits: amountBaseUnits.optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()
   .refine((v) => [v.recipientReference, v.invoiceReference].filter(Boolean).length === 1, {
     message: "Provide exactly one target.",
-  });
+  })
+  .refine((v) => !v.recipientReference || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." });
 
 /**
  * Guest invoice checkout. The guest names only their own wallet. The mint (when present) must be USDC,

@@ -7,8 +7,10 @@ import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } from "../solana/transaction";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
-import { ORDER_REJECTION_TEXT, validateOrder } from "./order";
-import { buildQuote, type QuoteBreakdown } from "./quote";
+import { FRESH_MAX_MS } from "../market/config";
+import { calculateInvoiceInput, netExpectedUsdc } from "./invoice-calc";
+import { ORDER_REJECTION_TEXT, validateOrder, type OrderRejection } from "./order";
+import { buildQuote, type InvoiceQuote, type QuoteBreakdown } from "./quote";
 import { backoffSeconds, MAX_RECONCILE_ATTEMPTS, RECONCILE_LEASE_SECONDS, type AttemptTrigger, type TemporaryReason } from "./retry-policy";
 import { StoreError, type PaymentStore } from "./store";
 import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
@@ -33,8 +35,23 @@ export interface PaymentDeps {
 /** Router label of a direct USDC transfer (guest invoice checkout). No swap provider is involved. */
 export const DIRECT_ROUTER = "direct_usdc";
 
-export type Failure = { ok: false; status: number; error: string; message: string; reasons?: { code: string; message: string }[] };
-const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"]): Failure => ({ ok: false, status, error, message, reasons });
+export type Failure = {
+  ok: false;
+  status: number;
+  error: string;
+  message: string;
+  reasons?: { code: string; message: string }[];
+  /** Base unit strings that help the payer act (for example the input an invoice needs). Never secrets. */
+  detail?: Record<string, string>;
+};
+const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"], detail?: Failure["detail"]): Failure => ({ ok: false, status, error, message, reasons, detail });
+
+/** Thrown inside the invoice quote loop so a rejected order stops the search with its reason. */
+class OrderRejected extends Error {
+  constructor(public reason: OrderRejection) {
+    super(reason);
+  }
+}
 
 /** Client safe projection. Never includes the order transaction, evidence or internal ids. */
 export interface PaymentView {
@@ -88,7 +105,11 @@ export interface CreateOrderInput {
   /** Resolved server side from the verified wallet table. Never taken from the client. */
   recipient: { userId: string; wallet: string };
   inputMint: string;
-  inputAmountBaseUnits: bigint;
+  /**
+   * Payer chosen input amount. Required for a plain payment. IGNORED when `requirement` is set: an invoice
+   * order always calculates the input on the server from the invoice minimum (see invoice-calc.ts).
+   */
+  inputAmountBaseUnits?: bigint;
   idempotencyKey: string;
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
@@ -123,9 +144,13 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
   if (input.recipient.wallet === input.payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
   if (input.inputMint === config.usdcMint) return fail(422, "unsupported_token", "Paying with USDC is not supported yet.");
 
+  if (!input.requirement && (input.inputAmountBaseUnits === undefined || input.inputAmountBaseUnits <= 0n)) {
+    return fail(422, "amount_required", "Enter an amount to send.");
+  }
+
   const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
   const hash = sha256(
-    JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString(), input.invoiceId ?? null]),
+    JSON.stringify([input.recipient.wallet, input.inputMint, input.requirement ? "calculated" : (input.inputAmountBaseUnits ?? 0n).toString(), input.invoiceId ?? null]),
   );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
   if (!claim.created) {
@@ -165,25 +190,37 @@ function isExpired(deps: PaymentDeps, p: PaymentRow): boolean {
   return p.order_expires_at !== null && Date.parse(p.order_expires_at) <= nowOf(deps);
 }
 
+function jupiterFailure(e: unknown): Failure | null {
+  if (e instanceof OrderRejected) return fail(422, `order_${e.reason}`, ORDER_REJECTION_TEXT[e.reason]);
+  if (e instanceof JupiterError) {
+    if (e.code === "rate_limited") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
+    return fail(503, "route_unavailable", "A quote is unavailable right now. Try again shortly.");
+  }
+  return null;
+}
+
 async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
   const { jupiter, rpc, store, config } = deps;
-  const amount = input.inputAmountBaseUnits.toString();
+  const invoiceReq = input.requirement;
+  // A plain payment uses the payer's amount. An invoice order gates at one base unit (market and mint rules do not
+  // depend on size) and re-runs the size dependent rules on the calculated amount below.
+  let amount: bigint = invoiceReq ? 1n : (input.inputAmountBaseUnits as bigint);
 
-  // 1. Market and mint gate at payment size (CoinGecko plus RPC mint inspection). No route yet.
+  // 1. Market and mint gate (CoinGecko plus RPC mint inspection). No route yet.
   let gate;
   let balance: { spendable: bigint; frozen: bigint } | null = null;
   try {
     balance = deps.balanceOf ? await deps.balanceOf(input.payer.wallet, input.inputMint) : null;
-    gate = await deps.market.checkEligibility(input.inputMint, input.inputAmountBaseUnits, undefined, {
+    gate = await deps.market.checkEligibility(input.inputMint, amount, undefined, {
       spendableBaseUnits: balance?.spendable,
       frozenBaseUnits: balance?.frozen,
-      minimumUsdcBaseUnits: input.requirement?.minimumUsdcBaseUnits,
+      minimumUsdcBaseUnits: invoiceReq?.minimumUsdcBaseUnits,
     });
   } catch {
     return fail(503, "market_unavailable", "Token data is unavailable right now. Try again shortly.");
   }
-  const rejected = (reasons: RejectionCode[]) =>
-    fail(422, "token_ineligible", "This token cannot be used for this payment.", reasons.map((code) => ({ code, message: REASON_TEXT[code] })));
+  const rejected = (reasons: RejectionCode[], detail?: Failure["detail"]) =>
+    fail(422, "token_ineligible", "This token cannot be used for this payment.", reasons.map((code) => ({ code, message: REASON_TEXT[code] })), detail);
   if (gate.result.status === "rejected") return rejected(gate.result.reasons);
   const program = gate.inspection?.program;
   const inputProgram = program === "token" ? TOKEN_PROGRAM : program === "token-2022" ? TOKEN_2022_PROGRAM : null;
@@ -201,46 +238,96 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     throw e;
   }
 
-  // 3. Jupiter order with the server resolved receiver.
-  let order;
-  try {
-    order = await jupiter.getOrder({
+  // 3. Jupiter ExactIn order with the server resolved receiver.
+  const quoteFor = async (inAmount: bigint) => {
+    const o = await jupiter.getOrder({
       inputMint: input.inputMint,
       outputMint: config.usdcMint,
-      amount,
+      amount: inAmount.toString(),
       taker: input.payer.wallet,
       receiver: input.recipient.wallet,
     });
-  } catch (e) {
-    if (e instanceof JupiterError) {
-      if (e.code === "rate_limited") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
-      return fail(503, "route_unavailable", "A quote is unavailable right now. Try again shortly.");
+    const v = await validateOrder(o, {
+      inputMint: input.inputMint,
+      outputMint: config.usdcMint,
+      amount: inAmount.toString(),
+      taker: input.payer.wallet,
+      recipientWallet: input.recipient.wallet,
+      usdcTokenProgram: config.usdcTokenProgram,
+    });
+    if (!v.ok) throw new OrderRejected(v.reason);
+    return o;
+  };
+  const transferFee = gate.inspection?.transferFee ?? null;
+  let order;
+  let invoiceQuote: InvoiceQuote | undefined;
+  try {
+    if (invoiceReq) {
+      // The CoinGecko price only seeds the estimate, and it must be fresh. The order decides sufficiency.
+      if (gate.market && nowOf(deps) - gate.market.fetchedAt > FRESH_MAX_MS) return rejected(["PRICE_STALE"]);
+      const calc = await calculateInvoiceInput({
+        minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits,
+        priceUsd: gate.market?.priceUsd ?? null,
+        inputDecimals: gate.inspection?.decimals ?? gate.market?.decimals ?? 0,
+        spendableBaseUnits: balance ? balance.spendable : null,
+        transferFee,
+        quote: quoteFor,
+        now: () => nowOf(deps),
+      });
+      if (calc.status === "no_price") return rejected(["PRICE_MISSING"]);
+      if (calc.status === "insufficient_balance") {
+        return rejected(["INSUFFICIENT_BALANCE"], {
+          requiredInputBaseUnits: calc.requiredInputBaseUnits.toString(),
+          spendableBaseUnits: calc.spendableBaseUnits.toString(),
+        });
+      }
+      if (calc.status === "not_met") {
+        if (calc.reason === "budget_exhausted") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
+        return fail(422, "quote_below_minimum", "No route could deliver the amount this invoice needs with this token. Try a different token.");
+      }
+      order = calc.order;
+      amount = calc.inputAmountBaseUnits;
+      invoiceQuote = {
+        targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+        minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+        netExpectedUsdcBaseUnits: calc.netExpectedUsdcBaseUnits.toString(),
+        spendableBaseUnits: balance ? balance.spendable.toString() : null,
+        inputDecimals: gate.inspection?.decimals ?? gate.market?.decimals ?? 0,
+        estimateInputBaseUnits: calc.estimateInputBaseUnits.toString(),
+        quotesUsed: calc.steps.length,
+      };
+    } else {
+      order = await quoteFor(amount);
     }
+  } catch (e) {
+    const f = jupiterFailure(e);
+    if (f) return f;
     throw e;
   }
   const valid = await validateOrder(order, {
     inputMint: input.inputMint,
     outputMint: config.usdcMint,
-    amount,
+    amount: amount.toString(),
     taker: input.payer.wallet,
     recipientWallet: input.recipient.wallet,
     usdcTokenProgram: config.usdcTokenProgram,
   });
   if (!valid.ok) return fail(422, `order_${valid.reason}`, ORDER_REJECTION_TEXT[valid.reason]);
 
-  // 4. Route aware eligibility using the real order's price impact (reuses the gate's market data).
+  // 4. Route aware eligibility using the real order's price impact and the size dependent rules at the final amount.
   let requirement: RequirementCheck | undefined;
-  if (input.requirement) {
-    const expected = BigInt(order.outAmount);
-    if (expected < input.requirement.minimumUsdcBaseUnits) {
-      return fail(422, "amount_below_requirement", "This amount is too low to cover what is owed. Increase the amount and get a new quote.");
+  if (invoiceReq) {
+    // Never present a known insufficient order as payable.
+    const net = netExpectedUsdc(BigInt(order.outAmount), amount, transferFee);
+    if (net < invoiceReq.minimumUsdcBaseUnits) {
+      return fail(422, "amount_below_requirement", "This amount is too low to cover what is owed. Get a new quote.");
     }
     requirement = {
-      targetUsdcBaseUnits: input.requirement.targetUsdcBaseUnits.toString(),
-      minimumUsdcBaseUnits: input.requirement.minimumUsdcBaseUnits.toString(),
-      expectedUsdcBaseUnits: expected.toString(),
+      targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+      minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+      expectedUsdcBaseUnits: net.toString(),
       worstCaseMeetsMinimum:
-        order.otherAmountThreshold !== undefined && BigInt(order.otherAmountThreshold) >= input.requirement.minimumUsdcBaseUnits,
+        order.otherAmountThreshold !== undefined && BigInt(order.otherAmountThreshold) >= invoiceReq.minimumUsdcBaseUnits,
     };
   }
 
@@ -248,18 +335,18 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     market: gate.market,
     mint: gate.inspection,
     now: nowOf(deps),
-    amountBaseUnits: input.inputAmountBaseUnits,
+    amountBaseUnits: amount,
     route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6), outAmountBaseUnits: order.outAmount },
     spendableBaseUnits: balance?.spendable,
     frozenBaseUnits: balance?.frozen,
-    minimumUsdcBaseUnits: input.requirement?.minimumUsdcBaseUnits,
+    minimumUsdcBaseUnits: invoiceReq?.minimumUsdcBaseUnits,
   });
   if (withRoute.status === "rejected") return rejected(withRoute.reasons);
 
   // 5. Persist. Expiry is the earlier of Jupiter's RFQ expiry and the product cap.
   const cap = nowOf(deps) + config.orderExpirySeconds * 1000;
   const expiresAt = new Date(valid.expireAtMs === null ? cap : Math.min(cap, valid.expireAtMs));
-  const quote = buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent });
+  const quote: QuoteBreakdown = { ...buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent }), ...(invoiceQuote ? { invoice: invoiceQuote } : {}) };
   let payment: PaymentRow;
   try {
     payment = await store.createPayment({
@@ -271,7 +358,7 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     invoice_id: input.invoiceId ?? null,
     input_mint: input.inputMint,
     input_token_program: inputProgram,
-    input_amount_base_units: amount,
+    input_amount_base_units: amount.toString(),
     output_mint: config.usdcMint,
     output_token_program: config.usdcTokenProgram,
     jupiter_request_id: order.requestId,
@@ -353,6 +440,18 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     await store.transition(payment.reference, ["awaiting_signature"], "expired", "order_expired", { failureCode: "order_expired" });
     await release();
     return fail(410, "order_expired", "The order expired. Start again for a fresh quote.");
+  }
+
+  // Final revalidation before anything is sent: an invoice swap must still be a quote that meets the minimum.
+  // The invoice itself (status, expiry, recipient snapshot) is re-checked atomically by record_submission below.
+  if (payment.jupiter_router !== DIRECT_ROUTER && payment.invoice_id) {
+    const needed = payment.required_minimum_usdc_base_units ? BigInt(payment.required_minimum_usdc_base_units) : null;
+    const net = (payment.quote as QuoteBreakdown | null)?.invoice?.netExpectedUsdcBaseUnits;
+    if (needed === null || net === undefined || BigInt(net) < needed) {
+      await store.transition(payment.reference, ["awaiting_signature"], "failed", "order_insufficient", { failureCode: "order_insufficient" });
+      await release();
+      return fail(409, "order_insufficient", failureText("order_insufficient") ?? "This quote cannot be paid.");
+    }
   }
 
   // The signed transaction must be exactly the transaction the server ordered, signed by the payer.

@@ -99,3 +99,24 @@ An ambiguous timeout is not proof of failure. Preserve signature/request identif
 
 ## Boundary reminder (checkpoint 3)
 Jupiter is used only for executable routing, orders and execution. It supplies no token discovery, no price, no liquidity or volume and no token metadata. `checkRoute` now also returns the route's `outAmount` so eligibility can compare the net USDC output with the settlement minimum. A route that does not exist (4xx) means the token is ineligible for that payment, not that it is hidden from the portfolio.
+
+## Automatic invoice input calculation (checkpoint 4)
+
+Authenticated invoice checkout never asks the payer for an amount. The server derives it from the invoice (`src/lib/payments/invoice-calc.ts`, called from `buildOrder` in `src/lib/payments/service.ts`).
+
+What the docs allow. `/order` is ExactIn only: `amount` is the INPUT amount in base units, the response reports `outAmount` and `otherAmountThreshold`. No ExactOut or "at least X out" request exists, and none is used or invented. Jupiter therefore cannot guarantee an output. Sufficiency is judged on the returned order's `outAmount`, which is a quote time figure, not an executed result.
+
+Algorithm (bounded):
+1. Gate the token with a fresh CoinGecko snapshot (re-fetched, at most 2 minutes old, otherwise `PRICE_STALE`) and the RPC mint inspection. Read the spendable balance.
+2. Initial estimate: `ceil(minimumUSDC * 10^decimals / price)` with integer decimal math (`estimateInput`). No buffer. CoinGecko seeds the estimate only.
+3. If the estimate already exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`, no Jupiter call).
+4. Request ExactIn `/order` (taker and receiver set, no `slippageBps`, no `swapMode`). Validate the order (mints, amount, taker, recipient ATA in the transaction, expiry).
+5. Compare the expected USDC (net of a Token-2022 transfer fee) with the minimum acceptable USDC. Sufficient: stop.
+6. Short: next input = `ceil(input * minimum / expected)` (the measured shortfall ratio, at least +1 base unit). If it exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`).
+7. At most `MAX_QUOTES = 4` `/order` calls (1 initial and 3 requotes) and a 25 second shared budget per request. Exhausted: `422 quote_below_minimum`, no payment row and no transaction is returned.
+
+Rate limits. The Jupiter client already serialises `/order` calls and spaces them (2 s keyless, 1 s with a key), retries a 429 at most twice using `x-ratelimit-reset`, then fails as `503 busy`. The calculation adds no retries of its own. Keyless, 4 quotes take roughly 6 to 8 seconds of spacing. `/execute` is a separate bucket and is never retried after a timeout.
+
+Slippage. `slippageBps` is not sent, so Jupiter's RTSE (real time slippage estimator, applied at order time per `oe.md`) decides it. The response `slippageBps` and `otherAmountThreshold` are shown. The check is on `outAmount`, so a payment that fills at the slippage threshold can still settle below the minimum and become Underpaid; the review warns when `otherAmountThreshold` is below the minimum.
+
+Limitations: proportional scaling assumes output grows roughly linearly with input; large price impact can need all 4 quotes or fail. Two quotes for the same input can differ, so the final order is the only truth. Not verified against live Jupiter or CoinGecko.

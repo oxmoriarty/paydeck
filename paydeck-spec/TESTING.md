@@ -252,3 +252,11 @@ Device tests are all `implemented, untested on device`. Run the checklist in HAN
 - `tests/unit/provider-boundaries.test.ts`: source scan that Jupiter hosts and imports stay in the Jupiter adapter and away from market and token routes, RPC modules do not touch CoinGecko, plus logo host and CSP checks.
 - `tests/integration/payment-service.test.ts`: order creation rejects an insufficient balance server side.
 - Not verified: live `getTokenAccountsByOwner` and CoinGecko responses, browser rendering of the selector, Token-2022 transfer fee behavior with a real Jupiter route.
+
+## Checkpoint 4: automatic invoice input calculation
+- `tests/unit/invoice-calc.test.ts`: first try success, requote from the shortfall ratio, cap of 4 quotes, last attempt success, exact minimum and one base unit below, minimum step of one base unit, tiny and huge amounts, insufficient balance (before and after a requote), no price, time budget, zero output, 429 propagation, Token-2022 transfer fee, never "ok" below the minimum.
+- `tests/integration/invoice-input-calc.test.ts` (PGlite): tampered client amount ignored, requote count, no payment row after exhaustion, balance stop without a Jupiter call, stale CoinGecko, no route, network failure and 429 without extra quotes, rent read through the RPC double (`getMinimumBalanceForRentExemption`), separate fee rows, execute revalidation (`order_insufficient`, Jupiter never called), normal Pay unchanged.
+- `tests/unit/invoice-checkout-contract.test.ts`: no ExactOut or other Jupiter endpoint in `src`, schema, source level UI checks (no DOM environment), review rows.
+- `tests/unit/wallet-deeplink-payment.test.ts`: an invoice return flow sends no amount.
+- phase4 and phase6 settlement tests now use a market price of 50 USD so the calculated input equals the old fixed 0.1 SOL; the finalized transaction fixture spends the calculated input.
+- Not verified: live Jupiter `/order` behaviour for the requote (output linearity, RTSE slippage), live CoinGecko, browser rendering, real wallets.

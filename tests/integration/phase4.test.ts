@@ -41,7 +41,7 @@ const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
 function market() {
   return new MarketService({
     client: {
-      tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL })], [token(WSOL)]),
+      tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL, price: "50" })], [token(WSOL)]),
       exchangeRates: async () => ({ data: { rates: {} } }) as never,
     },
     fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
@@ -129,7 +129,9 @@ async function submit(r: { payment: { reference: string }; transaction: string |
 }
 
 async function finalize(reference: string, usdcAfter: string, wallet = RECIPIENT) {
-  rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: GUEST_WALLET, recipient: wallet, usdcAfter }));
+  // The swap spends exactly the input the server calculated for this order.
+  const spent = Number((await payments.get(reference))?.input_amount_base_units ?? "100000000");
+  rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: GUEST_WALLET, recipient: wallet, usdcAfter, swapLamports: spent }));
   return reconcilePayment(deps.payments, reference);
 }
 
@@ -262,7 +264,10 @@ describe("amount rules and settlement", () => {
   it("rejects an order whose expected USDC is below the invoice minimum, and flags worst case risk", async () => {
     fresh();
     const big = await merchantInvoice({ amount: "7.00" });
-    expect(await payInvoice(big.reference)).toMatchObject({ ok: false, status: 422, error: "amount_below_requirement" });
+    // The fixture quote never delivers more than 5.99 USDC however much is sent, so the bounded search gives up.
+    order.mockClear();
+    expect(await payInvoice(big.reference)).toMatchObject({ ok: false, status: 422, error: "quote_below_minimum" });
+    expect(order.mock.calls.length).toBeLessThanOrEqual(4);
     // Quote expects 5.99, threshold is 5.90. A minimum of 5.95 is met in expectation only.
     const mid = await merchantInvoice({ amount: "5.95" });
     const r = ok(await payInvoice(mid.reference));

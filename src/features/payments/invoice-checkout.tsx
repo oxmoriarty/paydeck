@@ -6,7 +6,15 @@ import { Checkout } from "./checkout";
 import { GuestInvoiceCheckout } from "./guest-invoice-checkout";
 
 /** Signed in payer: the full multi token checkout, fresh from the server. */
-export function AccountInvoiceCheckout({ reference, owedUsdcBaseUnits }: { reference: string; owedUsdcBaseUnits: string }) {
+export function AccountInvoiceCheckout({
+  reference,
+  owedUsdcBaseUnits,
+  minimumUsdcBaseUnits,
+}: {
+  reference: string;
+  owedUsdcBaseUnits: string;
+  minimumUsdcBaseUnits: string;
+}) {
   return (
     <Checkout
       config={{
@@ -14,7 +22,8 @@ export function AccountInvoiceCheckout({ reference, owedUsdcBaseUnits }: { refer
         target: { invoiceReference: reference },
         guest: false,
         owedUsdcBaseUnits,
-        summary: "Pay with any eligible token you hold. The merchant receives USDC. Use the wallet linked to your account.",
+        minimumUsdcBaseUnits,
+        summary: "Choose an eligible token you hold. Paydeck calculates how much to send, and you review it before signing. The merchant receives USDC. Use the wallet linked to your account.",
       }}
     />
   );
