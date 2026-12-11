@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import nextConfig from "../../next.config";
 import { buildCsp, newNonce } from "@/lib/security/csp";
 
 describe("buildCsp", () => {
@@ -22,6 +23,17 @@ describe("buildCsp", () => {
   });
   it("survives a missing Supabase URL", () => {
     expect(buildCsp({ nonce: "n", isDev: false })).toContain("connect-src 'self';");
+  });
+  it("allows camera stream playback without opening media to other origins", () => {
+    expect(prod).toContain("media-src 'self' blob:;");
+    expect(prod).not.toMatch(/worker-src|wasm-unsafe-eval/);
+  });
+  it("allows the camera for the app origin only", async () => {
+    const rules = await nextConfig.headers!();
+    const policy = rules[0].headers.find((h) => h.key === "Permissions-Policy")!.value;
+    expect(policy).toContain("camera=(self)");
+    expect(policy).toContain("microphone=()");
+    expect(policy).toContain("geolocation=()");
   });
   it("creates a different nonce each time", () => {
     expect(newNonce()).not.toBe(newNonce());

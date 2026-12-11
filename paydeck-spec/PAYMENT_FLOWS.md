@@ -152,3 +152,6 @@ Authenticated invoice payment: the payer picks one eligible token from the portf
 Failures: `422 token_ineligible` with `INSUFFICIENT_BALANCE` and `detail.requiredInputBaseUnits/spendableBaseUnits`; `422 quote_below_minimum`; `503 busy` (429 or budget); `503 route_unavailable`; `422 order_*` for an invalid Jupiter order.
 
 Not affected: normal Pay (`/app/pay`) keeps the typed amount and returns `422 amount_required` without one; guest invoice checkout stays USDC only without Jupiter.
+
+## QR scanning (checkpoint 5)
+The in-app scanner accepts only Paydeck links on the app origin: `/i/<invoice reference>` and `/u/<username>`. The payload gives a reference or username, never an amount, recipient, wallet or status; any query string or fragment makes it unsupported. Invoice: go to `/i/<reference>`; signed in payers get the full multi-token checkout, signed out visitors get Pay as guest (USDC only) or Login / Sign up returning to the invoice. Personal: signed in goes to `/app/pay?to=<username>` and the recipient is resolved again by the backend; signed out goes to login with the destination preserved by `return-to.ts` and is never treated as a guest invoice. Expired, cancelled, paid, unknown and repeated invoice scans are decided by `/i/<reference>` from the database at that moment.

@@ -556,3 +556,6 @@ Also check on each device: the return page URL has no `data`, `nonce` or `pd_flo
 **Limitation:** Jupiter has no exact output, so sufficiency is a quote time judgement on `outAmount`. Fill at the slippage threshold can still be Underpaid (the review warns). Proportional scaling can fail on high impact routes. Keyless Jupiter spacing makes 4 quotes take 6 to 8 seconds.
 **Behavior changes:** `inputAmountBaseUnits` is optional and ignored for invoices and required for username payments; `createOrder`/`createTargetOrder` take an optional amount; `PaymentRow.required_minimum_usdc_base_units` is typed; Failure gained optional `detail`.
 **Not verified:** live Jupiter and CoinGecko, wallets, browser rendering, devices.
+
+## Checkpoint 5 handoff (camera QR scanner)
+Code: `src/lib/qr/parse.ts`, `src/lib/qr/scanner-controller.ts`, `src/features/scanner/{qr-scanner.tsx,frame-source.ts}`, mounted on `/`, `/app` and `/app/pay`. Decision D-22. New dependency `jsqr` 1.4.0. Header change `camera=(self)` in `next.config.ts` and CSP `media-src`. Verified: typecheck, lint, tests, build. NOT verified: any real camera or browser (see TESTING.md checkpoint 5). Next: checkpoint 6.

@@ -116,3 +116,8 @@ Public historical Jupiter transactions in `tests/fixtures/jupiter-mainnet/public
 ## After the run
 
 Record in HANDOFF.md: date, operator, app version (commit), each signature, and each result. A failure is a defect: open it, do not mark the item as passed, and do not hide it.
+
+## L. QR scanner (device check, not part of the Mainnet proof)
+
+1. On an HTTPS deployment scan an invoice QR and a receive QR with the in-app scanner on a phone and a desktop with a webcam, signed in and signed out. Expected: invoice opens `/i/<reference>`; personal signed in opens Pay, signed out goes to login and then Pay.
+2. Scan an external URL QR. Expected: rejected, not opened. Deny the camera: paste fallback works. Close the panel: camera indicator off. Record browser, OS and result. Untested.

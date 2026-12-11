@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11 - Checkpoint 5: in-app camera QR scanner (branch product-model-consolidation)
+- New camera scanner opened from the landing page, the account home and the Pay page (`src/features/scanner/qr-scanner.tsx`). The camera is requested only after the person presses Scan, rear camera preferred, camera switching, stopped on close, accepted code and unmount. Manual paste fallback is always shown.
+- `src/lib/qr/parse.ts` (pure) accepts only own-origin `/i/<reference>` and `/u/<username>` payloads and returns a reference only. `src/lib/qr/scanner-controller.ts` is the framework-free lifecycle controller (injected media devices, frame source, clock, timer).
+- Decoder: native `BarcodeDetector` where it reports `qr_code`, else `jsqr` 1.4.0 (new dependency). See D-22.
+- `Permissions-Policy` now `camera=(self)`; CSP gained `media-src 'self' blob:`.
+- `src/server/qr.ts` now refuses to encode anything the scanner would not accept. Invoice and receive QR generation unchanged. No payment request QR exists.
+- Tests: `tests/unit/qr-parse.test.ts`, `tests/unit/qr-scanner-controller.test.ts`, CSP and header tests.
+- Not verified: real cameras (desktop and mobile), iOS Safari, Firefox, Chrome Android, torch or focus behaviour, jsqr read rates on real screens and prints.
+
 ## 2026-12-29 - Checkpoint 2: auth return destinations and guest invoice checkout (branch product-model-consolidation)
 - Added `src/lib/auth/return-to.ts` and used it in the proxy, login, signup, login form, onboarding, `/auth/callback` and `requireAccount`. Login and signup from an invoice return to that invoice. Query strings are preserved only for allowlisted keys. Stored wallet flow records are cleared at login and onboarding completion.
 - `/i/<reference>`: signed out visitors get Pay as guest and Login / Sign up; signed in payers get the full multi-token checkout; every non-payable or unknown invoice shows one identical state.

@@ -88,7 +88,7 @@ Avoid redundant navigation and excessive dashboard cards.
 - Avoid fake portfolio charts or unnecessary trading analytics.
 
 ### Pay
-- Recipient username entry or QR scan.
+- Recipient username entry or QR scan. The Scan QR code button opens an in-app camera panel (landing page, account home, Pay). The camera is requested only after the button is pressed, prefers the rear camera, offers Switch camera when more than one exists, and always shows a paste field for an invoice link, invoice reference or username. Camera errors (blocked, none found, busy, insecure connection, unsupported browser) each have their own message and keep the paste field. Rejected codes show a message and are never opened. Closing the panel, accepting a code or leaving the page stops the camera.
 - Amount and currency.
 - Token selector sourced from CoinGecko eligible token data.
 - Quote review with USDC output and fee breakdown.

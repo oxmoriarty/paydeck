@@ -1,5 +1,6 @@
 import { ArrowRightLeft, Link2, QrCode, Receipt, ShieldCheck, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
+import { QrScanner } from "@/features/scanner/qr-scanner";
 import { InvoiceMockup, PaymentReviewMockup } from "@/features/landing/mockups";
 
 const primaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c]";
@@ -52,6 +53,7 @@ export default function Home() {
                 See how it works
               </a>
             </div>
+            <QrScanner authenticated={false} />
             <p className="text-sm text-muted">
               Paying an invoice? Open the link you were sent. You do not need an account.
             </p>

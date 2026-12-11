@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Card, PageShell } from "@/components/ui";
+import { QrScanner } from "@/features/scanner/qr-scanner";
 import { PayForm } from "@/features/payments/pay-form";
 import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
 import { requireAccount } from "@/server/services/page-auth";
@@ -17,6 +18,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay by username</h1>
         <PayForm initialUsername={to} />
+        <QrScanner authenticated />
       </Card>
     </PageShell>
   );

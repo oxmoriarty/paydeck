@@ -16,6 +16,8 @@ export function buildCsp(opts: { nonce: string; supabaseUrl?: string; isDev: boo
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${TOKEN_IMAGE_HOSTS.map((h) => `https://${h}`).join(" ")}`,
     "font-src 'self' data:",
+    // Camera streams are MediaStream objects, not URLs. blob: is kept for browsers that wrap them.
+    "media-src 'self' blob:",
     `connect-src ${["'self'", supabase, wss, opts.isDev ? "ws:" : ""].filter(Boolean).join(" ")}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",

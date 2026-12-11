@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { UpgradeForm } from "@/features/account/upgrade-form";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { QrScanner } from "@/features/scanner/qr-scanner";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
 
@@ -52,6 +53,7 @@ export default async function AppHome() {
             <UpgradeForm />
           </div>
         )}
+        <QrScanner authenticated />
         <LogoutButton />
       </Card>
     </PageShell>

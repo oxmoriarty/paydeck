@@ -169,3 +169,9 @@ For suspected compromised account, incorrect recipient, or inconsistent transact
 - Data exposure: the public projection has no customer information, internal ids, merchant account identity or wallet. The merchant wallet is shown only on the guest order review, from the immutable snapshot.
 - Funds: the guest wallet signs a server-built transfer whose message the server compares byte for byte before broadcast. Settlement needs finalized on-chain verification. A broadcast error never marks a payment failed or paid.
 - Residual risk: whoever holds a guest payment reference can read its receipt and status (same model as before). The guest SOL balance for the network fee is not pre-checked; the wallet simulation reports it.
+
+## QR scanner (checkpoint 5)
+- Parser (`src/lib/qr/parse.ts`) is an allowlist: own origin, `/i/<ref>` or `/u/<name>`, no query, fragment, credentials, percent escapes, dot segments, non-ASCII or control characters, 512 character cap. External URLs and other schemes (javascript:, data:, solana:, intent:) are rejected and never opened. Only a reference or username is taken from a payload.
+- Camera: `Permissions-Policy: camera=(self)`, microphone and geolocation stay off. Permission is requested only after the user opens the scanner. All tracks are stopped on close, completion, unmount, failed start and late stream arrival. One scanner at a time. Same value is delivered once per 3 second cooldown.
+- Decoder `jsqr` runs on the main thread, so CSP needs no worker or WASM allowance. See D-22 for the supply-chain note (last release 2021, no dependencies).
+- Not verified on real devices.
