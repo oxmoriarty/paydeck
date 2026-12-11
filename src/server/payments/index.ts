@@ -6,7 +6,7 @@ import type { PaymentDeps } from "@/lib/payments/service";
 import { HttpSolanaRpc } from "@/lib/solana/rpc";
 import { adminClient } from "@/lib/supabase/admin";
 import { normalizeUsername } from "@/lib/validation/username";
-import { marketService } from "@/server/market";
+import { marketService, portfolioService } from "@/server/market";
 import { logError } from "@/lib/log";
 
 const env = z.object({
@@ -50,6 +50,7 @@ export function paymentDeps(): PaymentDeps {
     jupiter,
     rpc: new HttpSolanaRpc(e.SOLANA_RPC_URL, fetch, e.SOLANA_RPC_FALLBACK_URL || undefined),
     market: marketService(),
+    balanceOf: (wallet, mint) => portfolioService().balanceOf(wallet, mint),
     config: {
       usdcMint: e.SOLANA_USDC_MINT,
       usdcTokenProgram: e.SOLANA_USDC_TOKEN_PROGRAM,

@@ -40,11 +40,14 @@ Response returns safe display information and a server-issued recipient referenc
 
 ## Token discovery and eligibility
 
-### `GET /api/tokens`
-Returns token list sourced exclusively from CoinGecko, with eligibility state and concise rejection reason. Response must include data freshness metadata.
+### `GET /api/tokens?currency=NGN|USD|EUR`
+The signed in user's wallet portfolio (the verified wallet only). `currency` is required: there is no default and no USD assumption. Returns `{ currency, tokens, truncated, partial }`. A token appears only when its aggregated spendable balance (initialized accounts, Token and Token-2022, summed per mint, mint decimals) is above zero AND CoinGecko gives a positive, unambiguous, non-stale valuation converted to `currency`. Each row has `mint, symbol, name, imageUrl, decimals, spendableBaseUnits, spendableText ("1.55"), frozenBaseUnits, frozenText, fiatValue, fiatText ("$1.55 USD"), priceUsd, marketFetchedAt, unsupported[]`. Frozen balances are reported but never counted as spendable. `unsupported` lists why a token can never be paid with (for example a transfer hook); such a token stays visible. 400 for a missing or unknown currency, 403 before onboarding is complete, 503 `market_unavailable` when RPC or CoinGecko cannot answer (never a guessed list). At most 100 mints are priced per request (`truncated`); mints CoinGecko could not price are omitted and set `partial`.
+
+### `POST /api/tokens/search`
+Body `{ mint, currency }`. Same origin, authenticated, rate limited (`token-search`). Steps: validate the address (base58, 32 bytes, no provider call when invalid), inspect the mint through RPC (exists, is a mint, program, extensions), resolve identity and market through CoinGecko only, read the wallet's accounts for that mint, compute spendable and frozen balance, check valuation reliability. `outcome` is one of `invalid_address`, `mint_not_found`, `not_a_mint`, `unsupported`, `not_indexed`, `not_held`, `frozen_only`, `valuation_unavailable`, `held`. Only `held` has `selectable: true` and a `token` row (same shape as the portfolio) and `inPortfolio: true`, so clients must merge by mint and never list it twice. 503 `market_unavailable` when a provider is down.
 
 ### `POST /api/tokens/eligibility`
-Request includes mint and intended amount. Server rechecks CoinGecko thresholds, extension compatibility, and Jupiter route feasibility. Jupiter is used only to establish an executable route.
+Request: `mint`, `amountBaseUnits`, optional `minimumUsdcBaseUnits`. Evaluates one specific payment for the signed in user's wallet and returns `status`, per token `reasons` and `warnings`. Rules: insufficient spendable balance (`INSUFFICIENT_BALANCE`, plus `ACCOUNT_FROZEN` when frozen funds exist), no executable Jupiter route to USDC, route output below `minimumUsdcBaseUnits` after any Token-2022 transfer fee (`SETTLEMENT_NOT_MET`), liquidity below USD 50,000, 24h volume below USD 10,000, price impact above 1% (reject) or above 0.5% (warning), stale market data, unsupported Token-2022 or account state. The same checks run again server side when `POST /api/payments/order` creates the order (balance, market refresh, mint state, route and settlement), so the client check is advisory. Jupiter is used only to establish an executable route.
 
 ## Payment order
 

@@ -122,7 +122,7 @@ describe("route check feeds eligibility", () => {
   it("returns eligible when market, mint and an executable low impact route all pass", async () => {
     const o = await orderFixture({ inAmount: "1000" });
     const route = await checkRoute(quote(o), { inputMint: WSOL, outputMint: USDC, amountBaseUnits: 1000n });
-    expect(route).toEqual({ executable: true, priceImpactPct: "0.037800" });
+    expect(route).toMatchObject({ executable: true, priceImpactPct: "0.037800" });
     const r = evaluateEligibility({ market: snap, mint, now: 1_800_000_000_000, amountBaseUnits: 1000n, route });
     expect(r.status).toBe("eligible");
   });

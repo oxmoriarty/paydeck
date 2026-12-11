@@ -208,7 +208,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>
-          <TokenSelector onSelect={(t) => setToken(t)} />
+          <TokenSelector onSelect={(t) => setToken(t)} owedUsdcBaseUnits={config.owedUsdcBaseUnits} />
           {config.fiatEntry && (
             <div className="grid grid-cols-[1fr_6rem] gap-3">
               <Field

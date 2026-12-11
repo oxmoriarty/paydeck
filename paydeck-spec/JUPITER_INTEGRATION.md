@@ -96,3 +96,6 @@ Handle:
 - duplicate submission.
 
 An ambiguous timeout is not proof of failure. Preserve signature/request identifiers and reconcile before allowing another payment attempt.
+
+## Boundary reminder (checkpoint 3)
+Jupiter is used only for executable routing, orders and execution. It supplies no token discovery, no price, no liquidity or volume and no token metadata. `checkRoute` now also returns the route's `outAmount` so eligibility can compare the net USDC output with the settlement minimum. A route that does not exist (4xx) means the token is ineligible for that payment, not that it is hidden from the portfolio.

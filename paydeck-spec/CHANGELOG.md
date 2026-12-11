@@ -244,4 +244,7 @@ Addresses `2026-12-10-150000-review.md`.
 - Added approved visual system and public landing page requirements.
 - Recorded unresolved provider and implementation verification gates.
 
+### 2026-12-29 checkpoint 3
+- Added wallet portfolio, mint address search, per payment eligibility rules (balance, frozen, settlement, Token-2022 fee), shared threshold config and server side balance recheck at order creation. Removed the top pools token list. See API_CONTRACTS, PAYMENT_FLOWS, TOKEN_2022_POLICY, D-20.
+
 Implementation changes should be added above this entry using date, summary, and relevant commit references.

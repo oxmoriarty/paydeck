@@ -19,6 +19,8 @@ export interface PaymentDeps {
   jupiter: Pick<JupiterClient, "getOrder" | "execute">;
   rpc: SolanaRpc;
   market: Pick<MarketService, "checkEligibility">;
+  /** Payer spendable and frozen balance for a mint (RPC). When set, an insufficient balance rejects the order server side. */
+  balanceOf?: (wallet: string, mint: string) => Promise<{ spendable: bigint; frozen: bigint }>;
   config: {
     usdcMint: string;
     usdcTokenProgram: string;
@@ -169,8 +171,14 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
 
   // 1. Market and mint gate at payment size (CoinGecko plus RPC mint inspection). No route yet.
   let gate;
+  let balance: { spendable: bigint; frozen: bigint } | null = null;
   try {
-    gate = await deps.market.checkEligibility(input.inputMint, input.inputAmountBaseUnits);
+    balance = deps.balanceOf ? await deps.balanceOf(input.payer.wallet, input.inputMint) : null;
+    gate = await deps.market.checkEligibility(input.inputMint, input.inputAmountBaseUnits, undefined, {
+      spendableBaseUnits: balance?.spendable,
+      frozenBaseUnits: balance?.frozen,
+      minimumUsdcBaseUnits: input.requirement?.minimumUsdcBaseUnits,
+    });
   } catch {
     return fail(503, "market_unavailable", "Token data is unavailable right now. Try again shortly.");
   }
@@ -241,7 +249,10 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     mint: gate.inspection,
     now: nowOf(deps),
     amountBaseUnits: input.inputAmountBaseUnits,
-    route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6) },
+    route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6), outAmountBaseUnits: order.outAmount },
+    spendableBaseUnits: balance?.spendable,
+    frozenBaseUnits: balance?.frozen,
+    minimumUsdcBaseUnits: input.requirement?.minimumUsdcBaseUnits,
   });
   if (withRoute.status === "rejected") return rejected(withRoute.reasons);
 

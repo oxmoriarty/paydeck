@@ -171,7 +171,6 @@ function freshDeps() {
     market: new MarketService({
       client: {
         tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL })], [token(WSOL)]),
-        topSolanaPools: async () => poolsResponse([]),
         exchangeRates: async () => ({ data: { rates: {} } }) as never,
       },
       fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),

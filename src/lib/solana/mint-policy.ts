@@ -25,11 +25,35 @@ export interface MintInspection {
   decimals: number | null;
   extensions: string[];
   rejections: MintRejection[];
+  /**
+   * Set only for a Token-2022 mint whose transferFeeConfig could be read. The larger of the older and
+   * newer fee schedules is used (the newer one applies from its epoch, so this is conservative).
+   * A fee config that cannot be parsed stays rejected as EXT_TRANSFER_FEE.
+   */
+  transferFee?: { bps: number; maximumFee: bigint } | null;
 }
 
 export interface ParsedAccountInfo {
   owner: string;
   data: unknown;
+}
+
+function parseFee(state: unknown): { bps: number; maximumFee: bigint } | null {
+  const s = state as { olderTransferFee?: unknown; newerTransferFee?: unknown } | undefined;
+  if (!s || typeof s !== "object") return null;
+  let bps = -1;
+  let max = -1n;
+  for (const f of [s.olderTransferFee, s.newerTransferFee]) {
+    const x = f as { transferFeeBasisPoints?: unknown; maximumFee?: unknown } | undefined;
+    if (!x || typeof x !== "object") return null;
+    const b = x.transferFeeBasisPoints;
+    const m = x.maximumFee;
+    if (typeof b !== "number" || !Number.isInteger(b) || b < 0 || b > 10_000) return null;
+    if ((typeof m !== "number" && typeof m !== "string") || !/^\d{1,20}$/.test(String(m))) return null;
+    bps = Math.max(bps, b);
+    max = BigInt(m) > max ? BigInt(m) : max;
+  }
+  return { bps, maximumFee: max };
 }
 
 const REJECT_BY_EXTENSION: Record<string, MintRejection> = {
@@ -61,6 +85,7 @@ export function inspectMint(account: ParsedAccountInfo | null): MintInspection {
 
   const extensions: string[] = [];
   const rejections = new Set<MintRejection>();
+  let transferFee: { bps: number; maximumFee: bigint } | null = null;
   if (program === "token-2022") {
     const list = parsed.info.extensions;
     if (list !== undefined && !Array.isArray(list)) return fail("EXT_UNSUPPORTED", program);
@@ -68,8 +93,12 @@ export function inspectMint(account: ParsedAccountInfo | null): MintInspection {
       const name = typeof ext?.extension === "string" ? ext.extension : "unknown";
       extensions.push(name);
       if (ALLOWED_EXTENSIONS.has(name)) continue;
+      if (name === "transferFeeConfig") {
+        transferFee = parseFee((ext as { state?: unknown }).state);
+        if (transferFee) continue;
+      }
       rejections.add(REJECT_BY_EXTENSION[name] ?? "EXT_UNSUPPORTED");
     }
   }
-  return { ok: rejections.size === 0, program, decimals, extensions, rejections: [...rejections] };
+  return { ok: rejections.size === 0, program, decimals, extensions, rejections: [...rejections], transferFee };
 }

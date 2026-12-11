@@ -93,3 +93,12 @@ User-facing reason should be concise and understandable. Internal logs should in
 - Agent Skill: https://docs.coingecko.com/ai-integration/agent-skill
 
 Verify exact endpoints, parameters, plan availability, and terms against current official documentation and the user's actual plan before implementation.
+
+## Portfolio, mint search and provider boundaries (checkpoint 3, 2026-12-29)
+- CoinGecko is the only source of token identity (symbol, name, logo), price, liquidity, volume and valuation. Jupiter never supplies discovery, price or metadata (`tests/unit/provider-boundaries.test.ts` scans `src`). Solana RPC supplies token accounts, balances, decimals, frozen state, mint program and extensions, transaction verification and rent. It never supplies market data.
+- There is no token discovery list (the earlier "top pools" list was removed). Tokens come from the wallet (RPC) and are then identified and valued by CoinGecko per mint (Top Pools by Token Address with `include=base_token,quote_token`). A token with no CoinGecko pool is "not indexed" and is neither listed nor selectable.
+- Valuation is reliable only when the mapping is unambiguous, the selected pool price is positive and not malformed, CoinGecko decimals agree with the chain, the data is not stale (> 5 min) and a usable USD to preferred currency rate exists (`/exchange_rates`, existing D-07 conversion, currencies NGN, USD, EUR). Fiat value = spendable x USD price x rate, exact bigint arithmetic. Zero or missing values exclude the token. Nothing is estimated or defaulted.
+- Logos use the `image_url` CoinGecko returns for the token, accepted only for https hosts `coin-images.coingecko.com`, `assets.coingecko.com` and `assets.geckoterminal.com` (same list in the CSP `img-src`). Otherwise a letter placeholder is shown.
+- Thresholds live in `src/lib/market/config.ts` only: liquidity 50,000 USD, 24h volume 10,000 USD, impact warn 0.5%, reject above 1%, fresh 2 min, usable 5 min.
+- Freshness at payment time: age <= 2 min use; 2 to 5 min refresh before payment; above 5 min refresh and disable if reliable data cannot be obtained. `checkEligibility` always refetches; if CoinGecko is unreachable only data still within 2 min may stand in, otherwise the token is `MARKET_UNAVAILABLE`.
+- Not verified live: the `image_url` field on included token objects of the pools response (taken from the documented response shape; absent values simply show no logo). No CoinGecko key was available.

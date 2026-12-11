@@ -1,4 +1,5 @@
 import { includedTokens, type PoolItem, type PoolsResponse } from "./coingecko-client";
+import { safeTokenImageUrl } from "./token-image";
 import { parseDecimal, type Decimal } from "./decimal";
 
 export const SOLANA_NETWORK = "solana";
@@ -11,6 +12,8 @@ export interface MarketSnapshot {
   symbol: string | null;
   name: string | null;
   decimals: number | null;
+  /** CoinGecko logo URL, only when it passes safeTokenImageUrl. */
+  imageUrl: string | null;
   priceUsd: Decimal | null;
   poolAddress: string | null;
   liquidityUsd: Decimal | null;
@@ -70,6 +73,7 @@ export function buildSnapshot(mint: string, res: PoolsResponse, fetchedAt: numbe
     symbol: meta?.symbol ?? null,
     name: meta?.name ?? null,
     decimals: meta?.decimals ?? null,
+    imageUrl: safeTokenImageUrl(meta?.image_url),
     priceUsd: chosen?.price ?? null,
     poolAddress: chosen?.pool.attributes.address ?? null,
     liquidityUsd: chosen?.reserve ?? null,
@@ -79,13 +83,4 @@ export function buildSnapshot(mint: string, res: PoolsResponse, fetchedAt: numbe
     fetchedAt,
     endpoint,
   };
-}
-
-/** Splits a Top Pools by Network response into per mint snapshots (discovery). */
-export function snapshotsFromPools(res: PoolsResponse, fetchedAt: number, endpoint: string): MarketSnapshot[] {
-  const mints = new Set<string>();
-  for (const [id, list] of includedTokens(res)) {
-    if (id.startsWith(`${SOLANA_NETWORK}_`)) for (const t of list) mints.add(t.address);
-  }
-  return [...mints].sort().map((m) => buildSnapshot(m, res, fetchedAt, endpoint));
 }

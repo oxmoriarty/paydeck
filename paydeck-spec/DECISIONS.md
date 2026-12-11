@@ -192,3 +192,9 @@ Payment reconciliation and wallet recovery completion are separate jobs, routes 
 - **Why:** removes the largest guest attack surface (arbitrary mints, quote manipulation, swap routing) and keeps the recipient, amount and currency fully server decided. Verification, idempotency, duplicate-signature protection and finality are the existing payment engine.
 - **Return destinations:** one allowlist validator, no open redirect, fallback `/app`. The invoice page always reads fresh data after login.
 - **Uniform unavailable state:** unknown and non-payable invoices are indistinguishable to prevent enumeration, at the cost of a paid-invoice link no longer showing "paid" to a visitor (the receipt link does).
+
+## D-20: Portfolio from the wallet, valued by CoinGecko; visibility separate from eligibility (2026-12-29)
+- **Choice:** token choices come from the wallet's own accounts (RPC), then CoinGecko identifies and values each mint. No discovery or popular token list. Listed means spendable > 0 and a positive reliable value in the user's currency; paying is decided per payment.
+- **Why:** avoids showing tokens the user cannot pay with, avoids hardcoded lists, and keeps provider roles clean (CoinGecko market data, RPC chain data, Jupiter routing only).
+- **Currency:** no profile preference exists, so the caller passes `currency` (NGN, USD, EUR) and the UI asks. A stored preference would need a migration and is left for later.
+- **Transfer fee:** conditional acceptance with conservative net output scaling, documented as unverified live.

@@ -29,5 +29,6 @@ export async function checkRoute(
   return {
     executable,
     priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6),
+    outAmountBaseUnits: order.outAmount,
   };
 }

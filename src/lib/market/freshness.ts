@@ -1,6 +1,7 @@
-/** Price freshness policy from COINGECKO_INTEGRATION.md. */
-export const FRESH_MAX_MS = 2 * 60 * 1000;
-export const USABLE_MAX_MS = 5 * 60 * 1000;
+import { FRESH_MAX_MS, USABLE_MAX_MS } from "./config";
+
+/** Price freshness policy from COINGECKO_INTEGRATION.md. Thresholds live in config.ts. */
+export { FRESH_MAX_MS, USABLE_MAX_MS };
 
 export type Freshness = "fresh" | "usable" | "stale";
 
@@ -9,6 +10,18 @@ export function classifyAge(ageMs: number): Freshness {
   if (ageMs <= FRESH_MAX_MS) return "fresh";
   if (ageMs <= USABLE_MAX_MS) return "usable";
   return "stale";
+}
+
+/**
+ * What to do with market data of a given age when a payment is about to proceed:
+ * `use` (<= 2 min), `refresh` (2 to 5 min, refresh first), `refresh_or_disable` (> 5 min, refresh and
+ * disable the token when reliable data cannot be obtained).
+ */
+export type PaymentFreshnessAction = "use" | "refresh" | "refresh_or_disable";
+
+export function paymentFreshnessAction(ageMs: number): PaymentFreshnessAction {
+  const f = classifyAge(ageMs);
+  return f === "fresh" ? "use" : f === "usable" ? "refresh" : "refresh_or_disable";
 }
 
 export class TtlCache<T> {

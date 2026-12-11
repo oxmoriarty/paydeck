@@ -1,13 +1,10 @@
-import { decimal, fromBaseUnits, mul, parseDecimal, type Decimal } from "./decimal";
+import { MIN_LIQUIDITY_USD, MIN_VOLUME_24H_USD, IMPACT_WARN_PCT, IMPACT_MAX_PCT } from "./config";
+import { fromBaseUnits, mul, parseDecimal, type Decimal } from "./decimal";
 import { classifyAge, type Freshness } from "./freshness";
 import type { MarketSnapshot } from "./snapshot";
 import type { MintInspection } from "../solana/mint-policy";
 
-export const MIN_LIQUIDITY_USD = decimal(50_000);
-export const MIN_VOLUME_24H_USD = decimal(10_000);
-/** 0.5% and 1% expressed in percent. */
-export const IMPACT_WARN_PCT = parseDecimal("0.5")!;
-export const IMPACT_MAX_PCT = decimal(1);
+export { MIN_LIQUIDITY_USD, MIN_VOLUME_24H_USD, IMPACT_WARN_PCT, IMPACT_MAX_PCT };
 
 export type RejectionCode =
   | "MARKET_UNAVAILABLE"
@@ -25,9 +22,12 @@ export type RejectionCode =
   | "ROUTE_NOT_EXECUTABLE"
   | "IMPACT_EXCEEDS_MAX"
   | "IMPACT_UNKNOWN"
+  | "INSUFFICIENT_BALANCE"
+  | "ACCOUNT_FROZEN"
+  | "SETTLEMENT_NOT_MET"
   | MintInspection["rejections"][number];
 
-export type WarningCode = "IMPACT_ABOVE_PREFERRED" | "PRICE_REFRESH_RECOMMENDED";
+export type WarningCode = "IMPACT_ABOVE_PREFERRED" | "PRICE_REFRESH_RECOMMENDED" | "TRANSFER_FEE_APPLIES";
 
 /** Short, user-facing text. Internal logs use the codes. */
 export const REASON_TEXT: Record<RejectionCode, string> = {
@@ -44,12 +44,15 @@ export const REASON_TEXT: Record<RejectionCode, string> = {
   AMOUNT_INVALID: "The amount is not valid.",
   MINT_CHECK_UNAVAILABLE: "The token could not be checked on-chain.",
   ROUTE_NOT_EXECUTABLE: "No executable route to USDC.",
+  INSUFFICIENT_BALANCE: "Not enough spendable balance.",
+  ACCOUNT_FROZEN: "The token account is frozen and cannot be spent.",
+  SETTLEMENT_NOT_MET: "This amount cannot cover what is owed after fees and route output.",
   IMPACT_EXCEEDS_MAX: "Price impact is too high for this amount.",
   IMPACT_UNKNOWN: "Price impact could not be determined.",
   MINT_NOT_FOUND: "Token not found on-chain.",
   MINT_NOT_A_MINT: "This address is not a token.",
   PROGRAM_UNSUPPORTED: "Unsupported token program.",
-  EXT_TRANSFER_FEE: "Tokens with transfer fees are not supported yet.",
+  EXT_TRANSFER_FEE: "The transfer fee on this token could not be determined.",
   EXT_TRANSFER_HOOK: "Tokens with transfer hooks are not supported.",
   EXT_CONFIDENTIAL_TRANSFER: "Confidential transfer tokens are not supported.",
   EXT_NON_TRANSFERABLE: "This token cannot be transferred.",
@@ -60,6 +63,8 @@ export interface RouteCheck {
   executable: boolean;
   /** Route-provided price impact in percent as a decimal string, or null if the route gives none. */
   priceImpactPct: string | null;
+  /** USDC base units the route is expected to deliver, when known. */
+  outAmountBaseUnits?: string | null;
 }
 
 export type EligibilityStatus = "eligible" | "eligible_with_warning" | "pending_route" | "rejected";
@@ -81,6 +86,18 @@ export interface EligibilityInput {
   amountBaseUnits?: bigint;
   /** Omitted until the Jupiter adapter exists (Phase 3). Result is then `pending_route`. */
   route?: RouteCheck;
+  /** Spendable (initialized accounts only) balance of the payer for this mint, aggregated. Omit to skip the balance rule. */
+  spendableBaseUnits?: bigint;
+  /** Balance in frozen accounts. Never spendable. */
+  frozenBaseUnits?: bigint;
+  /** Minimum USDC (base units) the payment must settle. With a route this is checked against the net output. */
+  minimumUsdcBaseUnits?: bigint;
+}
+
+/** Transfer fee charged on `amount` by a Token-2022 fee config (ceil of bps, capped at maximumFee). */
+export function transferFeeFor(amount: bigint, fee: { bps: number; maximumFee: bigint }): bigint {
+  const raw = (amount * BigInt(fee.bps) + 9_999n) / 10_000n;
+  return raw > fee.maximumFee ? fee.maximumFee : raw;
 }
 
 export function evaluateEligibility(input: EligibilityInput): EligibilityResult {
@@ -112,6 +129,16 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
     if (market?.decimals != null && mint.decimals !== null && market.decimals !== mint.decimals) reasons.add("DECIMALS_MISMATCH");
   }
 
+  const feeCfg = mint?.transferFee ?? null;
+  if (feeCfg) warnings.add("TRANSFER_FEE_APPLIES");
+
+  if (input.amountBaseUnits !== undefined && input.amountBaseUnits > 0n && input.spendableBaseUnits !== undefined) {
+    if (input.spendableBaseUnits < input.amountBaseUnits) {
+      reasons.add("INSUFFICIENT_BALANCE");
+      if ((input.frozenBaseUnits ?? 0n) > 0n) reasons.add("ACCOUNT_FROZEN");
+    }
+  }
+
   let notionalUsd: Decimal | null = null;
   if (input.amountBaseUnits !== undefined) {
     if (input.amountBaseUnits <= 0n) reasons.add("AMOUNT_INVALID");
@@ -127,8 +154,25 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
       if (impact === null) reasons.add("IMPACT_UNKNOWN");
       else if (impact > IMPACT_MAX_PCT) reasons.add("IMPACT_EXCEEDS_MAX");
       else if (impact > IMPACT_WARN_PCT) warnings.add("IMPACT_ABOVE_PREFERRED");
+
+      if (input.minimumUsdcBaseUnits !== undefined) {
+        const out = input.route.outAmountBaseUnits == null ? null : BigInt(input.route.outAmountBaseUnits);
+        if (out === null) reasons.add("SETTLEMENT_NOT_MET");
+        else {
+          // Transfer fee: the fee is withheld from the amount sent, so the output is scaled to the net input (conservative).
+          let net = out;
+          if (feeCfg && input.amountBaseUnits !== undefined && input.amountBaseUnits > 0n) {
+            const fee = transferFeeFor(input.amountBaseUnits, feeCfg);
+            net = (out * (input.amountBaseUnits - fee)) / input.amountBaseUnits;
+          }
+          if (net < input.minimumUsdcBaseUnits) reasons.add("SETTLEMENT_NOT_MET");
+        }
+      }
     }
   }
+
+  // A transfer fee token is only accepted once fee accounting against the settlement minimum has run.
+  if (feeCfg && input.minimumUsdcBaseUnits === undefined && reasons.size === 0 && input.route) reasons.add("SETTLEMENT_NOT_MET");
 
   const rejected = reasons.size > 0;
   const status: EligibilityStatus = rejected

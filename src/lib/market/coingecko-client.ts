@@ -46,6 +46,7 @@ const tokenAttributes = z.object({
   symbol: z.string().nullish(),
   decimals: z.number().int().nullish(),
   coingecko_coin_id: nullableString,
+  image_url: nullableString,
 });
 
 const relationship = z.object({ data: z.object({ id: z.string() }).nullish() }).nullish();
@@ -158,15 +159,6 @@ export class CoinGeckoClient {
     return this.get(
       `/onchain/networks/solana/tokens/${encodeURIComponent(mint)}/pools`,
       { include: "base_token,quote_token", sort: "h24_volume_usd_liquidity_desc" },
-      poolsResponseSchema,
-    );
-  }
-
-  /** GET /onchain/networks/solana/pools (Top Pools by Network), used for discovery. */
-  topSolanaPools(page = 1): Promise<PoolsResponse> {
-    return this.get(
-      "/onchain/networks/solana/pools",
-      { include: "base_token,quote_token", page: String(page) },
       poolsResponseSchema,
     );
   }
