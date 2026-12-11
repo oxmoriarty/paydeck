@@ -559,3 +559,17 @@ Also check on each device: the return page URL has no `data`, `nonce` or `pd_flo
 
 ## Checkpoint 5 handoff (camera QR scanner)
 Code: `src/lib/qr/parse.ts`, `src/lib/qr/scanner-controller.ts`, `src/features/scanner/{qr-scanner.tsx,frame-source.ts}`, mounted on `/`, `/app` and `/app/pay`. Decision D-22. New dependency `jsqr` 1.4.0. Header change `camera=(self)` in `next.config.ts` and CSP `media-src`. Verified: typecheck, lint, tests, build. NOT verified: any real camera or browser (see TESTING.md checkpoint 5). Next: checkpoint 6.
+
+## Checkpoint 6 handoff and phase verification (2026-12-29)
+
+| Item | Verified locally (mocks, PGlite, real Postgres) | Verified against test or staging | Verified live | Not verified due to environment |
+|---|---|---|---|---|
+| Invoice settlement, tolerance, expiry, verification, Requires Review, admin review | yes | no | no | live chain |
+| RLS, constraints, migrations in order (PGlite and `npm run pg:test`) | yes | no | no | hosted Supabase |
+| Auth return destinations, guest USDC checkout, no open redirect | yes | no | no | browser flows |
+| Portfolio, eligibility, input calculation | yes (doubles) | no | no | CoinGecko, Jupiter, Solana RPC |
+| QR parser and scanner controller | yes | no | no | real cameras, browsers |
+| Phantom desktop and mobile, Solflare desktop and mobile | no | no | no | NOT VERIFIED (no wallets or devices) |
+| Env and bundle boundary | yes (`tests/unit/env-boundary.test.ts`) | no | no | deployed bundle |
+
+**Remaining issues:** invoice stored status code stays `open` and is shown as Awaiting Payment (D-18); no stored preferred currency (API takes a currency parameter, the UI remembers it in localStorage); wallets with more than 100 mints are partly priced; `config:check` live checks are blocked without credentials (exit 1 is expected here).

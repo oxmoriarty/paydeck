@@ -53,6 +53,26 @@ RATE_LIMIT_SECRET=
 
 Use only variables actually required by the chosen implementation. Do not expose server-only variables through `NEXT_PUBLIC_`. Avoid introducing encryption secrets unless the implementation has a concrete use for them.
 
+## Required configuration (checkpoint 6 audit, 2026-12-29)
+
+Names below are the ones the code reads (`src/lib/env.ts`, `src/lib/config-check.ts`, `.env.example`). `APP_ENCRYPTION_SECRET` in the older sample block above is not read by any code and is not required.
+
+| Variable | Side | Required | Notes |
+|---|---|---|---|
+| `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SOLANA_NETWORK` | public | yes (network is informational) | The only `NEXT_PUBLIC_` names allowed. The anon key is public by design and is limited by RLS. |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | yes | Used for all server writes and for guest invoice reads. |
+| `COINGECKO_API_KEY`, `COINGECKO_API_BASE_URL` | server only | yes | Market data only. |
+| `JUPITER_API_KEY`, `JUPITER_API_BASE_URL` | server only | optional key | Routing and execution only. |
+| `SOLANA_RPC_URL` | server only | yes | Chain reads, guest USDC sends, verification. `SOLANA_RPC_FALLBACK_URL` is optional, reads only. |
+| `SOLANA_USDC_MINT`, `SOLANA_USDC_TOKEN_PROGRAM` | server | yes | Settlement mint and its token program. |
+| `SIWS_DOMAIN`, `SIWS_URI`, `RATE_LIMIT_SECRET` (16+ chars) | server | yes | Sign in with Solana, unchanged in this phase. |
+| `INVOICE_SETTLEMENT_TOLERANCE_BPS` | server | no | Unset or empty gives 50. Integer 0 to 100. Any other value is rejected at startup of the invoice flow and by `config:check`, never silently defaulted. |
+| `RECONCILE_SECRET` | server | yes for reconciliation | 24+ characters. Unset keeps the reconcile route at 403. |
+| `CRON_SECRET` | server | only for Vercel Cron | Same value as `RECONCILE_SECRET`. `vercel.json` schedules `/api/internal/payments/reconcile` (04:00) and `/api/internal/wallet-recovery/complete` (04:30) daily. |
+| `PAYMENT_ORDER_EXPIRY_SECONDS`, `ADMIN_*`, `SMTP_*` | server | no | See `.env.example`. |
+
+`tests/unit/env-boundary.test.ts` checks that no secret has a `NEXT_PUBLIC_` name, that client components never reference server only names, and (when `.next` exists, so run it after `npm run build`) that `.next/static` contains no server only variable name.
+
 ## Setup checklist
 
 1. Create Supabase project.

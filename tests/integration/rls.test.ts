@@ -270,3 +270,11 @@ describe("server only tables", () => {
     await expectDenied(as(db, alice, "select consume_wallet_challenge(gen_random_uuid(), 'h', 'w', 'login')"));
   });
 });
+
+describe("guests have no direct table access (guest invoice access goes through the server)", () => {
+  for (const t of ["invoices", "payments", "payment_events", "refunds", "wallets", "merchant_profiles"]) {
+    it(`${t} is denied to anon`, async () => {
+      await expectDenied(as(db, guest, `select * from ${t}`));
+    });
+  }
+});

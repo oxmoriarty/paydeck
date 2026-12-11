@@ -267,3 +267,16 @@ Automated (no DOM environment exists, jsdom was deliberately not added): `tests/
 **NOT verified (needs people and devices):** real cameras on desktop and mobile; iOS Safari (including home screen web apps), Chrome Android, desktop Chrome, Firefox, Edge; the browser permission prompt and denial recovery text; rear camera selection on multi camera phones; the video element and canvas glue in `src/features/scanner/frame-source.ts` and the React component; native `BarcodeDetector` versus jsqr read rates on screens, prints, glare and low light; the deployed `Permissions-Policy` header reaching the browser.
 
 **Manual check:** on an HTTPS deployment open `/`, press Scan QR code, confirm the prompt appears only then; scan an invoice QR (`/app/invoices/<ref>`) and a receive QR (`/app/receive`) while signed in and signed out; scan a QR with an external URL and confirm the rejection message and no navigation; deny permission and confirm the paste fallback; close the panel and confirm the browser camera indicator turns off; open and close twice quickly; switch cameras on a phone; repeat in Safari, Firefox and Chrome Android.
+
+## Checkpoint 6 phase wide verification (2026-12-29)
+
+Results of the final run on this branch (local, no credentials): `npm run typecheck` pass; `npm run lint` pass; `npm test` 69 files passed and 2 skipped, 1120 tests passed and 34 skipped; `npm run build` pass; `npm run pg:test` 44 passed on real Postgres; `npm run config:check` static checks pass, live checks BLOCKED because required variables are unset (exit 1).
+
+Added: `tests/unit/env-boundary.test.ts` (public variable allowlist, client components never read server names, `settle_payment` reachable only from the server store, built bundle scan, cron routes) and anon denial tests in `tests/integration/rls.test.ts`. Settlement, verification, duplicate signature, Requires Review, expiry after submission, refund capability and admin review behaviour were already covered (see `phase6-settlement`, `payments-db`, `admin-review`, `refund-capability`).
+
+| Category | Items |
+|---|---|
+| Verified locally | everything above |
+| Verified against test or staging | none |
+| Verified live | none |
+| Not verified due to environment | Phantom and Solflare (desktop and mobile), CoinGecko, Jupiter, Solana RPC, hosted Supabase, real cameras |

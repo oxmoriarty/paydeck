@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-006",
+  "type": "feat",
+  "description": "Checkpoint 5: in-app camera QR scanner and QR destination handling. Local commit at end.",
+  "status": "completed",
+  "steps": [
+    "Use the decision recorded in FEAT-001 findings: native BarcodeDetector only as an optional progressive path where supported (check `BarcodeDetector.getSupportedFormats()` includes qr_code), otherwise a maintained QR decoding library with justified addition to package.json (check licence, last publish, size), or jsQR-style decoder if justified. Record the evidence in paydeck-spec/DECISIONS.md.",
+    "Create src/lib/qr/parse.ts (pure): accepts only Paydeck payloads (own origin /i/<reference> invoice links and /u/<username> personal destinations, and any existing documented internal formats), rejects external URLs, javascript:, data:, other origins, oversize, malformed, unsupported; returns a typed destination kind (invoice or personal) with a reference only, never trusting amounts/recipients/status from the payload; never auto opens external URLs. Update src/server/qr.ts invoice QR generation to encode the internal invoice link only and remove any request QR.",
+    "Create framework-free scanner controller (e.g. src/lib/qr/scanner-controller.ts) with injected mediaDevices, detector and clock: requests camera permission only on start (never on import/mount), uses getUserMedia with facingMode environment preference, supports device enumeration and switching, maps NotAllowedError, NotFoundError, NotReadableError, OverconstrainedError, insecure context and missing API to distinct states, stops all tracks on stop/destroy/complete, single active instance guard, dedupes repeated results (cooldown plus last-value), exposes manual fallback state (paste link or enter invoice reference/username).",
+    "Create client component src/features/scanner/qr-scanner.tsx opened from the app (dashboard/pay/receive/nav entry for authenticated users and a Scan button on the landing/invoice entry for unauthenticated users where appropriate), calling controller, with useEffect cleanup that stops tracks on unmount, and a route handler for decoded results: invoice destination navigates to /i/<reference> (guest options if unauthenticated), personal destination navigates to protected route so unauthenticated users go through login with safe return (reuse FEAT-003 helper); all authoritative data refetched from backend.",
+    "CSP/permissions: check src/lib/security/csp.ts and next.config.ts headers allow camera (Permissions-Policy camera=(self)) and workers/wasm if the library requires them; update csp tests.",
+    "Tests (no DOM env exists, do not add jsdom just to fake the browser): parse corpus tests (valid invoice, valid personal, external URL, other origin, javascript:, malformed, huge, unicode tricks), controller tests with fake mediaDevices and fake tracks asserting permission is not requested before start, track.stop called on stop/unmount/complete, error mapping for each DOMException name, duplicate scan suppression, double-start guard, camera switching; document in TESTING.md exactly what is NOT verified (real cameras on mobile and desktop, Safari, Firefox) and how to manually verify.",
+    "Update docs (UI_UX_SPECIFICATION, PAYMENT_FLOWS, SECURITY, TESTING, TASKS, HANDOFF, MAINNET_ACCEPTANCE).",
+    "Run typecheck, lint, npm test, npm run build. Commit locally."
+  ],
+  "acceptance_criteria": [
+    "QR payload parsing rejects every non-Paydeck payload and never uses payload amounts",
+    "Controller tests prove permission-on-start-only, track stop on every exit path, and duplicate-scan suppression",
+    "Manual fallback present",
+    "Real device camera testing explicitly documented as not verified",
+    "One local commit created"
+  ],
+  "verification": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm test",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Committed locally on product-model-consolidation (not pushed). Verified: typecheck, lint, npm test (68 files passed, 2 skipped; 1109 passed, 34 skipped), npm run build. pg:test not run (no DB change). NOT verified: any real camera or browser (desktop/mobile, Safari, Firefox, Chrome Android), the React component and video/canvas glue, jsqr read rates, deployed Permissions-Policy header.\nDECISION (D-22, evidence fetched): MDN BarcodeDetector page = Limited availability, not Baseline, experimental, secure context. npm registry jsqr latest 1.4.0 published 2021-04-24, Apache-2.0, ~280 kB unpacked, no deps. Chose native BarcodeDetector only if getSupportedFormats includes qr_code, else jsqr 1.4.0 (exact pin, lazy import). Maintained alternatives (barcode-detector, zxing-wasm) need WASM so wasm-unsafe-eval in script-src; jsqr needs no CSP change. Decoder isolated behind FrameSource seam.\nDESIGN: src/lib/qr/parse.ts (allowlist parser, destinationHref, rejectMessage), src/lib/qr/scanner-controller.ts (ScannerController with injected mediaDevices/openSource/now/schedule/lock; generation counter discards late streams; page-wide lock; 3s cooldown dedupe; error codes for each DOMException; overconstrained retry without facingMode), src/features/scanner/{qr-scanner.tsx,frame-source.ts}, mounted on / (authenticated=false), /app and /app/pay. Personal signed out -> /login?next=/app/pay?to=<name> via loginUrlFor. Invoice -> /i/<ref>; backend decides expired/cancelled/paid. Manual entry accepts link, bare inv_ reference or username; scanned payload requires URL. Any query/fragment, percent, dot segments, non-ASCII, credentials, other origin rejected. src/server/qr.ts now validates via the same parser. next.config.ts Permissions-Policy camera=(self); CSP media-src 'self' blob:. Tests: qr-parse, qr-scanner-controller, csp (+header test). Docs: DECISIONS D-22, CHANGELOG, TASKS, TESTING, HANDOFF, MAINNET_ACCEPTANCE (L), UI_UX_SPECIFICATION, PAYMENT_FLOWS, SECURITY.\nNOTES: landing page scanner passes authenticated=false even for a signed in visitor (result: personal code goes to login, which should bounce signed in users on). npm install reported audit warnings (pre-existing, not addressed). eslint react-hooks/refs forbids ref writes during render, so routeRef is updated in an effect."
+}

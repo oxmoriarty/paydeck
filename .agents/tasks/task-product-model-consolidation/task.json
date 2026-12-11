@@ -1,0 +1,15 @@
+{
+  "task_id": "task-product-model-consolidation",
+  "task_description": "Consolidate Paydeck to Normal Pay + Merchant Invoices: remove Payment Requests, guest invoice checkout, auth return destinations, wallet portfolio/mint search/eligibility, bounded Jupiter ExactIn invoice calculation, in-app QR scanner, final verification. Branch product-model-consolidation, one local commit per checkpoint, no push by sub-agents.",
+  "status": "in_progress",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005",
+    "FEAT-006",
+    "FEAT-007"
+  ],
+  "blocked_reason": null
+}
