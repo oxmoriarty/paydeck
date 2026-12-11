@@ -500,3 +500,8 @@ Retry behavior: `curl --max-time 60 --retry 2 --retry-delay 5` retries only tran
 
 Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
 
+## Wallet connection fix: approved wallet set and mobile path (implemented, untested on device)
+
+- Wallet lists are limited to Phantom, Solflare, Jupiter Wallet, Backpack and Trust Wallet by exact Wallet Standard name (`src/features/wallet/supported-wallets.ts`). MetaMask and OKX no longer appear. Undetected wallets show "Open in <Wallet> app" on mobile (Phantom, Solflare, Backpack, from official browse deeplink docs) or "Get <Wallet>". Jupiter and Trust have install links only because no browse link was confirmed.
+- Implemented, untested on device: Android Chrome flow, each wallet's in-app browser, the registered Wallet Standard names for Trust and Jupiter, and re-login inside the in-app browser (separate cookie context). No wallet is claimed verified.
+- Owner action: on an Android phone with each wallet app, tap the open link from Paydeck in Chrome, confirm the wallet appears and signs the SIWS message, and record results here.

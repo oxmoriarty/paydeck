@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
 import { TokenSelector } from "@/features/tokens/token-selector";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { fromBaseUnitsString, toBaseUnits } from "@/lib/payments/amount";
 import { fiatToUsdcBaseUnits, tokenAmountForUsdc } from "@/lib/payments/estimate";
@@ -223,7 +224,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             </Button>
           )}
           {wallets.length === 0 ? (
-            <Notice tone="info">No Solana wallet that can sign transactions was found. Install Phantom or Solflare, then reload.</Notice>
+            <WalletPicker detected={wallets} purpose="pay" />
           ) : (
             <ul className="space-y-2">
               {wallets.map((w) => (

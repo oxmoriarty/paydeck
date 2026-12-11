@@ -59,7 +59,30 @@ Refund method: Paydeck needs the Wallet Standard feature `solana:signAndSendTran
 | Backpack | Target | [Backpack docs](https://docs.backpack.app/) list SignAndSendTransaction and SignTransaction (deeplink section). No Wallet Standard feature list found in fetched pages. | Not confirmed, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
 | Trust Wallet | Target | [Trust Wallet developer docs](https://developer.trustwallet.com/) state Solana support for the wallet. No Solana dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
 
-Reading the table: for any wallet, the runtime check is what decides. If a wallet advertises `solana:signAndSendTransaction` Paydeck offers the refund button for it. If it advertises only `solana:signTransaction`, the button is disabled and the panel explains why. Mobile wallets (Mobile Wallet Adapter or deeplinks) are not covered by this flow and are untested.
+## Supported wallet set and mobile connection
+
+Status: **implemented, untested on device.** No real wallet, phone or browser extension exists in the build environment. Nothing below is verified.
+
+Approved wallets: Phantom (mandatory), Solflare (mandatory), Jupiter Wallet, Backpack, Trust Wallet. The catalog is `src/features/wallet/supported-wallets.ts`. `listWallets`, `listPayingWallets` and `listRefundWallets` in `src/features/wallet/wallet-standard.ts` keep only wallets whose registered Wallet Standard `name` exactly equals a catalog name (case sensitive, no substring match), after the existing feature checks. MetaMask, OKX Wallet and any other wallet are never listed. Registered names `Phantom`, `Solflare` and `Backpack` are the vendors' product names. `Trust` / `Trust Wallet` and `Jupiter` / `Jupiter Wallet` are accepted because the exact registered string was not confirmed from the docs fetched on 2026-12-10, so both likely forms are allowed. Confirm each name on a real install and tighten the list.
+
+Mobile approach: Chrome on Android has no injected Wallet Standard wallets, so nothing is detected there. The shared component `src/features/wallet/wallet-picker.tsx` replaces the old dead-end notice in signup, login, replace wallet, recover wallet, checkout and refunds. For each approved wallet that was not detected it shows:
+
+| Context | Action |
+|---|---|
+| Mobile user agent and wallet has a documented browse link | "Open in <Wallet> app": opens the current page (origin, path and query, URL-encoded, no hash) inside the wallet in-app browser, where the wallet injects its Wallet Standard provider |
+| Otherwise | "Get <Wallet>": install page, opens in a new tab with `rel="noopener noreferrer"` |
+
+Browse link sources (checked 2026-12-10): Phantom `https://phantom.com/ul/browse/<url>?ref=<ref>` ([docs](https://docs.phantom.com/phantom-deeplinks/other-methods/browse)); Solflare `https://solflare.com/ul/v1/browse/<url>?ref=<ref>` ([docs](https://docs.solflare.com/solflare/technical/deeplinks/other-methods/browse)); Backpack `https://backpack.app/ul/v1/browse/<url>?ref=<ref>` ([docs](https://docs.backpack.app/deeplinks/other-methods/browse)). `ref` is the site origin. Jupiter documents only a desktop extension and Jupiter Mobile QR login via WalletConnect, with no browse link, so Jupiter gets an install link only. Trust Wallet's developer docs could not be fetched, so its browse link format is unconfirmed and Trust gets an install link only. The links are built from `window.location` in the browser, never from user input, and only for https origins.
+
+Limits and decisions:
+- The wallet in-app browser is a separate browser context. Cookies and the Supabase session from Chrome are not shared, so the user may need to log in again there. The UI says so. Wallet login (SIWS) works there once the wallet is linked.
+- The SIWS challenge stays bound to `SIWS_DOMAIN` and `SIWS_URI`. The deep link keeps the same origin, so the domain the wallet signs is unchanged.
+- Solana Mobile Wallet Adapter is not used. It targets native Android apps (and Android Chrome via an Android intent in some adapters) and adds a second signing path. Not evaluated on a device, so no claim is made either way.
+- Phantom, Solflare and Backpack documented that `browse` links are meant to be clicked by a user or handled by an app, not pasted into the browser. Paydeck renders them as ordinary links the user taps.
+- The CSP (`src/lib/security/csp.ts`) has no `navigate-to` directive, and plain anchor navigation is not blocked by it. Wallet icons are `data:` URIs, which `img-src` allows.
+- Whether each wallet's in-app browser registers via Wallet Standard (versus only a legacy injected provider) is unconfirmed. If a wallet does not register, the page will still show the picker inside the in-app browser.
+
+Reading the table: for any wallet, the runtime check is what decides. If a wallet advertises `solana:signAndSendTransaction` Paydeck offers the refund button for it. If it advertises only `solana:signTransaction`, the button is disabled and the panel explains why. Mobile in-app browser links are described in the section below and are untested on device.
 
 Owner action: run each wallet through connect, message sign, pay, and refund (full and partial) on Mainnet with small amounts, then record the result and wallet version in HANDOFF.md. Until then no wallet may be described as verified.
 

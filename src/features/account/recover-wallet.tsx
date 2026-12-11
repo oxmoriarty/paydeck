@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 export type RecoverySummary = {
@@ -131,7 +132,8 @@ export function RecoverWallet({ recovery }: { recovery: RecoverySummary }) {
             </div>
           )}
           {stage === "wallet" && (
-            <ul className="space-y-2">
+            <div className="space-y-2">
+              <ul className="space-y-2">
               {wallets.map((w) => (
                 <li key={w.name}>
                   <Button variant="secondary" className="w-full justify-start" loading={busy === w.name} disabled={busy !== null} onClick={() => request(w)}>
@@ -139,8 +141,9 @@ export function RecoverWallet({ recovery }: { recovery: RecoverySummary }) {
                   </Button>
                 </li>
               ))}
-              {wallets.length === 0 && <Notice tone="info">No Solana wallet found in this browser.</Notice>}
-            </ul>
+              </ul>
+              <WalletPicker detected={wallets} />
+            </div>
           )}
         </>
       )}
