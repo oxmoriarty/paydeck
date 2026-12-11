@@ -11,6 +11,15 @@
 
 export type SupportedWalletId = "phantom" | "solflare" | "jupiter" | "backpack" | "trust";
 
+export interface WalletDeeplink {
+  base: "https://phantom.com/ul/v1" | "https://solflare.com/ul/v1" | "https://backpack.app/ul/v1";
+  /** Query parameter that carries the wallet encryption public key in the connect response. */
+  walletKeyParam: "phantom_encryption_public_key" | "solflare_encryption_public_key" | "wallet_encryption_public_key";
+  /** Phantom deprecates signAndSendTransaction, so refunds by deeplink are only possible where this is true. */
+  supportsSignAndSend: boolean;
+  docs: string;
+}
+
 export interface SupportedWallet {
   id: SupportedWalletId;
   displayName: string;
@@ -19,6 +28,11 @@ export interface SupportedWallet {
   installUrl: string;
   /** Builds the link that opens `pageUrl` in the wallet in-app browser. Absent when no official format is documented. */
   mobileLink?: (pageUrl: string, ref: string) => string;
+  /**
+   * Encrypted same-device deeplink protocol (connect/sign with redirect_link back to the calling browser).
+   * Only Phantom, Solflare and Backpack publish it. Absent means no such protocol is documented.
+   */
+  deeplink?: WalletDeeplink;
   /** Official documentation the details above came from (checked 2026-12-10). */
   source: string;
 }
@@ -30,6 +44,12 @@ export const SUPPORTED_WALLETS: readonly SupportedWallet[] = [
     standardNames: ["Phantom"],
     installUrl: "https://phantom.com/download",
     mobileLink: (url, ref) => `https://phantom.com/ul/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}`,
+    deeplink: {
+      base: "https://phantom.com/ul/v1",
+      walletKeyParam: "phantom_encryption_public_key",
+      supportsSignAndSend: false,
+      docs: "https://docs.phantom.com/phantom-deeplinks/provider-methods/connect.md",
+    },
     source: "https://docs.phantom.com/phantom-deeplinks/other-methods/browse",
   },
   {
@@ -38,6 +58,12 @@ export const SUPPORTED_WALLETS: readonly SupportedWallet[] = [
     standardNames: ["Solflare"],
     installUrl: "https://www.solflare.com/download/",
     mobileLink: (url, ref) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}`,
+    deeplink: {
+      base: "https://solflare.com/ul/v1",
+      walletKeyParam: "solflare_encryption_public_key",
+      supportsSignAndSend: true,
+      docs: "https://docs.solflare.com/solflare/technical/deeplinks/provider-methods/connect.md",
+    },
     source: "https://docs.solflare.com/solflare/technical/deeplinks/other-methods/browse",
   },
   {
@@ -45,7 +71,7 @@ export const SUPPORTED_WALLETS: readonly SupportedWallet[] = [
     displayName: "Jupiter Wallet",
     standardNames: ["Jupiter", "Jupiter Wallet"],
     installUrl: "https://jup.ag/mobile",
-    // No browse deep link is documented by Jupiter. Jupiter Mobile connects by QR/WalletConnect, which Paydeck does not use.
+    // No same-device redirect protocol (deeplink field) is documented for Jupiter. No browse deep link either. Jupiter Mobile connects by QR/WalletConnect, which Paydeck does not use.
     source: "https://developers.jup.ag/docs/tool-kits/wallet-kit/jupiter-wallet-extension.md",
   },
   {
@@ -54,6 +80,13 @@ export const SUPPORTED_WALLETS: readonly SupportedWallet[] = [
     standardNames: ["Backpack"],
     installUrl: "https://backpack.app/download",
     mobileLink: (url, ref) => `https://backpack.app/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(ref)}`,
+    // The Backpack connect page is ambiguous about the key parameter name; wallet_encryption_public_key is the only one accepted.
+    deeplink: {
+      base: "https://backpack.app/ul/v1",
+      walletKeyParam: "wallet_encryption_public_key",
+      supportsSignAndSend: true,
+      docs: "https://docs.backpack.app/deeplinks/provider-methods/connect.md",
+    },
     source: "https://docs.backpack.app/deeplinks/other-methods/browse",
   },
   {
@@ -61,7 +94,7 @@ export const SUPPORTED_WALLETS: readonly SupportedWallet[] = [
     displayName: "Trust Wallet",
     standardNames: ["Trust", "Trust Wallet"],
     installUrl: "https://trustwallet.com/download",
-    // The official developer docs could not be fetched to confirm a browse link, so none is offered. Install link only.
+    // No same-device redirect protocol (deeplink field) is documented for Trust Wallet. The official developer docs could not be fetched to confirm a browse link, so none is offered. Install link only.
     source: "https://developer.trustwallet.com/ (browse link not verified)",
   },
 ];

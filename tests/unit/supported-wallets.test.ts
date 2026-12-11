@@ -64,3 +64,23 @@ describe("mobile deep links", () => {
     expect(isMobileUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120")).toBe(false);
   });
 });
+
+describe("deeplink metadata", () => {
+  const get = (id: string) => SUPPORTED_WALLETS.find((s) => s.id === id)!;
+
+  it("catalog stays restricted to the five approved wallets", () => {
+    expect(SUPPORTED_WALLETS.map((s) => s.id)).toEqual(["phantom", "solflare", "jupiter", "backpack", "trust"]);
+  });
+
+  it("only Phantom, Solflare and Backpack have deeplink metadata", () => {
+    expect(SUPPORTED_WALLETS.filter((s) => s.deeplink).map((s) => s.id)).toEqual(["phantom", "solflare", "backpack"]);
+    expect(get("jupiter").deeplink).toBeUndefined();
+    expect(get("trust").deeplink).toBeUndefined();
+  });
+
+  it("uses the documented bases and key params", () => {
+    expect(get("phantom").deeplink).toMatchObject({ base: "https://phantom.com/ul/v1", walletKeyParam: "phantom_encryption_public_key", supportsSignAndSend: false });
+    expect(get("solflare").deeplink).toMatchObject({ base: "https://solflare.com/ul/v1", walletKeyParam: "solflare_encryption_public_key", supportsSignAndSend: true });
+    expect(get("backpack").deeplink).toMatchObject({ base: "https://backpack.app/ul/v1", walletKeyParam: "wallet_encryption_public_key", supportsSignAndSend: true });
+  });
+});
