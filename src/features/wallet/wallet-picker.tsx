@@ -13,6 +13,10 @@ export interface DeeplinkOption {
   purpose: FlowPurpose;
   /** Relative path to open when the flow finishes. */
   returnPath: string;
+  /** Small JSON for the flow record (pay: order inputs, refund: payment reference). Never secrets. */
+  context?: Record<string, unknown>;
+  /** Refund: only wallets whose deeplink supports signAndSendTransaction get the button. */
+  needsSignAndSend?: boolean;
 }
 
 /**
@@ -56,7 +60,7 @@ export function WalletPicker({
     const store = browserFlowStore();
     if (!store) return setError("This browser blocks storage that wallet sign in needs. Allow site data and try again.");
     try {
-      const url = startDeeplinkFlow({ store, walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, origin: window.location.origin });
+      const url = startDeeplinkFlow({ store, walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, context: deeplink.context, origin: window.location.origin });
       setStarted(walletId);
       // Inside the click handler: Android does not reliably open app links from non-gesture navigation.
       window.location.assign(url);
@@ -68,7 +72,7 @@ export function WalletPicker({
   const list = (
     <ul className="space-y-2">
       {missing.map((w) => {
-        const a = pickerActions(w, page, !!deeplink);
+        const a = pickerActions(w, page, !!deeplink, !!deeplink?.needsSignAndSend);
         return (
           <li key={w.id} className="space-y-2">
             {a.deeplink && (

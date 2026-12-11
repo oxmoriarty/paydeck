@@ -39,6 +39,8 @@ export interface StartFlowInput {
   returnPath: string;
   origin: string;
   nodeEnv?: string;
+  /** Small JSON kept in the flow record (pay: order inputs, refund: payment reference). Never secrets. */
+  context?: Record<string, unknown>;
 }
 
 /** Creates the flow record and builds the connect URL. Throws for wallets without a documented deeplink or an invalid origin. */
@@ -52,6 +54,7 @@ export function startDeeplinkFlow(input: StartFlowInput): string {
     step: "connect",
     origin: input.origin,
     returnPath: input.returnPath,
+    ...(input.context ? { context: input.context } : {}),
   });
   try {
     return buildConnectUrl({

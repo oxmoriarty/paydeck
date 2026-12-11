@@ -4,12 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { browserFlowStore, browserProofStash } from "./start-flow";
 import { completeSign, MESSAGES, prepareSign, processReturn, type PostJson, type ReturnOutcome } from "./return-handler";
+import { completePayment, completeRefund, preparePayment, prepareRefund, type PostAny } from "./payment-flows";
 
 export type ReturnView =
   | { phase: "working" }
   | { phase: "waiting" }
   | { phase: "message"; tone: "error" | "info"; text: string; next?: string }
-  | { phase: "ready"; walletName: string; url: string }
+  | { phase: "ready"; walletName: string; url: string; summary?: string }
   | { phase: "done"; text: string; next: string };
 
 const post: PostJson = async (path, body) => {
@@ -17,6 +18,10 @@ const post: PostJson = async (path, body) => {
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, data } as { ok: boolean; data: Record<string, string> };
 };
+
+const postAny = post as PostAny;
+const POLL_MS = 3000;
+const POLL_MAX = 20;
 
 /**
  * Drives the /wallet/return page. The URL is stripped and the flow is taken (single use) synchronously, before any
@@ -58,10 +63,40 @@ export function useDeeplinkReturn() {
         case "wallet-error":
           return setView({ phase: "message", tone: "error", text: MESSAGES.walletError, next: outcome.returnPath });
         case "connected": {
+          if (outcome.flow.purpose === "pay" || outcome.flow.purpose === "refund") {
+            const back = outcome.flow.returnPath;
+            const tx = outcome.flow.purpose === "pay" ? await preparePayment({ outcome, store, post: postAny, origin }) : await prepareRefund({ outcome, store, post: postAny, origin });
+            if (tx.kind !== "ready") return setView({ phase: "message", tone: "error", text: tx.message, next: back });
+            return setView({ phase: "ready", walletName: tx.walletName, url: tx.url, summary: tx.summary });
+          }
           const prepared = await prepareSign({ outcome, store, post, origin });
           if (prepared.kind === "error") return setView({ phase: "message", tone: "error", text: prepared.message, next: outcome.flow.returnPath });
           // Not navigated automatically: Android needs a real user tap to open the wallet app.
           return setView({ phase: "ready", walletName: prepared.walletName, url: prepared.url });
+        }
+        case "signed-transaction":
+        case "sent": {
+          setView({ phase: "working" });
+          const result =
+            outcome.kind === "sent"
+              ? await completeRefund({ outcome, post: postAny })
+              : await completePayment({ outcome, post: postAny });
+          if (result.kind === "error") return setView({ phase: "message", tone: "error", text: result.message, next: result.returnPath });
+          const text = result.notice ?? "Done.";
+          setView({ phase: "done", text, next: result.returnPath });
+          if (result.pollPath) {
+            // Same reconcile polling as the Wallet Standard checkout. The server decides the status.
+            for (let i = 0; i < POLL_MAX; i++) {
+              await new Promise((r) => setTimeout(r, POLL_MS));
+              const res = await postAny(result.pollPath, {});
+              const status = (res.data.payment as { status?: string; failure?: string | null } | undefined)?.status;
+              if (res.ok && status === "confirmed") return setView({ phase: "done", text: "Payment confirmed on Solana.", next: result.returnPath });
+              if (res.ok && (status === "failed" || status === "expired" || status === "requires_review")) {
+                return setView({ phase: "message", tone: "error", text: status === "requires_review" ? "This payment needs review. Do not pay again." : "The payment did not go through.", next: result.returnPath });
+              }
+            }
+          }
+          return;
         }
         case "signed": {
           setView({ phase: "working" });

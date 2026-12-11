@@ -22,9 +22,9 @@ export default function WalletReturnPage() {
         )}
         {view.phase === "ready" && (
           <div className="space-y-3">
-            <p className="text-sm text-muted">Your wallet is connected. Sign one message to prove you control it. It does not move any funds.</p>
+            <p className="text-sm text-muted">{view.summary ?? "Your wallet is connected. Sign one message to prove you control it. It does not move any funds."}</p>
             <Button className="w-full" onClick={() => window.location.assign(view.url)}>
-              Continue in {view.walletName} to sign
+              {view.summary ? `Continue in ${view.walletName} to approve` : `Continue in ${view.walletName} to sign`}
             </Button>
             <p className="text-sm text-muted">If you stay in the wallet app, switch back to your browser and tap Try again.</p>
           </div>

@@ -30,10 +30,14 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
   const [refund, setRefund] = useState<RefundView | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const polling = useRef(false);
+  const [here, setHere] = useState<string | null>(null);
 
   const refreshWallets = useCallback(() => setWallets(listRefundWallets()), []);
   useEffect(() => {
-    const t = setTimeout(refreshWallets, 0);
+    const t = setTimeout(() => {
+      refreshWallets();
+      setHere(window.location.pathname + window.location.search);
+    }, 0);
     const off = onWalletsChange(refreshWallets);
     return () => {
       clearTimeout(t);
@@ -129,7 +133,20 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       {refund?.status === "failed" && <Notice tone="error">{refund.failure ?? "The refund did not go through."}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {wallets.length === 0 ? (
-        <WalletPicker detected={wallets} purpose="refund" />
+        <WalletPicker
+          detected={wallets}
+          purpose="refund"
+          deeplink={
+            here && (mode === "full" || amount.trim() !== "")
+              ? {
+                  purpose: "refund",
+                  returnPath: here,
+                  needsSignAndSend: true,
+                  context: { paymentReference, ...(mode === "full" ? { full: true } : { amount: amount.trim() }) },
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="flex flex-wrap gap-2">
           {wallets.map((w) => (

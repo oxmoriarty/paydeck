@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { deeplinkRefundCapability } from "@/features/wallet/deeplink/payment-flows";
 import { assertRefundCapable, assertRefundSigner, detectRefundCapability, mapWalletError, RefundWalletError, unsupportedRefundMessage } from "@/lib/wallet/refund-capability";
 import { buildUsdcTransfer } from "@/lib/solana/transfer";
 import { parseTransaction, signedBy } from "@/lib/solana/transaction";
@@ -69,5 +70,17 @@ describe("transaction authorization", () => {
     const failed = mapWalletError(new Error("RPC https://secret.example/key failed"));
     expect(failed.code).toBe("wallet_failed");
     expect(failed.message).not.toContain("secret");
+  });
+});
+
+describe("deeplinkRefundCapability", () => {
+  it("supports Solflare and Backpack only", () => {
+    expect(deeplinkRefundCapability("solflare")).toEqual({ status: "supported" });
+    expect(deeplinkRefundCapability("backpack")).toEqual({ status: "supported" });
+  });
+  it("keeps Phantom, Jupiter, Trust and unknown wallets unsupported with an actionable message", () => {
+    for (const id of ["phantom", "jupiter", "trust", "nope"]) expect(deeplinkRefundCapability(id).status).toBe("unsupported");
+    const phantom = deeplinkRefundCapability("phantom");
+    expect(phantom.status === "unsupported" && phantom.message).toContain("Nothing was sent");
   });
 });

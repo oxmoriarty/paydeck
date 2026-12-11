@@ -17,7 +17,9 @@ import {
   deriveSharedSecret,
   parseConnectData,
   parseReturnParams,
+  parseSignAndSendData,
   parseSignMessageData,
+  parseSignTransactionData,
 } from "./protocol";
 import { buildRedirectLink, isSafeRelativePath, isValidFlowId } from "./redirect";
 import type { FlowPurpose, FlowRecord, FlowStore, StorageLike } from "./flow-store";
@@ -48,7 +50,11 @@ export type ReturnOutcome =
   | { kind: "cancelled"; returnPath: string }
   | { kind: "wallet-error"; returnPath: string }
   | { kind: "connected"; flow: FlowRecord; address: string; session: string; walletEncryptionKey: string }
-  | { kind: "signed"; flow: FlowRecord; signature: string };
+  | { kind: "signed"; flow: FlowRecord; signature: string }
+  /** Pay: the wallet returned the signed transaction (base58). It is converted and posted by payment-flows. */
+  | { kind: "signed-transaction"; flow: FlowRecord; transaction: string }
+  /** Refund: the wallet signed and sent; this is the transaction signature (base58). The server verifies it. */
+  | { kind: "sent"; flow: FlowRecord; signature: string };
 
 function walletFor(flow: FlowRecord): SupportedWallet | null {
   const w = SUPPORTED_WALLETS.find((s) => s.id === flow.walletId);
@@ -106,6 +112,22 @@ export function processReturn(input: { search: string; origin: string; store: Fl
     const ok = nacl.sign.detached.verify(new TextEncoder().encode(message), bs58.decode(signed.signature), bs58.decode(flow.expectedAddress));
     if (!ok) return { kind: "invalid" };
     return { kind: "signed", flow, signature: signed.signature };
+  }
+
+  if ((flow.step === "sign-transaction" && flow.purpose === "pay") || (flow.step === "sign-send" && flow.purpose === "refund")) {
+    if (parsed.walletEncryptionKey || !flow.walletEncryptionKey) return { kind: "invalid" };
+    // The wallet that signs must be the wallet that connected, which payment-flows checked against the server.
+    if (!flow.expectedAddress || flow.walletPublicKey !== flow.expectedAddress) return { kind: "invalid" };
+    const shared = deriveSharedSecret(flow.walletEncryptionKey, flow.dappSecretKey);
+    if (!shared) return { kind: "invalid" };
+    const decrypted = decryptResponse(parsed.data, parsed.nonce, shared);
+    if (!decrypted.ok) return { kind: "invalid" };
+    if (flow.step === "sign-transaction") {
+      const tx = parseSignTransactionData(decrypted.value);
+      return tx ? { kind: "signed-transaction", flow, transaction: tx.transaction } : { kind: "invalid" };
+    }
+    const sent = parseSignAndSendData(decrypted.value);
+    return sent ? { kind: "sent", flow, signature: sent.signature } : { kind: "invalid" };
   }
 
   return { kind: "invalid" };
