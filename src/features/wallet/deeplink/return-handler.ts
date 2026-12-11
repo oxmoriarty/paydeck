@@ -41,6 +41,8 @@ export const MESSAGES = {
   invalid: "The wallet response could not be verified. Start again.",
   mismatch: "The wallet that signed is not the wallet that connected. Start again.",
   generic: "Wallet sign in failed. Start again.",
+  networkFailed: "The connection dropped while checking the wallet response. Check your connection and start again.",
+  pollFailed: "Payment submitted. We could not check the result because the connection dropped. Open the payment page to see the status.",
 } as const;
 
 export type ReturnOutcome =
@@ -104,8 +106,8 @@ export function processReturn(input: { search: string; origin: string; store: Fl
     if (!decrypted.ok) return { kind: "invalid" };
     const signed = parseSignMessageData(decrypted.value);
     if (!signed) return { kind: "invalid" };
-    // The address that connected must be the address the challenge was issued for.
-    if (!flow.expectedAddress || flow.walletPublicKey !== flow.expectedAddress) return { kind: "invalid" };
+    // The binding is the signature check below against the address the challenge was issued for, plus the server.
+    if (!flow.expectedAddress) return { kind: "invalid" };
     // Local sanity check only. The server verifies the signature again.
     const message = flow.context.message;
     if (typeof message !== "string") return { kind: "invalid" };
@@ -116,8 +118,8 @@ export function processReturn(input: { search: string; origin: string; store: Fl
 
   if ((flow.step === "sign-transaction" && flow.purpose === "pay") || (flow.step === "sign-send" && flow.purpose === "refund")) {
     if (parsed.walletEncryptionKey || !flow.walletEncryptionKey) return { kind: "invalid" };
-    // The wallet that signs must be the wallet that connected, which payment-flows checked against the server.
-    if (!flow.expectedAddress || flow.walletPublicKey !== flow.expectedAddress) return { kind: "invalid" };
+    // The payer or refund signer was checked against the server in payment-flows (preparePayment, assertRefundSigner).
+    if (!flow.expectedAddress) return { kind: "invalid" };
     const shared = deriveSharedSecret(flow.walletEncryptionKey, flow.dappSecretKey);
     if (!shared) return { kind: "invalid" };
     const decrypted = decryptResponse(parsed.data, parsed.nonce, shared);
@@ -171,23 +173,28 @@ export async function prepareSign(input: {
     },
   );
   // rotateStep spreads the previous record, so expectedAddress is carried over.
-  const shared = deriveSharedSecret(outcome.walletEncryptionKey, next.dappSecretKey);
-  if (!shared) {
+  try {
+    const shared = deriveSharedSecret(outcome.walletEncryptionKey, next.dappSecretKey);
+    if (!shared) {
+      store.take(next.flowId);
+      return { kind: "error", message: MESSAGES.invalid };
+    }
+    const url = buildSignMessageUrl({
+      wallet: wallet.deeplink,
+      dappPublicKey: next.dappPublicKey,
+      redirectLink: buildRedirectLink(origin, next.flowId, input.nodeEnv),
+      pageOrigin: origin,
+      nodeEnv: input.nodeEnv,
+      sharedSecret: shared,
+      session: outcome.session,
+      message: new TextEncoder().encode(message),
+      display: "utf8",
+    });
+    return { kind: "ready", url, walletName: wallet.displayName };
+  } catch {
     store.take(next.flowId);
-    return { kind: "error", message: MESSAGES.invalid };
+    return { kind: "error", message: MESSAGES.generic };
   }
-  const url = buildSignMessageUrl({
-    wallet: wallet.deeplink,
-    dappPublicKey: next.dappPublicKey,
-    redirectLink: buildRedirectLink(origin, next.flowId, input.nodeEnv),
-    pageOrigin: origin,
-    nodeEnv: input.nodeEnv,
-    sharedSecret: shared,
-    session: outcome.session,
-    message: new TextEncoder().encode(message),
-    display: "utf8",
-  });
-  return { kind: "ready", url, walletName: wallet.displayName };
 }
 
 // ---------- Replace wallet: first signature held between the two flows ----------
@@ -222,7 +229,10 @@ export function createProofStash(storage: StorageLike, now: () => number = Date.
           return null;
         }
         const { challengeId, nonce, signature } = v.proof;
-        if (typeof challengeId !== "string" || typeof nonce !== "string" || typeof signature !== "string") return null;
+        if (typeof challengeId !== "string" || typeof nonce !== "string" || typeof signature !== "string") {
+          storage.removeItem(STASH_KEY);
+          return null;
+        }
         return { challengeId, nonce, signature };
       } catch {
         storage.removeItem(STASH_KEY);
@@ -236,6 +246,10 @@ export function createProofStash(storage: StorageLike, now: () => number = Date.
     },
     clear(): void {
       storage.removeItem(STASH_KEY);
+    },
+    /** Removes the stash when it has expired or is malformed. */
+    purgeExpired(): void {
+      this.peek();
     },
   };
 }

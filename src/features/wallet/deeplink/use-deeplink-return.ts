@@ -42,6 +42,9 @@ export function useDeeplinkReturn() {
 
     const store = browserFlowStore();
     const stash = browserProofStash();
+    // Drop abandoned records (dapp secret key, wallet key, session) and an expired replace proof.
+    store?.purgeExpired();
+    stash?.purgeExpired();
     if (!store || !stash) {
       setTimeout(() => setView({ phase: "message", tone: "error", text: "This browser blocks storage that wallet sign in needs. Allow site data and start again." }), 0);
       return;
@@ -49,7 +52,9 @@ export function useDeeplinkReturn() {
     const origin = window.location.origin;
     const outcome: ReturnOutcome = processReturn({ search, origin, store });
 
+    const back = "flow" in outcome ? outcome.flow.returnPath : undefined;
     void (async () => {
+     try {
       switch (outcome.kind) {
         case "none":
           setView(store.hasActive() ? { phase: "waiting" } : { phase: "message", tone: "error", text: MESSAGES.expired });
@@ -88,7 +93,12 @@ export function useDeeplinkReturn() {
             // Same reconcile polling as the Wallet Standard checkout. The server decides the status.
             for (let i = 0; i < POLL_MAX; i++) {
               await new Promise((r) => setTimeout(r, POLL_MS));
-              const res = await postAny(result.pollPath, {});
+              let res: Awaited<ReturnType<PostAny>>;
+              try {
+                res = await postAny(result.pollPath, {});
+              } catch {
+                return setView({ phase: "message", tone: "info", text: MESSAGES.pollFailed, next: result.returnPath });
+              }
               const status = (res.data.payment as { status?: string; failure?: string | null } | undefined)?.status;
               if (res.ok && status === "confirmed") return setView({ phase: "done", text: "Payment confirmed on Solana.", next: result.returnPath });
               if (res.ok && (status === "failed" || status === "expired" || status === "requires_review")) {
@@ -107,11 +117,16 @@ export function useDeeplinkReturn() {
           router.refresh();
         }
       }
+     } catch {
+      // Network failure after the flow was consumed. Show a way out instead of a spinner.
+      setView({ phase: "message", tone: "error", text: MESSAGES.networkFailed, ...(back ? { next: back } : {}) });
+     }
     })();
   }, [router]);
 
   const cancel = useCallback(() => {
     browserFlowStore()?.clearAll();
+    browserProofStash()?.clear();
     setView({ phase: "message", tone: "info", text: "Cancelled.", next: "/login" });
   }, []);
 

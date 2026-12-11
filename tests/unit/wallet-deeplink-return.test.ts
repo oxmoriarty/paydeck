@@ -182,6 +182,38 @@ describe("return handling", () => {
     expect(s.store.hasActive()).toBe(false);
   });
 
+  it("returns an error and leaves no record when the sign URL cannot be built", async () => {
+    const s = setup();
+    const outcome = processReturn({ search: s.connectReturn(), origin: ORIGIN, store: s.store });
+    if (outcome.kind !== "connected") throw new Error("x");
+    const r = await prepareSign({ outcome, store: s.store, post: poster([]), origin: "http://insecure.example", nodeEnv: "production" });
+    expect(r).toEqual({ kind: "error", message: MESSAGES.generic });
+    expect(s.store.hasActive()).toBe(false);
+    expect(s.storage.length).toBe(0);
+  });
+
+  it("clearAll plus stash clear (Cancel, sign out) removes secrets and the replace proof", () => {
+    const s = setup();
+    s.stash.put({ challengeId: "c", nonce: "n", signature: "s" });
+    expect(s.storage.length).toBeGreaterThan(1);
+    s.store.clearAll();
+    s.stash.clear();
+    expect(s.storage.length).toBe(0);
+  });
+
+  it("purgeExpired drops an expired flow record and an expired stash", () => {
+    let t = 1_000_000;
+    const storage = memoryStorage();
+    const store = createFlowStore({ storage, now: () => t });
+    const stash = createProofStash(storage, () => t);
+    store.create({ walletId: "phantom", purpose: "login", step: "connect", origin: ORIGIN, returnPath: "/app" });
+    stash.put({ challengeId: "c", nonce: "n", signature: "s" });
+    t += 11 * 60 * 1000;
+    store.purgeExpired();
+    stash.purgeExpired();
+    expect(storage.length).toBe(0);
+  });
+
   it("link sends walletName; recover posts the recovery request", async () => {
     for (const [purpose, path] of [["link", "/api/wallet/verify"], ["recover", "/api/wallet/recovery/request"]] as const) {
       const s = setup(purpose);
