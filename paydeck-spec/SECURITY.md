@@ -153,3 +153,11 @@ For suspected compromised account, incorrect recipient, or inconsistent transact
 4. Notify affected account holders through safe channels.
 5. Document root cause and corrective action.
 6. Do not attempt an on-chain reversal; any refund is a separate transaction signed by the merchant.
+
+## Mobile wallet deeplink flow (implemented, untested on device)
+- Ephemeral x25519 keypair per flow. The secret key lives only in `localStorage` (`pd_deeplink_flow:<id>`) for 10 minutes, is single use, and is never put in a URL, sent to the server or logged. The URL carries only an opaque `pd_flow` id.
+- The return page strips `data`, `nonce`, wallet key and `pd_flow` from the URL with `history.replaceState` before any await. Referrer-Policy is `strict-origin-when-cross-origin`.
+- `redirect_link` must be https on the page origin. Post flow redirects must be relative and not `//`.
+- The connected address must equal the challenge address. The server still verifies the signature, nonce, domain and expiry, and payments and refunds are still verified on chain. The client is not trusted.
+- Residual risk: any script running on the origin can read `localStorage` during the 10 minute window. The old wallet signature for replace wallet (`pd_replace_old_proof`) is also held there, up to 10 minutes. An unfinished flow is cleared by Cancel, expiry or use.
+- Unverified: 4096 character URL cap, Backpack response parameter name, behavior of each wallet on device.
