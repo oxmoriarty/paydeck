@@ -95,7 +95,7 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
               {w.name}
             </Button>
           ))}
-          <WalletPicker detected={wallets} />
+          <WalletPicker detected={wallets} deeplink={{ purpose: "login", returnPath: "/app" }} />
         </div>
     </Card>
   );

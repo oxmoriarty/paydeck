@@ -68,10 +68,14 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const connected = useRef<Connected | null>(null);
   const executeKey = useRef<string>("");
   const polling = useRef(false);
+  const [here, setHere] = useState<string | null>(null);
 
   const refresh = useCallback(() => setWallets(listPayingWallets()), []);
   useEffect(() => {
-    const t = setTimeout(refresh, 0);
+    const t = setTimeout(() => {
+      refresh();
+      setHere(window.location.pathname + window.location.search);
+    }, 0);
     const off = onWalletsChange(refresh);
     return () => {
       clearTimeout(t);
@@ -100,6 +104,23 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     return owed === null ? null : tokenAmountForUsdc(owed, token.priceUsd, token.decimals);
   })();
   const suggestedText = suggested !== null && token?.decimals != null ? fromBaseUnitsString(suggested.toString(), token.decimals, token.decimals) : "";
+
+  // Mobile "Connect with <wallet> app": the order is created after connect, so the inputs travel in the flow record.
+  const payBase = token && token.decimals !== null ? toBaseUnits(amount, token.decimals) : null;
+  const deeplink =
+    here && token && payBase !== null
+      ? {
+          purpose: "pay" as const,
+          returnPath: here,
+          context: {
+            orderUrl: config.orderUrl,
+            target: config.target,
+            guest: config.guest,
+            inputMint: token.mint,
+            inputAmountBaseUnits: payBase.toString(),
+          },
+        }
+      : undefined;
 
   async function getQuote(wallet: SolanaWallet) {
     setError("");
@@ -224,7 +245,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             </Button>
           )}
           {wallets.length === 0 ? (
-            <WalletPicker detected={wallets} purpose="pay" />
+            <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
             <ul className="space-y-2">
               {wallets.map((w) => (

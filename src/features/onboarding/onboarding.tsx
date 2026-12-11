@@ -304,7 +304,7 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
         prove you control this wallet. It does not move any funds.
       </p>
       {wallets.length === 0 ? (
-        <WalletPicker detected={wallets} />
+        <WalletPicker detected={wallets} deeplink={{ purpose: "link", returnPath: "/app" }} />
       ) : (
         <ul className="space-y-2">
           {wallets.map((w) => (

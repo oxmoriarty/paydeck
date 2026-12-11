@@ -505,3 +505,36 @@ Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotatio
 - Wallet lists are limited to Phantom, Solflare, Jupiter Wallet, Backpack and Trust Wallet by exact Wallet Standard name (`src/features/wallet/supported-wallets.ts`). MetaMask and OKX no longer appear. Undetected wallets show "Open in <Wallet> app" on mobile (Phantom, Solflare, Backpack, from official browse deeplink docs) or "Get <Wallet>". Jupiter and Trust have install links only because no browse link was confirmed.
 - Implemented, untested on device: Android Chrome flow, each wallet's in-app browser, the registered Wallet Standard names for Trust and Jupiter, and re-login inside the in-app browser (separate cookie context). No wallet is claimed verified.
 - Owner action: on an Android phone with each wallet app, tap the open link from Paydeck in Chrome, confirm the wallet appears and signs the SIWS message, and record results here.
+
+## Mobile return to browser flow (implemented, untested on device)
+
+Phantom, Solflare and Backpack can return the user to their own mobile browser after connect and signing, using their encrypted deeplink protocol (details and sources in AUTH_WALLET.md, "Return to browser flow"). Jupiter Wallet and Trust Wallet have no documented return path and only get open in app or install links. **Nothing was run on a device. No wallet compatibility is claimed.** Every row below is `implemented, untested on device` until you record a result.
+
+Known assumptions to confirm on device:
+- `MAX_DEEPLINK_URL_LENGTH = 4096` (`src/features/wallet/deeplink/payment-flows.ts`) is a guess. Check the largest real swap transaction.
+- Backpack response key name `wallet_encryption_public_key` (the docs are ambiguous).
+- Phantom 26.43.1 and later may leave the user in the wallet when redirect validation fails.
+- Phantom refunds are unsupported through the deeplink (signAndSendTransaction is deprecated there).
+- The replace wallet first signature is kept in `localStorage` key `pd_replace_old_proof` for up to 10 minutes between the two signing trips.
+- On the deeplink refund path the refund record is created after connect, so a signer mismatch leaves a created but unsent refund.
+
+Owner test checklist. For each cell, record wallet version, device, browser and outcome. Browsers: A = Android Chrome, B = another Android browser (Firefox, Brave or Samsung Internet), C = iOS Safari.
+
+| Wallet | Flow | A | B | C |
+|---|---|---|---|---|
+| Phantom | connect and sign in (login) | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Phantom | link (signup/onboarding) | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Phantom | replace wallet (two signatures) | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Phantom | recover wallet | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Phantom | pay | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Phantom | refund (expect the unsupported message, nothing sent) | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Solflare | connect and sign in, link, replace, recover | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Solflare | pay | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Solflare | refund | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Backpack | connect and sign in, link, replace, recover | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Backpack | pay | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Backpack | refund | implemented, untested on device | implemented, untested on device | implemented, untested on device |
+| Jupiter Wallet | open in app or install link only (no return path exists) | n/a | n/a | n/a |
+| Trust Wallet | install link only (no return path exists) | n/a | n/a | n/a |
+
+Also check on each device: the return page URL has no `data`, `nonce` or `pd_flow` after load; reopening the same return URL shows "This wallet link expired. Start again."; cancelling in the wallet shows "You cancelled in your wallet."; leaving the wallet open without returning shows the "switch back to your browser" hint; in Chrome the redirect opens the same tab or a new tab and the flow still completes (localStorage).

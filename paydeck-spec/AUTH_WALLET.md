@@ -59,16 +59,19 @@ Refund method: Paydeck needs the Wallet Standard feature `solana:signAndSendTran
 | Backpack | Target | [Backpack docs](https://docs.backpack.app/) list SignAndSendTransaction and SignTransaction (deeplink section). No Wallet Standard feature list found in fetched pages. | Not confirmed, not tested | Not confirmed, not tested | Documented (provider methods), not tested | Not confirmed for Wallet Standard, not tested |
 | Trust Wallet | Target | [Trust Wallet developer docs](https://developer.trustwallet.com/) state Solana support for the wallet. No Solana dapp signing or Wallet Standard feature documentation was found. | Not documented, not tested | Not documented, not tested | Not documented, not tested | Not documented, not tested |
 
+Mobile return to browser (deeplink) status per wallet is in the table under "Return to browser flow (mobile)". It is implemented, untested on device, and does not change the Tested column above.
+
 ## Supported wallet set and mobile connection
 
 Status: **implemented, untested on device.** No real wallet, phone or browser extension exists in the build environment. Nothing below is verified.
 
 Approved wallets: Phantom (mandatory), Solflare (mandatory), Jupiter Wallet, Backpack, Trust Wallet. The catalog is `src/features/wallet/supported-wallets.ts`. `listWallets`, `listPayingWallets` and `listRefundWallets` in `src/features/wallet/wallet-standard.ts` keep only wallets whose registered Wallet Standard `name` exactly equals a catalog name (case sensitive, no substring match), after the existing feature checks. MetaMask, OKX Wallet and any other wallet are never listed. Registered names `Phantom`, `Solflare` and `Backpack` are the vendors' product names. `Trust` / `Trust Wallet` and `Jupiter` / `Jupiter Wallet` are accepted because the exact registered string was not confirmed from the docs fetched on 2026-12-10, so both likely forms are allowed. Confirm each name on a real install and tighten the list.
 
-Mobile approach: Chrome on Android has no injected Wallet Standard wallets, so nothing is detected there. The shared component `src/features/wallet/wallet-picker.tsx` replaces the old dead-end notice in signup, login, replace wallet, recover wallet, checkout and refunds. For each approved wallet that was not detected it shows:
+Mobile approach (browse links, fallback): Chrome on Android has no injected Wallet Standard wallets, so nothing is detected there. The shared component `src/features/wallet/wallet-picker.tsx` replaces the old dead-end notice in signup, login, replace wallet, recover wallet, checkout and refunds. For each approved wallet that was not detected it shows:
 
 | Context | Action |
 |---|---|
+| Mobile user agent, wallet not detected, and wallet has deeplink metadata (Phantom, Solflare, Backpack) | Primary button "Connect with <Wallet> app" starts the return to browser flow (next section). "Open <Site> inside <Wallet> app instead" stays as a secondary link |
 | Mobile user agent and wallet has a documented browse link | "Open in <Wallet> app": opens the current page (origin, path and query, URL-encoded, no hash) inside the wallet in-app browser, where the wallet injects its Wallet Standard provider |
 | Otherwise | "Get <Wallet>": install page, opens in a new tab with `rel="noopener noreferrer"` |
 
@@ -77,7 +80,7 @@ Browse link sources (checked 2026-12-10): Phantom `https://phantom.com/ul/browse
 Limits and decisions:
 - The wallet in-app browser is a separate browser context. Cookies and the Supabase session from Chrome are not shared, so the user may need to log in again there. The UI says so. Wallet login (SIWS) works there once the wallet is linked.
 - The SIWS challenge stays bound to `SIWS_DOMAIN` and `SIWS_URI`. The deep link keeps the same origin, so the domain the wallet signs is unchanged.
-- Solana Mobile Wallet Adapter is not used. It targets native Android apps (and Android Chrome via an Android intent in some adapters) and adds a second signing path. Not evaluated on a device, so no claim is made either way.
+- Solana Mobile Wallet Adapter (MWA) was evaluated on 2026-12-10 from its documentation and is **not adopted now**. See "Mobile Wallet Adapter evaluation" below.
 - Phantom, Solflare and Backpack documented that `browse` links are meant to be clicked by a user or handled by an app, not pasted into the browser. Paydeck renders them as ordinary links the user taps.
 - The CSP (`src/lib/security/csp.ts`) has no `navigate-to` directive, and plain anchor navigation is not blocked by it. Wallet icons are `data:` URIs, which `img-src` allows.
 - Whether each wallet's in-app browser registers via Wallet Standard (versus only a legacy injected provider) is unconfirmed. If a wallet does not register, the page will still show the picker inside the in-app browser.
@@ -85,6 +88,64 @@ Limits and decisions:
 Reading the table: for any wallet, the runtime check is what decides. If a wallet advertises `solana:signAndSendTransaction` Paydeck offers the refund button for it. If it advertises only `solana:signTransaction`, the button is disabled and the panel explains why. Mobile in-app browser links are described in the section below and are untested on device.
 
 Owner action: run each wallet through connect, message sign, pay, and refund (full and partial) on Mainnet with small amounts, then record the result and wallet version in HANDOFF.md. Until then no wallet may be described as verified.
+
+## Return to browser flow (mobile)
+
+Status: **implemented, untested on device.** No real wallet, phone or mobile browser was available. Nothing here is a compatibility claim. Each step follows the vendor documentation only.
+
+Goal: a mobile user connects in a wallet app, and the wallet sends them back to the same browser (Android Chrome or another browser, iOS Safari) with the wallet already connected, instead of continuing inside the wallet in-app browser.
+
+### Protocol summary
+Phantom, Solflare and Backpack publish the same encrypted deeplink protocol. Universal link bases: `https://phantom.com/ul/v1/<method>`, `https://solflare.com/ul/v1/<method>`, `https://backpack.app/ul/v1/<method>`. Code: `src/features/wallet/deeplink/` (`protocol.ts`, `flow-store.ts`, `redirect.ts`, `return-handler.ts`, `start-flow.ts`, `payment-flows.ts`, `picker-actions.ts`, `use-deeplink-return.ts`) and the return route `src/app/wallet/return/page.tsx`.
+1. `connect`: the browser creates a new x25519 keypair (tweetnacl) and opens `<base>/connect` with `app_url` (the page origin), `dapp_encryption_public_key`, `redirect_link` and `cluster=mainnet-beta`. `redirect_link` is `<origin>/wallet/return?pd_flow=<opaque id>` and must be https on the page origin (http only for localhost outside production).
+2. The wallet redirects to `redirect_link` with the wallet encryption public key, a 24 byte `nonce` and `data` (nacl.box ciphertext of `{public_key, session}`). Errors come back as `errorCode` and `errorMessage`.
+3. The page derives the shared secret and decrypts. The connected address comes from the decrypted data. It is unauthenticated until the SIWS signature (or the server payer and refund signer checks) confirms it, because the wallet key that decrypts it arrives in the same URL.
+4. `signMessage` (login, link, replace, recover): after a real user tap on "Continue in <Wallet> to sign", the page opens `<base>/signMessage` with an encrypted payload `{message, session, display: utf8}`. The response carries the detached signature, which is also verified locally before the server call.
+5. `signTransaction` (pay): payload `{transaction, session}` with the base58 serialized transaction. The wallet returns the signed transaction. Paydeck posts it to the same execute endpoint as the Wallet Standard path.
+6. `signAndSendTransaction` (refund): payload `{transaction, session}`. The wallet returns the signature. Paydeck posts it to the same refund verify endpoint.
+The server endpoints (`/api/wallet/challenge`, `/api/wallet/verify`, `/api/wallet/replace`, `/api/wallet/recovery/*`, the order, execute and refund routes) are unchanged. The challenge is still bound to `SIWS_DOMAIN` and `SIWS_URI`, single use and short lived, and the server verifies the signature. Payments and refunds keep independent on chain verification.
+
+### Per wallet
+| Wallet | Return to browser | Notes |
+|---|---|---|
+| Phantom | Implemented, untested on device (connect, sign in, link, replace, recover, pay). Refund is not offered | Phantom documents `signAndSendTransaction` as deprecated and Paydeck refunds need send and sign, so Phantom refunds are unsupported through the deeplink. The UI says nothing was sent and keeps the open in app link. Phantom 26.43.1 and later does not redirect at all if the redirect origin fails validation, so the user can be left in the wallet app (see no callback below) |
+| Solflare | Implemented, untested on device (all flows including refund) | Documents `signAndSendTransaction` |
+| Backpack | Implemented, untested on device (all flows including refund) | The connect page lists the wallet key response parameter as `wallet_xxx` while its Encryption page says `wallet_encryption_public_key`. Only `wallet_encryption_public_key` is accepted. If a real device returns another name, connect will fail with an invalid response and the parameter name in the catalog must be changed |
+| Jupiter Wallet | **No return to browser path** | Jupiter docs ([Jupiter Mobile adapter](https://developers.jup.ag/docs/tool-kits/wallet-kit/jupiter-mobile-adapter.md), [wallet extension](https://developers.jup.ag/docs/tool-kits/wallet-kit/jupiter-wallet-extension.md)) show only a desktop extension and Jupiter Mobile QR login through WalletConnect (Reown). No same device deeplink connect or sign protocol with a redirect is documented, so none is built. Only the install link is offered, and the UI says it cannot return you to your browser |
+| Trust Wallet | **No return to browser path** | The developer docs ([developer.trustwallet.com](https://developer.trustwallet.com/)) could not be fetched in text form (the site returned a marketing page), so nothing documented was found. No Solana dapp deeplink with redirect was assumed. Only the install link is offered, and the UI says it cannot return you to your browser. This is a gap in research, not proof that no such path exists |
+
+### No callback and unfinished flows
+If a wallet does not redirect (for example the Phantom validation case) the user stays in the wallet app. The picker shows "If you stay in the wallet app, switch back to your browser and tap Try again." When the page is opened with an unfinished, unexpired flow the return page shows "Waiting for wallet" with Cancel, which clears the record.
+
+### Security model
+- A new ephemeral x25519 keypair is created per flow. The wallet binds the shared secret to the dapp public key, so the same keypair is reused across the connect and sign steps of one flow, and each step is stored under a new flow id (`rotateStep`).
+- The secret key is stored only in `localStorage` under `pd_deeplink_flow:<id>` with a 10 minute TTL (`FLOW_TTL_MS`). It is never placed in a URL, sent to the server or logged, and the record is deleted when the flow is taken or rotated. It holds the dapp secret key, the wallet encryption key and the wallet session token, which together let a script on this origin decrypt wallet responses and build requests the wallet would still ask the user to approve. Records that are never used are removed when they are purged: on the next flow start, on every load of the return page, on Cancel and on log out (the Log out button clears all flow records and the replace proof).
+- Single use: `take()` reads and deletes the record, so a replayed return URL finds nothing. An unknown or expired `pd_flow` does nothing.
+- URL stripping: the return page calls `history.replaceState` before any await, so `data`, `nonce`, the wallet key and `pd_flow` do not stay in history. Referrer-Policy stays `strict-origin-when-cross-origin`, so even before stripping a cross origin request sends only the origin.
+- Only the opaque flow id travels in `redirect_link`. The stored origin must equal `window.location.origin`. The post flow destination must be a relative path starting with `/` and not `//`.
+- No server side storage of flow state. Reason: the key must never leave the browser, and a server record would add a custody-like secret store and a new trust surface for no gain, since the same browser reads the state back. Cost: the flow only completes in the same browser profile, and clearing site data mid flow cancels it.
+- Address and challenge binding: the challenge is requested for the connected address, and the returned signature must verify locally against that address and the challenge message. The server then verifies the signature as before. The local check is an extra, not a replacement. Pay and refund rely on the server checks (payer equals the connected address, `assertRefundSigner`), not on a client comparison.
+- Network failures on the return page (offline, dropped connection) show an error with a link back instead of staying on the checking view. After a payment is submitted, a failed status check says the result could not be checked and points to the payment page.
+- Replace wallet: the first (old wallet) signature is held in `localStorage` key `pd_replace_old_proof` for at most 10 minutes, single use, and cleared on success, failure, Cancel, log out and expiry purge (return page load). It is a signature over a public challenge, not a secret key, and the server still requires both signatures, the fresh login rule and its own checks.
+- Recover wallet relies on the server side email proof tied to the Supabase session cookie, which the same browser keeps.
+
+### localStorage versus sessionStorage
+`localStorage` is used because Android can open the redirect in a new tab, and `sessionStorage` is per tab, so the flow would not be found. Trade-off: the record is readable by any script on the origin until it expires or is used. Mitigations: a 10 minute TTL, single use, purge of expired records (flow start, return page load, Cancel, log out), the CSP in `src/lib/security/csp.ts`, and the fact that the keypair only protects one wallet response.
+
+### Payment and refund specifics
+- Pay: after connect, the order is created with `payerWallet` equal to the connected address (guests), or the server payer must equal the connected address. The transaction is converted base64 to base58 for the deeplink and back for execute. The execute call and on chain verification are unchanged.
+- URL length: `MAX_DEEPLINK_URL_LENGTH = 4096` in `src/features/wallet/deeplink/payment-flows.ts`. This is an **unverified assumption**. No wallet documents a limit, and 2048 would block most swap transactions. Above the limit the flow is dropped and the user gets the open in app message. The order has already been created on the server but nothing is signed or sent.
+- Refund: `/api/refunds` is called after connect on the deeplink path (the Wallet Standard path calls it before connect). `assertRefundSigner` runs before the deeplink is built. If the signer mismatches, a created but unsent refund record remains, as in the existing path. The server verifies the finalized transfer independently. There is no client broadcast and no server relay.
+
+### Mobile Wallet Adapter evaluation (checked 2026-12-10)
+Sources: [web apps](https://docs.solanamobile.com/get-started/web/apps.md), [installation](https://docs.solanamobile.com/get-started/web/installation.md), [UX guidelines](https://docs.solanamobile.com/get-started/web/ux-guidelines.md), [Local Network Access](https://docs.solanamobile.com/recipes/mobile-wallet-adapter/local-network-access.md).
+- Web integration is `registerMwa()` from `@solana-mobile/wallet-standard-mobile`. It works from Android Chrome and Chrome PWAs only. Other Android browsers (Firefox, Opera, Brave) and all iOS browsers are not supported.
+- Documented wallets: Seed Vault Wallet, Solflare, Phantom. Backpack, Jupiter Wallet and Trust Wallet are not listed.
+- It uses Android intents and a local WebSocket, needs the browser Local Network Access permission prompt (library 0.5.0 or later), and connect plus signMessage must happen in one user gesture (use signIn) or Chrome blocks the intent.
+- Decision: not adopted now. The user wants any Android browser to work, MWA covers only 2 of the 5 wallets, it adds a dependency and a second signing path, and the deeplink flow already covers Phantom, Solflare and Backpack in any browser. It remains a valid Android Chrome only enhancement for Phantom and Solflare. Revisit after the on device tests in HANDOFF.md.
+
+### Sources for the deeplink protocol (checked 2026-12-10)
+[Phantom connect](https://docs.phantom.com/phantom-deeplinks/provider-methods/connect.md), [Solflare connect](https://docs.solflare.com/solflare/technical/deeplinks/provider-methods/connect.md), [Backpack connect](https://docs.backpack.app/deeplinks/provider-methods/connect.md). The same sites document signMessage, signTransaction and signAndSendTransaction.
 
 ## Wallet replacement
 

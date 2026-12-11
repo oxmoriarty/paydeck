@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-10 - Mobile return to browser wallet flow (review fixes)
+- Return page now shows an error with a link back when a network call fails, including during payment status polling.
+- Flow records and the replace proof are purged on return page load, cleared on Cancel and on log out. Docs now list the session token and wallet key as stored secrets and no longer present a client address comparison as a binding.
+- `prepareSign` removes the rotated record if building the wallet URL throws. Tests added for these paths. Still implemented, untested on device.
+
+## 2026-12-10 - Mobile return to browser wallet flow (docs)
+- Phantom, Solflare and Backpack: connect, sign in, link, replace, recover and pay can return the user to their own mobile browser through the wallets' encrypted deeplinks. Refund only for Solflare and Backpack (Phantom deprecates signAndSendTransaction). Return route `/wallet/return`, code in `src/features/wallet/deeplink/`. Server endpoints unchanged.
+- Jupiter Wallet and Trust Wallet have no documented return path and keep install links.
+- Mobile Wallet Adapter evaluated from docs (2026-12-10) and not adopted now. Documented in AUTH_WALLET.md and D-17.
+- Status: implemented, untested on device. No wallet compatibility is claimed. Owner checklist in HANDOFF.md.
+
 ## 2026-12-28 - Review fixes: sweep failures, history coupling, UI tests
 - Sweep: `sweepDueRecoveries` now returns `failed` (requests that threw). The internal route returns HTTP 500 with the counts when `failed > 0`, so the five minute `recovery` job fails instead of staying green. Other requests are still completed and failed ones are retried. Response shape is now `{ completed, skipped, failed }`. Tests updated, plus a total failure test.
 - `GET /api/admin/wallet-recovery`: a failing or missing history function no longer fails the pending queue. It returns `history: []`, `history_available: false` and logs `admin_wallet_recovery_history_failed`. The UI shows a notice instead of an empty history. Unit test added.

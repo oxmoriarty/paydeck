@@ -56,7 +56,7 @@
 | Backpack | Target | same flow where supported |
 | Trust Wallet | Target | same flow where supported |
 
-Test desktop and mobile independently. Wallet Standard auto-discovery is preferred where supported but is not proof of compatibility. Mobile may require Mobile Wallet Adapter or documented deep-link behavior. Record actual versions/devices and outcomes.
+Test desktop and mobile independently. Wallet Standard auto-discovery is preferred where supported but is not proof of compatibility. Mobile uses the documented wallet deeplink flow (Phantom, Solflare, Backpack) or open in app links. Mobile Wallet Adapter is not used (evaluated 2026-12-10, see AUTH_WALLET.md). Record actual versions/devices and outcomes.
 
 Refund compatibility results for each wallet are recorded in the matrix in `AUTH_WALLET.md`. Automated coverage is `tests/unit/refund-capability.test.ts` (capability detection, unsupported methods, signer authorization, error mapping), `tests/unit/refund-transfer.test.ts` and `tests/integration/refunds.test.ts` (transaction build, refund validation, full and partial limits, references and audit). Real wallet tests: all Not tested.
 
@@ -233,3 +233,8 @@ Defect found by these tests: one failing request aborted the whole sweep (see CH
 
 ## Scheduler coordination (2026-12-28)
 `tests/unit/reconcile-workflow.test.ts` now asserts that a missing `PAYDECK_RECOVERY_URL` emits a `::warning::` annotation (and no `::notice::`) and exits 0, while the reconcile job never exits 0 on a missing secret. Existing tests cover independence of the jobs, timeouts, concurrency groups, secret handling, sweep overlap (`reconcile-retries.test.ts`, `recovery-hardening.test.ts`, `npm run pg:test`). No other gap was found, so no other tests were added.
+
+## Mobile deeplink flow tests and device notes
+Automated (no device): `tests/unit/wallet-deeplink-protocol.test.ts`, `wallet-deeplink-flow-store.test.ts`, `wallet-deeplink-return.test.ts`, `wallet-deeplink-payment.test.ts`, `supported-wallets.test.ts`, `refund-capability.test.ts`. They play the wallet with a simulated keypair (encrypted round trips, tampering, single use, expiry, address mismatch, URL length, redirect validation). They prove the code follows the documented protocol, not that any real wallet accepts it.
+
+Device tests are all `implemented, untested on device`. Run the checklist in HANDOFF.md on Android Chrome, another Android browser and iOS Safari, with small Mainnet amounts. Record wallet version, OS, browser and whether the redirect reopened the same tab. Jupiter Wallet and Trust Wallet have no return path to test, only the install link.

@@ -142,7 +142,7 @@ export function RecoverWallet({ recovery }: { recovery: RecoverySummary }) {
                 </li>
               ))}
               </ul>
-              <WalletPicker detected={wallets} />
+              <WalletPicker detected={wallets} deeplink={{ purpose: "recover", returnPath: "/app/settings" }} />
             </div>
           )}
         </>
