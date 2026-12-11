@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
+import { browserProofStash } from "@/features/wallet/deeplink/start-flow";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
@@ -34,7 +35,12 @@ export function ReplaceWallet() {
 
   const refresh = useCallback(() => setWallets(listWallets()), []);
   useEffect(() => {
-    const t = setTimeout(refresh, 0);
+    // A first signature collected through the wallet app return flow is waiting for the new wallet.
+    const t = setTimeout(() => {
+      refresh();
+      const held = browserProofStash()?.peek();
+      if (held) setOldProof(held);
+    }, 0);
     const off = onWalletsChange(refresh);
     return () => {
       clearTimeout(t);
@@ -55,11 +61,13 @@ export function ReplaceWallet() {
         const res = await postJson("/api/wallet/replace", { newWalletAddress: address, old: oldProof, new: proof, walletName: wallet.name });
         if (!res.ok) throw new Error(res.data.message ?? "Wallet verification failed.");
         setOldProof(null);
+        browserProofStash()?.clear();
         setDone(true);
         router.refresh();
       }
     } catch (e) {
       setOldProof(null);
+      browserProofStash()?.clear();
       setError(e instanceof Error && e.message ? e.message : "Wallet connection was cancelled or failed. Try again.");
     } finally {
       setBusy(null);
@@ -74,7 +82,7 @@ export function ReplaceWallet() {
         last 15 minutes.
       </p>
       {wallets.length === 0 ? (
-        <WalletPicker detected={wallets} />
+        <WalletPicker detected={wallets} deeplink={{ purpose: oldProof ? "replace-new" : "replace-old", returnPath: "/app/settings" }} />
       ) : (
         <ul className="space-y-2">
           {wallets.map((w) => (

@@ -198,6 +198,22 @@ export function createFlowStore(options: FlowStoreOptions) {
       return stale.length;
     },
 
+    /** True when an unexpired flow record exists (the user started a flow and has not come back yet). Does not consume it. */
+    hasActive(): boolean {
+      const t = now();
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (!key || !key.startsWith(KEY_PREFIX)) continue;
+        try {
+          const parsed: unknown = JSON.parse(storage.getItem(key) ?? "null");
+          if (isRecordShape(parsed) && t < parsed.expiresAt) return true;
+        } catch {
+          // ignore malformed records
+        }
+      }
+      return false;
+    },
+
     /** Deletes every flow record (on sign out, cancel, or after a finished flow). */
     clearAll(): void {
       const all: string[] = [];
