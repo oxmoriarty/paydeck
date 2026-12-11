@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Briefcase, User, Wallet } from "lucide-react";
 import { Button, Card, Field, Notice, Stepper } from "@/components/ui";
 import { browserClient } from "@/lib/supabase/browser";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { checkUsername } from "@/lib/validation/username";
 import {
   connectWallet,
@@ -303,7 +304,7 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
         prove you control this wallet. It does not move any funds.
       </p>
       {wallets.length === 0 ? (
-        <Notice tone="info">No Solana wallet found in this browser. Install Phantom or Solflare, then reload this page.</Notice>
+        <WalletPicker detected={wallets} />
       ) : (
         <ul className="space-y-2">
           {wallets.map((w) => (

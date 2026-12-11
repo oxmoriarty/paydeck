@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 async function postJson(path: string, body: unknown) {
@@ -73,7 +74,7 @@ export function ReplaceWallet() {
         last 15 minutes.
       </p>
       {wallets.length === 0 ? (
-        <Notice tone="info">No Solana wallet found in this browser. Install Phantom or Solflare, then reload this page.</Notice>
+        <WalletPicker detected={wallets} />
       ) : (
         <ul className="space-y-2">
           {wallets.map((w) => (

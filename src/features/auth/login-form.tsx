@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Button, Card, Field, Notice } from "@/components/ui";
 import { browserClient } from "@/lib/supabase/browser";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 const GENERIC = "Email, username or password is incorrect.";
@@ -86,8 +87,7 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
           <a className="text-accent underline" href="/signup">Create account</a>
         </div>
       </form>
-      {wallets.length > 0 && (
-        <div className="space-y-2 border-t border-border pt-4">
+      <div className="space-y-2 border-t border-border pt-4">
           <p className="text-sm text-muted">Or sign in with a wallet already linked to your account.</p>
           {wallets.map((w) => (
             <Button key={w.name} variant="secondary" className="w-full justify-start" disabled={loading} onClick={() => walletLogin(w)}>
@@ -95,8 +95,8 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
               {w.name}
             </Button>
           ))}
+          <WalletPicker detected={wallets} />
         </div>
-      )}
     </Card>
   );
 }

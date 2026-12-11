@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
+import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listRefundWallets, onWalletsChange, signAndSendRefund, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { assertRefundSigner, detectRefundCapability, mapWalletError, unsupportedRefundMessage } from "@/lib/wallet/refund-capability";
 import { usdc } from "@/lib/format/usdc";
@@ -128,7 +129,7 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       {refund?.status === "failed" && <Notice tone="error">{refund.failure ?? "The refund did not go through."}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {wallets.length === 0 ? (
-        <Notice tone="info">No wallet that can sign Solana transactions was detected. Open Paydeck in a browser with your wallet extension, then reload.</Notice>
+        <WalletPicker detected={wallets} purpose="refund" />
       ) : (
         <div className="flex flex-wrap gap-2">
           {wallets.map((w) => (
