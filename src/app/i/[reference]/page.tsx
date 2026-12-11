@@ -1,32 +1,49 @@
 import type { Metadata } from "next";
 import { nowMs } from "@/lib/format/now";
-import { notFound } from "next/navigation";
 import { Card, Notice, PageShell } from "@/components/ui";
-import { InvoiceCheckout } from "@/features/payments/invoice-checkout";
+import { AccountInvoiceCheckout, InvoiceOptions } from "@/features/payments/invoice-checkout";
+import { loginUrlFor } from "@/lib/auth/return-to";
 import { formatMinor } from "@/lib/invoices/currency";
 import { toPublicInvoice } from "@/lib/invoices/types";
 import { usdc } from "@/lib/format/usdc";
 import { invoiceReferenceSchema } from "@/lib/payments/schemas";
 import { invoiceStore } from "@/server/invoices";
+import { usdcMint } from "@/server/payments";
+import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Invoice", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-const STATUS_COPY: Record<string, string> = {
-  expired: "This invoice has expired. Ask the merchant for a new one.",
-  cancelled: "This invoice was cancelled.",
-  paid: "This invoice is paid.",
-  underpaid: "This invoice received a payment below its minimum. The payment was received, but the invoice remains unpaid and cannot be paid again. Ask the merchant for a new invoice.",
-  processing: "A payment for this invoice is being confirmed.",
-};
+/**
+ * One safe state for every invoice link that cannot be paid: unknown, malformed, draft, expired,
+ * cancelled, paid, underpaid or processing. The page does not reveal which, so references cannot be
+ * enumerated and a paid invoice does not leak its history to whoever holds the link.
+ */
+function Unavailable() {
+  return (
+    <PageShell>
+      <Card className="space-y-3">
+        <h1 className="text-2xl font-semibold">Invoice not available</h1>
+        <Notice tone="info">This invoice cannot be paid. It may have expired, been cancelled or already been paid, or the link may be wrong. Ask the merchant for a new link.</Notice>
+      </Card>
+    </PageShell>
+  );
+}
 
-/** Public guest checkout. Shows the safe projection only. The merchant wallet never reaches the browser. */
+/**
+ * Merchant invoice page. Signed out visitors choose Pay as guest (USDC only, direct transfer, no account)
+ * or Login / Sign up, which returns here. Signed in payers get the full multi token checkout. The merchant wallet
+ * never reaches this page. It is shown to a guest only on the order screen, just before they sign.
+ */
 export default async function InvoicePage({ params }: { params: Promise<{ reference: string }> }) {
   const ref = invoiceReferenceSchema.safeParse((await params).reference);
-  if (!ref.success) notFound();
+  if (!ref.success) return <Unavailable />;
   const row = await invoiceStore().getInvoice(ref.data);
-  if (!row || row.status === "draft") notFound();
+  if (!row || row.status === "draft") return <Unavailable />;
   const inv = toPublicInvoice(row, nowMs());
+  if (!inv.payable) return <Unavailable />;
+  // Authoritative data is read on every request. Nothing from before a login is reused.
+  const user = await currentUser();
   return (
     <PageShell>
       <Card className="space-y-4">
@@ -46,13 +63,18 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
           <dt className="text-muted">Expires</dt>
           <dd>{new Date(inv.expiresAt).toUTCString()}</dd>
         </dl>
-        {inv.payable ? (
+        {user ? (
           <>
             <p className="text-sm text-muted">{inv.instructions}</p>
-            <InvoiceCheckout reference={inv.reference} owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits} />
+            <AccountInvoiceCheckout reference={inv.reference} owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits} />
           </>
         ) : (
-          <Notice tone={inv.status === "paid" ? "success" : "info"}>{STATUS_COPY[inv.status]}</Notice>
+          <InvoiceOptions
+            reference={inv.reference}
+            usdcMint={usdcMint()}
+            owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits}
+            loginHref={loginUrlFor(`/i/${inv.reference}`, "")}
+          />
         )}
       </Card>
     </PageShell>

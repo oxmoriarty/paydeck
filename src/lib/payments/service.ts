@@ -28,6 +28,9 @@ export interface PaymentDeps {
   now?: () => number;
 }
 
+/** Router label of a direct USDC transfer (guest invoice checkout). No swap provider is involved. */
+export const DIRECT_ROUTER = "direct_usdc";
+
 export type Failure = { ok: false; status: number; error: string; message: string; reasons?: { code: string; message: string }[] };
 const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"]): Failure => ({ ok: false, status, error, message, reasons });
 
@@ -113,6 +116,8 @@ export interface RequirementCheck {
 
 export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
   const { store, config } = deps;
+  // Swap orders need an account. Guest checkout is a separate USDC only direct transfer (guest-invoice.ts).
+  if (input.payer.userId === null) return fail(401, "unauthorized", "Sign in to continue.");
   if (input.recipient.wallet === input.payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
   if (input.inputMint === config.usdcMint) return fail(422, "unsupported_token", "Paying with USDC is not supported yet.");
 
@@ -373,6 +378,26 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   if (!submitted || !submitted.applied) return { ok: true, payment: toView(submitted?.payment ?? payment) };
   await store.completeIdempotency(scope, input.idempotencyKey, payment.reference);
 
+  const ref = payment.reference;
+  if (payment.jupiter_router === DIRECT_ROUTER) {
+    // Direct USDC transfer: broadcast through RPC. The node's answer is a hint, never proof. Settlement
+    // only happens in reconcile after independent finalized verification, exactly as for swaps.
+    try {
+      const sent = await deps.rpc.sendTransaction(input.signedTransaction);
+      if (signature && sent !== signature) {
+        await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", { failureCode: "verification_signature_mismatch" });
+      } else {
+        await store.transition(ref, ["submitted"], "confirming", "broadcast", {});
+      }
+    } catch (e) {
+      if (!(e instanceof RpcError)) throw e;
+      // The node may or may not have accepted it. The chain decides: reconcile checks the signature and blockhash validity.
+      await store.transition(ref, ["submitted"], "confirming", "broadcast_ambiguous", { failureCode: "execute_ambiguous" });
+    }
+    const settledDirect = await runReconcileAttempt(deps, ref, "immediate");
+    return settledDirect.payment ? { ok: true, payment: settledDirect.payment } : { ok: true, payment: toView((await store.get(ref)) ?? payment) };
+  }
+
   let outcome: ExecuteOutcome | null = null;
   try {
     outcome = await jupiter.execute({ signedTransaction: input.signedTransaction, requestId: input.requestId });
@@ -380,7 +405,6 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     if (!(e instanceof JupiterError)) throw e;
   }
 
-  const ref = payment.reference;
   if (!outcome) {
     await store.transition(ref, ["submitted"], "confirming", "execute_ambiguous", { failureCode: "execute_ambiguous" });
   } else if (outcome.kind === "rejected" || (outcome.kind === "failed" && NOT_SENT_CODES.has(outcome.response.code))) {

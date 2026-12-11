@@ -61,7 +61,7 @@ Request:
 }
 ```
 Server:
-- authenticates payer unless guest invoice checkout,
+- authenticates the payer (always: a request without a session gets 401; guests use `POST /api/public/invoices/:reference/payment-order` below),
 - resolves recipient from trusted server data,
 - validates invoice/request state,
 - checks token eligibility at payment size,
@@ -98,10 +98,20 @@ Phase 6: optional body field `draft: boolean`. With `draft: true` the invoice is
 Merchant owner only, same origin. No body. Moves a `draft` to `open` (Awaiting Payment): recomputes the settlement target and minimum from fresh rates, starts the expiry window now using the draft's chosen length, and returns `{ invoice, link }` like creation. Errors: `404 not_found` (unknown or not yours), `409 not_draft`, `422 description_required | wallet_required | invalid_amount | invalid_invoice`, `503 rates_unavailable`, `401`, `403`.
 
 ### `GET /api/public/invoices/:reference`
-Returns safe checkout projection only: merchant display name/logo as approved, description, fiat amount/currency, expiry, status, and safe payment instructions. Does not expose private merchant data. A `draft` invoice returns `404 not_found`, the same as an unknown reference. `payment-order` also returns `404 invoice_not_found` for a draft.
+Returns the safe checkout projection of a payable invoice only: merchant display name, description, fiat amount/currency, expiry, status, USDC amount due and minimum, and safe payment instructions. No wallet, no account identity, no internal ids. Unknown, malformed, draft, expired, cancelled, paid, underpaid and processing invoices all return the identical `404 { error: "invoice_unavailable", message: "This invoice is not available." }`. Rate limited per network address.
 
 ### `POST /api/public/invoices/:reference/payment-order`
-Guest-capable invoice order endpoint. Server resolves merchant recipient wallet and invoice state. Guest wallet is the payer identity for this transaction only.
+Guest invoice order. No session needed. Same-origin only. Request (strict, any other field is a 400):
+```json
+{ "payerWallet": "<guest wallet>", "inputMint": "<optional, must be the USDC mint>", "inputAmountBaseUnits": "<optional, ignored>", "idempotencyKey": "..." }
+```
+The server resolves the invoice, takes the recipient from the invoice's immutable wallet snapshot and the amount from the invoice's USDC target, ignores any amount sent, and refuses any `inputMint` other than USDC (`422 guest_usdc_only`). It checks the guest's USDC token account over RPC (initialized, owned by the guest wallet, balance at least the amount; otherwise `422 insufficient_usdc`), builds a direct USDC `TransferChecked` (plus an idempotent recipient account creation when the merchant USDC account is missing) with the guest wallet as fee payer and signer, and stores a payment with router `direct_usdc`. Jupiter and token eligibility are not used. Response: `{ payment, replayed, transaction, requestId, payerWallet, recipient: { merchantName, wallet }, amountUsdcBaseUnits, minimumUsdcBaseUnits }`. The recipient wallet is returned so the guest can see it before signing. Errors: `404 invoice_unavailable` (identical for every invoice that cannot be paid), `400`, `403` (cross site), `422 self_payment | idempotency_conflict`, `429`, `503 chain_unavailable | not_configured`. Rate limits: per network address and per invoice reference.
+
+`POST /api/payments/execute` for a `direct_usdc` payment validates that the signed message equals the ordered message and is signed by the guest wallet, records the submission (duplicate signature protection, one in-flight payment per invoice), broadcasts through Solana RPC `sendTransaction` instead of Jupiter, and then verifies the finalized transaction independently like any payment. A failed broadcast is treated as ambiguous (the chain decides), never as failed or paid. Guest execute, reconcile and `GET /api/payments/:reference` are authorized by the unguessable payment reference; unauthenticated status reads are rate limited.
+
+## Authentication return destination
+
+`/login?next=<path>` and `/signup?next=<path>` accept a destination validated by `src/lib/auth/return-to.ts`: `/app`, `/app/<segments>`, `/app/pay?to=<username>`, `/i/<invoice reference>`, `/u/<username>`, `/receipt/<payment reference>`. Only allowlisted query keys survive. Anything else is replaced by `/app` (or a bare `/login`). `/auth/callback?next=` sends a valid destination through `/signup?next=`, which continues once the account is complete.
 
 ### `POST /api/invoices/:reference/cancel`
 Merchant owner only. Cannot cancel a payment already submitted without reconciliation. A `draft` can be cancelled.

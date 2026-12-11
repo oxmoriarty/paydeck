@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Briefcase, User, Wallet } from "lucide-react";
 import { Button, Card, Field, Notice, Stepper } from "@/components/ui";
+import { loginUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
+import { browserFlowStore } from "@/features/wallet/deeplink/start-flow";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { checkUsername } from "@/lib/validation/username";
 import {
@@ -31,7 +33,7 @@ async function postJson(path: string, body: unknown) {
   return { ok: res.ok, status: res.status, data } as { ok: boolean; status: number; data: Record<string, string> };
 }
 
-export function Onboarding({ initialStage, email }: { initialStage: InitialStage; email?: string }) {
+export function Onboarding({ initialStage, email, returnTo = "/app" }: { initialStage: InitialStage; email?: string; returnTo?: string }) {
   const router = useRouter();
   const [step, setStep] = useState(initialStage === "account" ? 0 : initialStage === "verify_email" ? 1 : initialStage === "profile" ? 2 : 4);
   const [pendingEmail, setPendingEmail] = useState(email ?? "");
@@ -43,13 +45,14 @@ export function Onboarding({ initialStage, email }: { initialStage: InitialStage
       <Stepper steps={STEPS} current={step} />
       {step === 0 && (
         <AccountStep
+          returnTo={returnTo}
           onDone={(e) => {
             setPendingEmail(e);
             setStep(1);
           }}
         />
       )}
-      {step === 1 && <VerifyStep email={pendingEmail} onRefresh={() => router.refresh()} />}
+      {step === 1 && <VerifyStep email={pendingEmail} onRefresh={() => router.refresh()} returnTo={returnTo} />}
       {step === 2 && (
         <UsernameStep
           value={username}
@@ -60,12 +63,12 @@ export function Onboarding({ initialStage, email }: { initialStage: InitialStage
       {step === 3 && (
         <TypeStep username={username} selected={accountType} onSelect={setAccountType} onBack={() => setStep(2)} onDone={() => setStep(4)} />
       )}
-      {step === 4 && <WalletStep onDone={() => router.replace("/app")} />}
+      {step === 4 && <WalletStep onDone={() => { browserFlowStore()?.clearAll(); router.replace(returnTo); }} />}
     </Card>
   );
 }
 
-function AccountStep({ onDone }: { onDone: (email: string) => void }) {
+function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; returnTo: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -79,7 +82,7 @@ function AccountStep({ onDone }: { onDone: (email: string) => void }) {
     const { error: err } = await browserClient().auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/signup` },
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(returnTo)}` },
     });
     setLoading(false);
     if (err) return setError("We could not create the account. Check your details and try again.");
@@ -105,13 +108,13 @@ function AccountStep({ onDone }: { onDone: (email: string) => void }) {
         Continue
       </Button>
       <p className="text-sm text-muted">
-        Already have an account? <a className="text-accent underline" href="/login">Log in</a>
+        Already have an account? <a className="text-accent underline" href={loginUrlFor(returnTo, "")}>Log in</a>
       </p>
     </form>
   );
 }
 
-function VerifyStep({ email, onRefresh }: { email: string; onRefresh: () => void }) {
+function VerifyStep({ email, onRefresh, returnTo }: { email: string; onRefresh: () => void; returnTo: string }) {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Verify your email</h1>
@@ -121,7 +124,7 @@ function VerifyStep({ email, onRefresh }: { email: string; onRefresh: () => void
       </p>
       <div className="flex flex-wrap gap-3">
         <Button onClick={onRefresh}>I have verified my email</Button>
-        <a className="inline-flex min-h-11 items-center text-sm text-accent underline" href="/login">
+        <a className="inline-flex min-h-11 items-center text-sm text-accent underline" href={loginUrlFor(returnTo, "")}>
           Log in instead
         </a>
       </div>

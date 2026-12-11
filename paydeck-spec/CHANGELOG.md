@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-29 - Checkpoint 2: auth return destinations and guest invoice checkout (branch product-model-consolidation)
+- Added `src/lib/auth/return-to.ts` and used it in the proxy, login, signup, login form, onboarding, `/auth/callback` and `requireAccount`. Login and signup from an invoice return to that invoice. Query strings are preserved only for allowlisted keys. Stored wallet flow records are cleared at login and onboarding completion.
+- `/i/<reference>`: signed out visitors get Pay as guest and Login / Sign up; signed in payers get the full multi-token checkout; every non-payable or unknown invoice shows one identical state.
+- Guest checkout is now USDC only: a server-built direct transfer (`src/lib/payments/guest-invoice.ts`), spendable USDC check over RPC, merchant and recipient wallet shown before signing, broadcast through RPC (`direct_usdc` router), finalized verification as before. No Jupiter for guests. `createTargetOrder` and `createOrder` now require an account.
+- `GET` and `POST` public invoice routes answer uniformly for unavailable invoices; new per-reference order rate limit; unauthenticated payment status reads rate limited.
+- `SolanaRpc` gained `getTokenAccount` and `sendTransaction`.
+- Tests: `tests/unit/return-to.test.ts`, `tests/integration/guest-invoice.test.ts`; swap tests moved from guest payers to account payers.
+- Not verified: wallets, devices, live RPC, browser rendering.
+
 ## 2026-12-29 - Checkpoint 1: Payment Requests removed, invoice and payment model consolidated (branch product-model-consolidation)
 - Removed standalone Payment Requests: pages, routes (`/app/requests`, `/api/payment-requests`), the request form and checkout, `src/lib/invoices/token-request.ts`, request branches in the invoice and payment services, `paymentRequestReference` in the order schema, receipt and pay page branches, and the request tests and docs. There is no compatibility layer and no data preservation.
 - Migration `supabase/migrations/20261229000000_remove_payment_requests.sql` (new, forward only): drops `payment_requests`, `payments.payment_request_id` and the request functions, and redefines `guard_payment_update`, `enforce_payment_recipient_snapshot`, `sync_after_payment_update`, `create_payment`, `record_submission`, `settle_payment`, `payment_receipt`, `admin_review_queue`, `admin_review_detail` without request branches.

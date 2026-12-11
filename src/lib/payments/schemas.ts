@@ -22,11 +22,16 @@ export const orderRequestSchema = z
     message: "Provide exactly one target.",
   });
 
+/**
+ * Guest invoice checkout. The guest names only their own wallet. The mint (when present) must be USDC,
+ * which the service checks. The amount is accepted for compatibility with the wallet app return flow and
+ * is ignored: the amount, recipient, currency and tolerance always come from the invoice. Any other field is refused.
+ */
 export const guestInvoiceOrderSchema = z
   .object({
     payerWallet: walletAddressSchema,
-    inputMint: walletAddressSchema,
-    inputAmountBaseUnits: amountBaseUnits,
+    inputMint: walletAddressSchema.optional(),
+    inputAmountBaseUnits: amountBaseUnits.optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();

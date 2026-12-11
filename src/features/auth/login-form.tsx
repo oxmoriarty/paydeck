@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Button, Card, Field, Notice } from "@/components/ui";
+import { signupUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
+import { browserFlowStore } from "@/features/wallet/deeplink/start-flow";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
@@ -16,7 +18,7 @@ async function postJson(path: string, body: unknown) {
   return { ok: res.ok, data } as { ok: boolean; data: Record<string, string> };
 }
 
-export function LoginForm({ linkError }: { linkError?: boolean }) {
+export function LoginForm({ linkError, returnTo = "/app" }: { linkError?: boolean; returnTo?: string }) {
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +43,9 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
         const res = await postJson("/api/auth/username-login", { username: identifier, password });
         if (!res.ok) return setError(res.data.error === "rate_limited" ? (res.data.message ?? GENERIC) : GENERIC);
       }
-      router.replace("/app");
+      // A new session starts clean: no order, quote or unsigned transaction from before login is kept.
+      browserFlowStore()?.clearAll();
+      router.replace(returnTo);
       router.refresh();
     } finally {
       setLoading(false);
@@ -63,7 +67,9 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
         signature,
       });
       if (!verified.ok) return setError("This wallet is not linked to an account, or verification failed.");
-      router.replace("/app");
+      // A new session starts clean: no order, quote or unsigned transaction from before login is kept.
+      browserFlowStore()?.clearAll();
+      router.replace(returnTo);
       router.refresh();
     } catch {
       setError("Wallet sign in was cancelled or failed.");
@@ -84,7 +90,7 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
         </Button>
         <div className="flex justify-between text-sm">
           <a className="text-accent underline" href="/reset-password">Forgot password</a>
-          <a className="text-accent underline" href="/signup">Create account</a>
+          <a className="text-accent underline" href={signupUrlFor(returnTo)}>Create account</a>
         </div>
       </form>
       <div className="space-y-2 border-t border-border pt-4">
@@ -95,7 +101,7 @@ export function LoginForm({ linkError }: { linkError?: boolean }) {
               {w.name}
             </Button>
           ))}
-          <WalletPicker detected={wallets} deeplink={{ purpose: "login", returnPath: "/app" }} />
+          <WalletPicker detected={wallets} deeplink={{ purpose: "login", returnPath: returnTo }} />
         </div>
     </Card>
   );

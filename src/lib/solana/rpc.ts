@@ -64,7 +64,36 @@ export interface SolanaRpc {
   getMinimumBalanceForRentExemption(dataSize: number): Promise<bigint>;
   /** Finalized blockhash used to build refund transactions. */
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
+  /** SPL token account data (mint, owner, amount, state). Null when the account does not exist or is not a token account. */
+  getTokenAccount(address: string): Promise<TokenAccountInfo | null>;
+  /** Broadcasts a fully signed transaction (base64). Returns the first signature. Never treated as proof of payment. */
+  sendTransaction(signedTransactionBase64: string): Promise<string>;
 }
+
+export interface TokenAccountInfo {
+  mint: string;
+  owner: string;
+  amount: bigint;
+  state: "initialized" | "frozen" | "uninitialized";
+}
+
+const tokenAccountSchema = z.object({
+  value: z
+    .object({
+      data: z.object({
+        parsed: z.object({
+          type: z.string(),
+          info: z.object({
+            mint: z.string(),
+            owner: z.string(),
+            state: z.enum(["initialized", "frozen", "uninitialized"]),
+            tokenAmount: z.object({ amount: z.string().regex(/^\d{1,40}$/) }),
+          }),
+        }),
+      }),
+    })
+    .nullable(),
+});
 
 const envelope = z.object({ result: z.unknown().optional(), error: z.unknown().optional() });
 
@@ -169,5 +198,24 @@ export class HttpSolanaRpc implements SolanaRpc {
       .safeParse(await this.call("getLatestBlockhash", [{ commitment: "finalized" }]));
     if (!r.success) throw new RpcError("malformed");
     return { blockhash: r.data.value.blockhash, lastValidBlockHeight: BigInt(r.data.value.lastValidBlockHeight) };
+  }
+
+  async getTokenAccount(address: string): Promise<TokenAccountInfo | null> {
+    const raw = await this.call("getAccountInfo", [address, { encoding: "jsonParsed", commitment: "confirmed" }]);
+    if (raw && typeof raw === "object" && (raw as { value?: unknown }).value === null) return null;
+    const r = tokenAccountSchema.safeParse(raw);
+    // An account that is not a parsed SPL token account is not a usable USDC balance.
+    if (!r.success || !r.data.value || r.data.value.data.parsed.type !== "account") return null;
+    const info = r.data.value.data.parsed.info;
+    return { mint: info.mint, owner: info.owner, amount: BigInt(info.tokenAmount.amount), state: info.state };
+  }
+
+  async sendTransaction(signedTransactionBase64: string): Promise<string> {
+    const r = z
+      .string()
+      .regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/)
+      .safeParse(await this.call("sendTransaction", [signedTransactionBase64, { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 3 }]));
+    if (!r.success) throw new RpcError("malformed");
+    return r.data;
   }
 }

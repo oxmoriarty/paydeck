@@ -38,7 +38,7 @@ Do not add every section merely to fill space. Keep the page focused and concise
 ### CTA behavior
 - Primary: Create account / Get started → signup.
 - Secondary: Sign in → login.
-- Invoice payment link → public invoice checkout, no signup required.
+- Invoice payment link → invoice page. Signed out visitors see two options, **Pay as guest** (USDC only) and **Login / Sign up** (returns to the invoice, full token checkout). Signed in payers see the full checkout directly. Non-payable invoices show one neutral "Invoice not available" state.
 - Do not make guest invoice checkout look like general account signup.
 
 ### Product mockups
@@ -171,3 +171,8 @@ Use confirmation for irreversible or financially significant actions. Never hide
 - Respect reduced-motion preferences.
 - Test narrow mobile widths, tablet, laptop, and large desktop.
 - Wallet connection and signing flows must be usable on mobile, including tested deep-link behavior where supported.
+
+## Guest invoice checkout (checkpoint 2)
+- Guest step 1: connect a wallet (detected wallets, or the mobile wallet app buttons). Copy states that no account is created and the wallet is not saved.
+- Guest step 2, before signing: merchant name, recipient wallet (full address), amount in USDC, payer wallet, and a line that this is a direct USDC transfer with no swap plus the Solana network fee. Buttons: Sign and pay, Cancel.
+- After payment: status messages, a link to the receipt, and an optional "Create a Paydeck account" link shown only after confirmation. It never interrupts the payment.

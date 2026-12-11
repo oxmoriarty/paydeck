@@ -538,3 +538,9 @@ Owner test checklist. For each cell, record wallet version, device, browser and 
 | Trust Wallet | install link only (no return path exists) | n/a | n/a | n/a |
 
 Also check on each device: the return page URL has no `data`, `nonce` or `pd_flow` after load; reopening the same return URL shows "This wallet link expired. Start again."; cancelling in the wallet shows "You cancelled in your wallet."; leaving the wallet open without returning shows the "switch back to your browser" hint; in Chrome the redirect opens the same tab or a new tab and the flow still completes (localStorage).
+
+## Checkpoint 2 handoff (auth return destinations and guest invoice checkout)
+**Done in code (PGlite and doubles, nothing live):** shared return-destination validator and its use everywhere; `/i/<reference>` two-option page; guest USDC direct transfer order, RPC broadcast, independent verification; uniform unavailable responses and rate limits; guest receipt with optional signup link; swap engine refuses accountless payers.
+**New RPC methods:** `getTokenAccount` (getAccountInfo jsonParsed) and `sendTransaction` on `SolanaRpc`. Their request and response shapes follow the Solana JSON-RPC docs and are NOT verified against a live endpoint.
+**NOT verified:** guest wallet connect and signing in Phantom or Solflare (desktop and mobile deeplink with the USDC-only context), browser rendering of the new page and checkout, a live broadcast and finalization of a direct transfer, hosted Supabase.
+**Behavior notes:** guest pays the invoice nominal USDC target exactly. The guest wallet pays the network fee (and the rent for the merchant USDC account if it does not exist yet), as for other transfers. Signed in users paying USDC directly are still unsupported (`unsupported_token`). Orders for a guest expire after `PAYMENT_ORDER_EXPIRY_SECONDS` (default 60) or the invoice expiry, whichever is first.

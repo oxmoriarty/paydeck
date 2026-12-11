@@ -26,7 +26,7 @@ This document records approved decisions and gates that remain to be verified.
 | Underpayment | Record Underpaid; no top-up; funds remain received |
 | Overpayment | Accepted; full output delivered to merchant |
 | Refunds | Separate merchant-initiated full or partial USDC transaction |
-| Guest checkout | Merchant invoices only |
+| Guest checkout | Merchant invoices only, USDC only direct transfer (D-19) |
 | Authentication | Email/password, username/password, SIWS |
 | Database/auth | Supabase Auth + PostgreSQL + RLS |
 | Email | Gmail SMTP through Supabase custom SMTP |
@@ -186,3 +186,9 @@ Payment reconciliation and wallet recovery completion are separate jobs, routes 
 - **One status model.** Invoice: Draft, Awaiting Payment (stored `open`), Processing, Paid, Underpaid, Expired, Cancelled. Payment: Initiated, Awaiting Signature, Submitted, Confirming, Confirmed, Failed, Expired, Requires Review. Transitions are enforced in the database and mirrored by one TypeScript map per entity. The stored `open` code was kept instead of renaming it to `awaiting_payment`, because a rename would rewrite every function and row for no behavior change; only the label is Awaiting Payment.
 - **Invoice rules (unchanged or confirmed):** Merchants only; one successful transaction per invoice; no partial payments; Underpaid cannot be topped up; overpayment is Paid with actual received and excess recorded; recipient wallet snapshot is immutable; expiry 15 minutes, 1 hour or 24 hours with 15 minutes default; `INVOICE_SETTLEMENT_TOLERANCE_BPS` is an integer 0 to 100, default 50 when unset or empty, validated in `src/lib/env.ts` and `src/lib/config-check.ts`; minimum is `ceil(target * (10000 - bps) / 10000)` and both the nominal and minimum amounts are available.
 - **Refunds** stay a separate merchant-signed USDC transaction that references the original payment. They never reverse the invoice.
+
+## D-19: Guest invoice checkout is USDC only, direct transfer (2026-12-29)
+- **Choice:** guests pay in USDC with a server-built SPL transfer broadcast through RPC. No swap, no Jupiter, no token eligibility. Multi-token checkout needs an account (login or signup returns to the invoice).
+- **Why:** removes the largest guest attack surface (arbitrary mints, quote manipulation, swap routing) and keeps the recipient, amount and currency fully server decided. Verification, idempotency, duplicate-signature protection and finality are the existing payment engine.
+- **Return destinations:** one allowlist validator, no open redirect, fallback `/app`. The invoice page always reads fresh data after login.
+- **Uniform unavailable state:** unknown and non-payable invoices are indistinguishable to prevent enumeration, at the cost of a paid-invoice link no longer showing "paid" to a visitor (the receipt link does).

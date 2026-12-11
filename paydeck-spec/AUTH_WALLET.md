@@ -195,3 +195,9 @@ An invoice records its settlement wallet when it becomes payable and keeps it. A
 
 ## Reconciliation and wallet changes
 A wallet replacement or recovery never changes the recipient of a payment that already started, so the scheduled reconcile sweep (GitHub Actions every five minutes, Vercel daily) verifies against the stored recipient snapshot. The daily Vercel cron `30 4 * * *` completes recovery requests whose 48 hour cooldown has passed. Recovery notices need the SMTP configuration described in SUPABASE_RUNBOOK.md. SMTP delivery and the Supabase OTP email were never tested against a real mail account.
+
+## Return destinations and guest boundary (checkpoint 2)
+- One validator, `src/lib/auth/return-to.ts`, is used by `src/proxy.ts`, `/login`, `/signup`, `LoginForm`, onboarding, `/auth/callback` and `requireAccount`. The proxy forwards the validated destination in an `x-return-to` request header for server components.
+- Allowed: `/app`, `/app/<up to 4 plain segments>`, `/app/pay` with `to=<plain value>`, `/i/<inv_ref>`, `/u/<username>`, `/receipt/<pay_ref>`. Rejected: absolute and protocol-relative URLs, backslashes, control characters and whitespace, `#` fragments, any `%` in the path, `..` segments, `/login`, `/signup`, `/api`, `/admin`, unknown routes, paths over 512 characters. Query keys outside the allowlist are dropped; values must match `[A-Za-z0-9_.-]{1,64}`.
+- Email confirmation: `emailRedirectTo` is `/auth/callback?next=<destination>`; the callback redirects to `/signup?next=<destination>` and the signup page redirects onward when onboarding is complete.
+- A guest wallet is never linked, stored or used for login. Linking a wallet needs the normal verification flow while signed in.

@@ -42,6 +42,8 @@ export const POLICIES = {
   requestCreate: { name: "request-create", windowSeconds: 60, max: 20 },
   publicInvoice: { name: "public-invoice", windowSeconds: 60, max: 60 },
   publicInvoiceOrder: { name: "public-invoice-order", windowSeconds: 60, max: 10 },
+  /** Per invoice reference, across all addresses, so one invoice link cannot be used to hammer the chain RPC. */
+  publicInvoiceOrderReference: { name: "public-invoice-order-reference", windowSeconds: 60, max: 30 },
   publicPaymentRead: { name: "public-payment-read", windowSeconds: 60, max: 60 },
   fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
   refundCreate: { name: "refund-create", windowSeconds: 60, max: 10 },

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, Notice, PageShell } from "@/components/ui";
 import { formatMinor } from "@/lib/invoices/currency";
 import { usdc } from "@/lib/format/usdc";
+import { signupUrlFor } from "@/lib/auth/return-to";
 import { canView } from "@/lib/payments/access";
 import { referenceSchema } from "@/lib/payments/schemas";
 import { RefundPanel } from "@/features/refunds/refund-panel";
@@ -99,6 +100,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
           </section>
         )}
         {p.transaction_signature && <p className="break-all text-xs text-muted">Transaction {p.transaction_signature}</p>}
+        {!user && p.payer_user_id === null && (
+          <p className="text-sm text-muted">
+            This receipt is available to anyone with this link, so keep it private. Want an account for later?{" "}
+            <Link href={signupUrlFor(`/receipt/${p.reference}`)} className="underline">
+              Create a Paydeck account
+            </Link>
+            . It is optional and your wallet is only linked if you verify it yourself.
+          </p>
+        )}
         {user && (
           <Link href="/app" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">
             Back to home

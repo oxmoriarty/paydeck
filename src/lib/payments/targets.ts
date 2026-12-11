@@ -70,7 +70,10 @@ export type OrderTarget =
   | { kind: "invoice"; reference: string };
 
 export interface TargetOrderInput {
-  /** Null payer account means guest. Guests can only pay merchant invoices. */
+  /**
+   * A signed in payer. Guests never reach this function: guest invoice checkout is a separate
+   * USDC only direct transfer (see guest-invoice.ts) and has no swap path.
+   */
   payer: { userId: string | null; wallet: string };
   target: OrderTarget;
   inputMint: string;
@@ -94,6 +97,9 @@ const INVOICE_MESSAGES: Record<string, string> = {
 export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInput): Promise<OrderCreated | Failure> {
   const base = { inputMint: input.inputMint, inputAmountBaseUnits: input.inputAmountBaseUnits, idempotencyKey: input.idempotencyKey };
   const now = nowOf(deps);
+  // Every swap order needs an account. Guests use createGuestInvoiceOrder (USDC direct transfer only).
+  if (input.payer.userId === null) return fail(401, "unauthorized", "Sign in to continue.");
+  const payerUserId = input.payer.userId;
 
   if (input.target.kind === "invoice") {
     const inv: InvoiceRow | null = await deps.invoices.store.getInvoice(input.target.reference);
@@ -114,12 +120,9 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
     });
   }
 
-  // Everything below needs an account. Guests are limited to merchant invoices.
-  if (input.payer.userId === null) return fail(401, "unauthorized", "Sign in to continue.");
-
   const verified = verifyRecipientReference(deps.secret, input.target.reference, now);
   if (!verified) return fail(422, "recipient_reference_invalid", "This recipient link expired. Look up the username again.");
   const entry = await deps.directory.byUserId(verified.userId);
   if (!entry || !entry.wallet) return RECIPIENT_UNAVAILABLE();
-  return createOrder(deps.payments, { ...base, payer: { userId: input.payer.userId, wallet: input.payer.wallet }, recipient: { userId: entry.userId, wallet: entry.wallet } });
+  return createOrder(deps.payments, { ...base, payer: { userId: payerUserId, wallet: input.payer.wallet }, recipient: { userId: entry.userId, wallet: entry.wallet } });
 }

@@ -119,3 +119,17 @@ Clearly label estimates. After finalization, show actual on-chain amounts and fe
 ## Configuration and live status (Phase 6, FEAT-009)
 
 Before running any live flow, run `npm run config:check`. It reports presence and shape only. The lifecycle described above has been exercised only on PGlite and hand built fixtures. Live Jupiter order and execute, live RPC verification, wallet signing and Mainnet settlement are untested. The operator procedure is MAINNET_ACCEPTANCE.md. Nothing in the lifecycle is automatic on Mainnet: the payer signs every payment and the merchant signs every refund.
+
+## Guest invoice payment (direct USDC transfer)
+
+Applies only to a payable merchant invoice opened by a signed out visitor who chooses Pay as guest.
+1. Guest connects an external Solana wallet. The browser asks `POST /api/public/invoices/:reference/payment-order` with the wallet only.
+2. Server: invoice exists and is open and unexpired, wallet is not the merchant wallet, guest USDC token account is initialized, owned by the wallet and holds at least the invoice USDC target. Builds a direct USDC `TransferChecked` to the merchant wallet snapshot, stores the payment (`payer_user_id` null, router `direct_usdc`, input and output mint both USDC) and returns the transaction with merchant name and recipient wallet.
+3. Guest reviews merchant, recipient wallet and amount, signs in their wallet. Cancel drops the order.
+4. `POST /api/payments/execute`: message equality with the order, guest signature, idempotency key, unique signature, invoice lock (`record_submission`). Broadcast through RPC.
+5. Reconcile reads the finalized transaction and verifies payer signature, blockhash, destination account, mint and received USDC. Only then is the payment Confirmed and the invoice Paid, Underpaid (below the minimum) or Paid with excess.
+Never mark Paid from the broadcast result. The amount is the invoice target (paying exactly the nominal amount); minimum and tolerance rules are unchanged.
+
+## Return after authentication
+
+Protected routes redirect to `/login?next=<validated destination>`. After login or signup the destination loads fresh server data: the invoice page re-reads the invoice and shows the multi-token checkout for signed in payers, and no quote, order or unsigned transaction is carried across. Stored wallet deeplink flow records are cleared when login or onboarding completes.

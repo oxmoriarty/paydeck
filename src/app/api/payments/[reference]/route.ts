@@ -1,4 +1,8 @@
 import { errors, json } from "@/lib/api/respond";
+import { serverEnv } from "@/lib/env";
+import { clientIp, hashIp } from "@/lib/security/ip";
+import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
+import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { after } from "next/server";
 import { processDueReconciliations, toView } from "@/lib/payments/service";
 import { OPPORTUNISTIC_BATCH_SIZE } from "@/lib/payments/retry-policy";
@@ -9,8 +13,13 @@ import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
 import { currentUser } from "@/server/services/session";
 
 /** Safe status for a participant. Guest payments (no payer account) are readable by their unguessable reference, as a safe projection. */
-export async function GET(_request: Request, ctx: { params: Promise<{ reference: string }> }) {
+export async function GET(request: Request, ctx: { params: Promise<{ reference: string }> }) {
   const user = await currentUser();
+  if (!user) {
+    // Guest status reads are limited by network address, so a payment reference cannot be probed in bulk.
+    const ip = hashIp(serverEnv().RATE_LIMIT_SECRET, clientIp(request.headers));
+    if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.publicPaymentRead, subject: ip }]))) return errors.rateLimited();
+  }
   const reference = referenceSchema.safeParse((await ctx.params).reference);
   if (!reference.success) return errors.badRequest();
   try {
