@@ -5,6 +5,7 @@ import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import type { SolanaSignAndSendTransactionFeature, SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
 import bs58 from "bs58";
 import { assertRefundCapable } from "@/lib/wallet/refund-capability";
+import { filterApprovedWallets } from "./supported-wallets";
 
 export type SolanaWallet = Wallet;
 
@@ -12,9 +13,9 @@ function supportsSolanaMessageSigning(w: Wallet): boolean {
   return "standard:connect" in w.features && "solana:signMessage" in w.features;
 }
 
-/** Lists Wallet Standard wallets that can connect and sign messages. Detection is not proof of compatibility. */
+/** Lists approved Wallet Standard wallets that can connect and sign messages. Detection is not proof of compatibility. */
 export function listWallets(): SolanaWallet[] {
-  return getWallets().get().filter(supportsSolanaMessageSigning);
+  return filterApprovedWallets(getWallets().get().filter(supportsSolanaMessageSigning));
 }
 
 export function onWalletsChange(cb: () => void): () => void {
@@ -49,7 +50,7 @@ function supportsTransactionSigning(w: Wallet): boolean {
 
 /** Wallets that can connect and sign transactions (needed to pay). Detection is not proof of compatibility. */
 export function listPayingWallets(): SolanaWallet[] {
-  return getWallets().get().filter(supportsTransactionSigning);
+  return filterApprovedWallets(getWallets().get().filter(supportsTransactionSigning));
 }
 
 /**
@@ -66,11 +67,13 @@ export async function signOrderTransaction(wallet: SolanaWallet, account: Wallet
   return btoa(binary);
 }
 
-/** Every connectable Solana wallet that can sign transactions or send them. Refund capability is shown per wallet, never substituted. */
+/** Every approved, connectable Solana wallet that can sign transactions or send them. Refund capability is shown per wallet, never substituted. */
 export function listRefundWallets(): SolanaWallet[] {
-  return getWallets()
-    .get()
-    .filter((w) => "standard:connect" in w.features && ("solana:signAndSendTransaction" in w.features || "solana:signTransaction" in w.features));
+  return filterApprovedWallets(
+    getWallets()
+      .get()
+      .filter((w) => "standard:connect" in w.features && ("solana:signAndSendTransaction" in w.features || "solana:signTransaction" in w.features)),
+  );
 }
 
 /**
