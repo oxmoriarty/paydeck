@@ -312,11 +312,30 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           <dl className="grid grid-cols-2 gap-2 text-sm">
             <dt className="text-muted">Recipient gets (est.)</dt>
             <dd className="tabular-nums">{fromBaseUnitsString(q.expectedOutputUsdcBaseUnits, 6)} USDC</dd>
-            <dt className="text-muted">Network and account costs (est.)</dt>
-            <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+            {q.direct ? (
+              <>
+                <dt className="text-muted">Network fee</dt>
+                <dd className="tabular-nums">{sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)} SOL</dd>
+                <dt className="text-muted">Recipient USDC account rent</dt>
+                <dd className="tabular-nums">{q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${sol(q.ata.rentLamports)} SOL paid by you`}</dd>
+              </>
+            ) : (
+              <>
+                {q.tokenTransferFee && token?.decimals != null && (
+                  <>
+                    <dt className="text-muted">Token transfer fee (charged by the token)</dt>
+                    <dd className="tabular-nums">
+                      {fromBaseUnitsString(q.tokenTransferFee.amountBaseUnits, token.decimals, token.decimals)} {token.symbol ?? "tokens"}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-muted">Network and account costs (est.)</dt>
+                <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+              </>
+            )}
           </dl>
           )}
-          {!reviewRows && (
+          {!reviewRows && !q.direct && (
           <details className="rounded-lg border border-border p-3 text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-medium">Cost details</summary>
             <dl className="grid grid-cols-2 gap-2">

@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { parseTransferFeeSupport } from "./solana/transfer-fee";
 import { DEFAULT_TOLERANCE_BPS, parseToleranceBps } from "./invoices/settlement";
 
 const serverSchema = z.object({
@@ -20,6 +21,18 @@ const serverSchema = z.object({
       } catch (e) {
         ctx.addIssue({ code: "custom", message: (e as Error).message });
         return DEFAULT_TOLERANCE_BPS;
+      }
+    }),
+  /** Single setting for Token-2022 transfer fee tokens. Unset or empty means off (fee tokens rejected). Only true or false are valid. */
+  TOKEN_2022_TRANSFER_FEE_SUPPORT: z
+    .string()
+    .optional()
+    .transform((raw, ctx) => {
+      try {
+        return parseTransferFeeSupport(raw);
+      } catch (e) {
+        ctx.addIssue({ code: "custom", message: (e as Error).message });
+        return false;
       }
     }),
 });

@@ -3,6 +3,7 @@ import { fromBaseUnits, mul, parseDecimal, type Decimal } from "./decimal";
 import { classifyAge, type Freshness } from "./freshness";
 import type { MarketSnapshot } from "./snapshot";
 import type { MintInspection } from "../solana/mint-policy";
+import { transferFeeOf } from "../solana/transfer-fee";
 
 export { MIN_LIQUIDITY_USD, MIN_VOLUME_24H_USD, IMPACT_WARN_PCT, IMPACT_MAX_PCT };
 
@@ -52,7 +53,7 @@ export const REASON_TEXT: Record<RejectionCode, string> = {
   MINT_NOT_FOUND: "Token not found on-chain.",
   MINT_NOT_A_MINT: "This address is not a token.",
   PROGRAM_UNSUPPORTED: "Unsupported token program.",
-  EXT_TRANSFER_FEE: "The transfer fee on this token could not be determined.",
+  EXT_TRANSFER_FEE: "Tokens that charge a transfer fee are not supported right now.",
   EXT_TRANSFER_HOOK: "Tokens with transfer hooks are not supported.",
   EXT_CONFIDENTIAL_TRANSFER: "Confidential transfer tokens are not supported.",
   EXT_NON_TRANSFERABLE: "This token cannot be transferred.",
@@ -92,12 +93,13 @@ export interface EligibilityInput {
   frozenBaseUnits?: bigint;
   /** Minimum USDC (base units) the payment must settle. With a route this is checked against the net output. */
   minimumUsdcBaseUnits?: bigint;
+  /** True when the caller already added the token's transfer fee on top of the amount (plain payments). Skips the settlement accounting rule below. */
+  transferFeeAccounted?: boolean;
 }
 
 /** Transfer fee charged on `amount` by a Token-2022 fee config (ceil of bps, capped at maximumFee). */
 export function transferFeeFor(amount: bigint, fee: { bps: number; maximumFee: bigint }): bigint {
-  const raw = (amount * BigInt(fee.bps) + 9_999n) / 10_000n;
-  return raw > fee.maximumFee ? fee.maximumFee : raw;
+  return transferFeeOf(amount, fee);
 }
 
 export function evaluateEligibility(input: EligibilityInput): EligibilityResult {
@@ -172,7 +174,7 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
   }
 
   // A transfer fee token is only accepted once fee accounting against the settlement minimum has run.
-  if (feeCfg && input.minimumUsdcBaseUnits === undefined && reasons.size === 0 && input.route) reasons.add("SETTLEMENT_NOT_MET");
+  if (feeCfg && !input.transferFeeAccounted && input.minimumUsdcBaseUnits === undefined && reasons.size === 0 && input.route) reasons.add("SETTLEMENT_NOT_MET");
 
   const rejected = reasons.size > 0;
   const status: EligibilityStatus = rejected

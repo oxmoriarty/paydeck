@@ -124,10 +124,9 @@ describe("createOrder", () => {
     expect(r).toMatchObject({ ok: false, status: 422, error: "idempotency_conflict" });
   });
 
-  it("rejects self payment and USDC input before any provider call", async () => {
+  it("rejects self payment before any provider call", async () => {
     fresh();
     expect(await createOrder(deps, orderInput({ recipient: { userId: IDS.payer, wallet: PAYER } }))).toMatchObject({ ok: false, error: "self_payment" });
-    expect(await createOrder(deps, orderInput({ inputMint: USDC }))).toMatchObject({ ok: false, error: "unsupported_token" });
     expect(order).not.toHaveBeenCalled();
   });
 

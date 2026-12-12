@@ -261,17 +261,17 @@ describe("guest invoice checkout", () => {
 });
 
 describe("amount rules and settlement", () => {
-  it("rejects an order whose expected USDC is below the invoice minimum, and flags worst case risk", async () => {
+  it("rejects an order whose worst case USDC is below the invoice minimum", async () => {
     fresh();
     const big = await merchantInvoice({ amount: "7.00" });
     // The fixture quote never delivers more than 5.99 USDC however much is sent, so the bounded search gives up.
     order.mockClear();
     expect(await payInvoice(big.reference)).toMatchObject({ ok: false, status: 422, error: "quote_below_minimum" });
     expect(order.mock.calls.length).toBeLessThanOrEqual(4);
-    // Quote expects 5.99, threshold is 5.90. A minimum of 5.95 is met in expectation only.
+    // Quote expects 5.99, threshold is 5.90. A minimum of about 5.92 is met in expectation only, so no order is created.
     const mid = await merchantInvoice({ amount: "5.95" });
-    const r = ok(await payInvoice(mid.reference));
-    expect(r.requirement).toMatchObject({ worstCaseMeetsMinimum: false });
+    order.mockClear();
+    expect(await payInvoice(mid.reference)).toMatchObject({ ok: false, status: 422, error: "quote_below_minimum" });
     const safe = await merchantInvoice({ amount: "5.00" });
     expect(ok(await payInvoice(safe.reference)).requirement).toMatchObject({ worstCaseMeetsMinimum: true });
   });

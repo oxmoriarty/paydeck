@@ -130,7 +130,11 @@ export function checkPayments(env: Env): GroupResult {
     make(env, "INVOICE_SETTLEMENT_TOLERANCE_BPS", false, (v) =>
       /^\d{1,3}$/.test(v) && Number(v) <= MAX_TOLERANCE_BPS ? null : `must be an integer from 0 to ${MAX_TOLERANCE_BPS}`,
     ),
-  ], ["INVOICE_SETTLEMENT_TOLERANCE_BPS defaults to 50 when unset. An invalid value is rejected, never defaulted."]);
+    make(env, "TOKEN_2022_TRANSFER_FEE_SUPPORT", false, (v) => (/^(true|false)$/i.test(v) ? null : "must be true or false")),
+  ], [
+    "INVOICE_SETTLEMENT_TOLERANCE_BPS defaults to 50 when unset. An invalid value is rejected, never defaulted.",
+    "TOKEN_2022_TRANSFER_FEE_SUPPORT defaults to off: tokens that charge a Token-2022 transfer fee are rejected as unsupported. Turn it on only after the live fee behavior has been verified.",
+  ]);
 }
 
 export function checkReconcile(env: Env): GroupResult {

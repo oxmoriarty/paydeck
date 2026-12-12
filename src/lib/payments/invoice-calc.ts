@@ -24,6 +24,7 @@ export interface QuoteStep {
   inputAmountBaseUnits: string;
   expectedUsdcBaseUnits: string;
   netExpectedUsdcBaseUnits: string;
+  worstCaseUsdcBaseUnits: string;
 }
 
 export interface CalcInput {
@@ -43,17 +44,34 @@ export interface CalcInput {
 }
 
 export type CalcResult =
-  | { status: "ok"; order: OrderResponse; inputAmountBaseUnits: bigint; netExpectedUsdcBaseUnits: bigint; estimateInputBaseUnits: bigint; steps: QuoteStep[] }
+  | { status: "ok"; order: OrderResponse; inputAmountBaseUnits: bigint; netExpectedUsdcBaseUnits: bigint; worstCaseUsdcBaseUnits: bigint; estimateInputBaseUnits: bigint; steps: QuoteStep[] }
   | { status: "no_price" }
   /** The input needed exceeds what the wallet can spend. `requiredInputBaseUnits` is an estimate or the scaled input. */
   | { status: "insufficient_balance"; requiredInputBaseUnits: bigint; spendableBaseUnits: bigint; steps: QuoteStep[] }
   /** The quote cap or the time budget ran out before an order met the minimum. No order is returned. */
-  | { status: "not_met"; reason: "attempts_exhausted" | "budget_exhausted" | "no_output"; steps: QuoteStep[] };
+  | { status: "not_met"; reason: "attempts_exhausted" | "budget_exhausted" | "no_output" | "no_worst_case"; steps: QuoteStep[] };
 
 /** Expected USDC after a Token-2022 transfer fee withheld from the amount sent (same rule as evaluateEligibility). */
 export function netExpectedUsdc(out: bigint, input: bigint, fee: CalcInput["transferFee"]): bigint {
   if (!fee || input <= 0n) return out;
   return (out * (input - transferFeeFor(input, fee))) / input;
+}
+
+/**
+ * Lowest USDC the swap can deliver within its own slippage limit, before any transfer fee. Null when the order reports
+ * neither a minimum after slippage nor a slippage limit.
+ */
+export function worstCaseOutput(order: Pick<OrderResponse, "outAmount" | "otherAmountThreshold" | "slippageBps">): bigint | null {
+  const out = BigInt(order.outAmount);
+  const candidates: bigint[] = [];
+  if (order.otherAmountThreshold !== undefined) candidates.push(BigInt(order.otherAmountThreshold));
+  if (order.slippageBps !== undefined && Number.isFinite(order.slippageBps) && order.slippageBps >= 0 && order.slippageBps <= 10_000) {
+    // Round the allowed loss UP so the worst case is never overstated.
+    candidates.push(out - ceilDiv(out * BigInt(Math.ceil(order.slippageBps)), 10_000n));
+  }
+  if (candidates.length === 0) return null;
+  const worst = candidates.reduce((a, b) => (b < a ? b : a));
+  return worst < 0n ? 0n : worst;
 }
 
 /** Input base units worth `usdcBaseUnits` at `priceUsd`, rounded UP, no buffer. */
@@ -82,14 +100,29 @@ export async function calculateInvoiceInput(input: CalcInput): Promise<CalcResul
     const order = await input.quote(amount);
     const out = BigInt(order.outAmount);
     const net = netExpectedUsdc(out, amount, input.transferFee);
-    steps.push({ inputAmountBaseUnits: amount.toString(), expectedUsdcBaseUnits: out.toString(), netExpectedUsdcBaseUnits: net.toString() });
-    if (net >= min) {
-      return { status: "ok", order, inputAmountBaseUnits: amount, netExpectedUsdcBaseUnits: net, estimateInputBaseUnits: estimate, steps };
+    if (out <= 0n) {
+      steps.push({ inputAmountBaseUnits: amount.toString(), expectedUsdcBaseUnits: "0", netExpectedUsdcBaseUnits: "0", worstCaseUsdcBaseUnits: "0" });
+      return { status: "not_met", reason: "no_output", steps };
     }
-    if (net <= 0n) return { status: "not_met", reason: "no_output", steps };
+    const rawWorst = worstCaseOutput(order);
+    if (rawWorst === null) {
+      steps.push({ inputAmountBaseUnits: amount.toString(), expectedUsdcBaseUnits: out.toString(), netExpectedUsdcBaseUnits: net.toString(), worstCaseUsdcBaseUnits: "0" });
+      return { status: "not_met", reason: "no_worst_case", steps };
+    }
+    const worst = netExpectedUsdc(rawWorst, amount, input.transferFee);
+    steps.push({
+      inputAmountBaseUnits: amount.toString(),
+      expectedUsdcBaseUnits: out.toString(),
+      netExpectedUsdcBaseUnits: net.toString(),
+      worstCaseUsdcBaseUnits: worst.toString(),
+    });
+    if (worst >= min) {
+      return { status: "ok", order, inputAmountBaseUnits: amount, netExpectedUsdcBaseUnits: net, worstCaseUsdcBaseUnits: worst, estimateInputBaseUnits: estimate, steps };
+    }
+    if (worst <= 0n) return { status: "not_met", reason: "no_output", steps };
     if (i === max - 1) break;
-    // Scale by the measured shortfall (min / net), rounded up, and always move by at least one base unit.
-    let next = ceilDiv(amount * min, net);
+    // Scale by the measured shortfall of the WORST case (min / worst), rounded up, and always move by at least one base unit.
+    let next = ceilDiv(amount * min, worst);
     if (next <= amount) next = amount + 1n;
     if (spendable !== null && next > spendable) {
       return { status: "insufficient_balance", requiredInputBaseUnits: next, spendableBaseUnits: spendable, steps };

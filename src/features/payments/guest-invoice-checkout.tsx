@@ -6,6 +6,7 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
+import type { QuoteBreakdown } from "@/lib/payments/quote";
 import type { PaymentView } from "@/lib/payments/service";
 
 type GuestOrder = {
@@ -15,6 +16,7 @@ type GuestOrder = {
   payerWallet: string;
   recipient: { merchantName: string; wallet: string };
   amountUsdcBaseUnits: string;
+  quote: QuoteBreakdown | null;
 };
 type Connected = { wallet: SolanaWallet; account: Parameters<typeof signOrderTransaction>[1] };
 
@@ -141,6 +143,8 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
 
   const confirmed = payment?.status === "confirmed";
   const usdcText = (units: string) => `${fromBaseUnitsString(units, 6)} USDC`;
+  const solText = (lamports: string | number) => `${fromBaseUnitsString(String(lamports), 9, 9)} SOL`;
+  const q = order?.quote ?? null;
 
   return (
     <div className="space-y-4" aria-label="Pay as guest">
@@ -171,6 +175,14 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
             <dd className="break-all font-mono text-xs">{order.recipient.wallet}</dd>
             <dt className="text-muted">Amount</dt>
             <dd className="tabular-nums">{usdcText(order.amountUsdcBaseUnits)}</dd>
+            {q && (
+              <>
+                <dt className="text-muted">Network fee</dt>
+                <dd className="tabular-nums">{solText(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)}</dd>
+                <dt className="text-muted">Recipient USDC account rent</dt>
+                <dd className="tabular-nums">{q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${solText(q.ata.rentLamports)} paid by you`}</dd>
+              </>
+            )}
             <dt className="text-muted">From your wallet</dt>
             <dd className="break-all font-mono text-xs">{order.payerWallet}</dd>
           </dl>

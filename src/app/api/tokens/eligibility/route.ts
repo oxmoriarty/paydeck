@@ -44,6 +44,19 @@ export async function POST(request: Request) {
     const state = await onboardingState(user);
     if (state.stage !== "complete") return errors.forbidden();
     const balance = await portfolioService().balanceOf(state.walletAddress, parsed.data.mint);
+    // USDC is paid by direct transfer: no market, route, liquidity or price impact rules apply. Only the balance does.
+    if (parsed.data.mint === usdcMint()) {
+      const enough = balance.spendable >= amountBaseUnits;
+      return json({
+        mint: parsed.data.mint,
+        status: enough ? "eligible" : "rejected",
+        reasons: enough ? [] : [{ code: "INSUFFICIENT_BALANCE", message: REASON_TEXT.INSUFFICIENT_BALANCE }],
+        warnings: [],
+        freshness: "fresh",
+        notionalUsd: null,
+        marketFetchedAt: null,
+      });
+    }
     const payment = {
       spendableBaseUnits: balance.spendable,
       frozenBaseUnits: balance.frozen,

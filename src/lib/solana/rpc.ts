@@ -62,6 +62,12 @@ export interface SolanaRpc {
   getRecentSignatures(address: string, limit: number): Promise<string[]>;
   accountExists(address: string): Promise<boolean>;
   getMinimumBalanceForRentExemption(dataSize: number): Promise<bigint>;
+  /** Current epoch (getEpochInfo, finalized). Used to resolve a Token-2022 transfer fee schedule. */
+  getEpoch(): Promise<bigint>;
+  /** SOL balance in lamports of a wallet (confirmed commitment). */
+  getBalance(address: string): Promise<bigint>;
+  /** Network fee in lamports the cluster would charge for a base64 encoded transaction message. Null when the blockhash is unknown. */
+  getFeeForMessage(messageBase64: string): Promise<bigint | null>;
   /** Finalized blockhash used to build refund transactions. */
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
   /** SPL token account data (mint, owner, amount, state). Null when the account does not exist or is not a token account. */
@@ -190,6 +196,24 @@ export class HttpSolanaRpc implements SolanaRpc {
     const r = z.number().int().nonnegative().safeParse(await this.call("getMinimumBalanceForRentExemption", [dataSize]));
     if (!r.success) throw new RpcError("malformed");
     return BigInt(r.data);
+  }
+
+  async getEpoch(): Promise<bigint> {
+    const r = z.object({ epoch: z.number().int().nonnegative() }).safeParse(await this.call("getEpochInfo", [{ commitment: "finalized" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return BigInt(r.data.epoch);
+  }
+
+  async getBalance(address: string): Promise<bigint> {
+    const r = z.object({ value: z.number().int().nonnegative() }).safeParse(await this.call("getBalance", [address, { commitment: "confirmed" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return BigInt(r.data.value);
+  }
+
+  async getFeeForMessage(messageBase64: string): Promise<bigint | null> {
+    const r = z.object({ value: z.number().int().nonnegative().nullable() }).safeParse(await this.call("getFeeForMessage", [messageBase64, { commitment: "confirmed" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return r.data.value === null ? null : BigInt(r.data.value);
   }
 
   async getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }> {

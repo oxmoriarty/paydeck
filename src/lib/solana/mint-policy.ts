@@ -3,6 +3,8 @@
  * Input is the `jsonParsed` getAccountInfo / getMultipleAccounts result from Solana RPC. RPC is used
  * only to inspect on-chain mint state, never for market data.
  */
+import { parseTransferFeeSchedule, type TransferFeeSchedule } from "./transfer-fee";
+
 export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
@@ -31,6 +33,24 @@ export interface MintInspection {
    * A fee config that cannot be parsed stays rejected as EXT_TRANSFER_FEE.
    */
   transferFee?: { bps: number; maximumFee: bigint } | null;
+  /**
+   * The full fee schedule (older fee, newer fee and the epoch it starts) when it could be read exactly. Null when the mint
+   * has a transfer fee whose schedule is incomplete. Payments need it to compute the exact fee, so a null schedule means ineligible.
+   */
+  transferFeeSchedule?: TransferFeeSchedule | null;
+}
+
+/** True when the mint carries the TransferFeeConfig extension (whether or not it could be parsed). */
+export const hasTransferFeeExtension = (m: Pick<MintInspection, "extensions"> | null | undefined): boolean => !!m && m.extensions.includes("transferFeeConfig");
+
+/**
+ * Fee tokens are only usable when the single setting TOKEN_2022_TRANSFER_FEE_SUPPORT is on. When it is off a token with
+ * a transfer fee is rejected as unsupported everywhere.
+ */
+export function applyTransferFeePolicy(inspection: MintInspection, supportEnabled: boolean): MintInspection {
+  if (supportEnabled || !hasTransferFeeExtension(inspection)) return inspection;
+  const rejections = inspection.rejections.includes("EXT_TRANSFER_FEE") ? inspection.rejections : [...inspection.rejections, "EXT_TRANSFER_FEE" as const];
+  return { ...inspection, ok: false, rejections, transferFee: null, transferFeeSchedule: null };
 }
 
 export interface ParsedAccountInfo {
@@ -86,6 +106,7 @@ export function inspectMint(account: ParsedAccountInfo | null): MintInspection {
   const extensions: string[] = [];
   const rejections = new Set<MintRejection>();
   let transferFee: { bps: number; maximumFee: bigint } | null = null;
+  let transferFeeSchedule: TransferFeeSchedule | null = null;
   if (program === "token-2022") {
     const list = parsed.info.extensions;
     if (list !== undefined && !Array.isArray(list)) return fail("EXT_UNSUPPORTED", program);
@@ -95,10 +116,11 @@ export function inspectMint(account: ParsedAccountInfo | null): MintInspection {
       if (ALLOWED_EXTENSIONS.has(name)) continue;
       if (name === "transferFeeConfig") {
         transferFee = parseFee((ext as { state?: unknown }).state);
+        transferFeeSchedule = parseTransferFeeSchedule((ext as { state?: unknown }).state);
         if (transferFee) continue;
       }
       rejections.add(REJECT_BY_EXTENSION[name] ?? "EXT_UNSUPPORTED");
     }
   }
-  return { ok: rejections.size === 0, program, decimals, extensions, rejections: [...rejections], transferFee };
+  return { ok: rejections.size === 0, program, decimals, extensions, rejections: [...rejections], transferFee, transferFeeSchedule };
 }

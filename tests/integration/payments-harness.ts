@@ -110,6 +110,23 @@ export class FakeRpc implements SolanaRpc {
     this.check();
     return 2_039_280n;
   }
+  epoch = 700n;
+  solLamports = 1_000_000_000n;
+  feeLamports: bigint | null = 5_000n;
+  async getEpoch() {
+    this.check();
+    return this.epoch;
+  }
+  async getBalance(address?: string) {
+    void address;
+    this.check();
+    return this.solLamports;
+  }
+  async getFeeForMessage(message?: string) {
+    void message;
+    this.check();
+    return this.feeLamports;
+  }
   async getLatestBlockhash() {
     this.check();
     return { blockhash: BLOCKHASH, lastValidBlockHeight: 400_000_000n };

@@ -1,10 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { deriveAta } from "../solana/ata";
-import { RpcError } from "../solana/rpc";
-import { buildUsdcTransfer } from "../solana/transfer";
-import { USDC_DECIMALS } from "../invoices/settlement";
 import type { InvoiceRow } from "../invoices/types";
-import { DIRECT_ROUTER, newReference, toView, type Failure, type PaymentView } from "./service";
+import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
+import type { QuoteBreakdown } from "./quote";
+import { newReference, toView, type Failure, type PaymentView } from "./service";
 import { StoreError } from "./store";
 import type { TargetDeps } from "./targets";
 
@@ -36,6 +34,8 @@ export interface GuestOrderCreated {
   recipient: { merchantName: string; wallet: string };
   amountUsdcBaseUnits: string;
   minimumUsdcBaseUnits: string;
+  /** Review figures for the guest: network fee and the merchant account rent as separate amounts. Null on a replay without a live order. */
+  quote: QuoteBreakdown | null;
 }
 
 const fail = (status: number, error: string, message: string): Failure => ({ ok: false, status, error, message });
@@ -63,7 +63,7 @@ export async function createGuestInvoiceOrder(deps: TargetDeps, input: GuestInvo
   const amount = BigInt(inv.settlement_target_usdc_base_units);
   const minimum = BigInt(inv.minimum_settlement_usdc_base_units);
   const recipient = { merchantName: inv.business_name ?? "Merchant", wallet: inv.merchant_wallet };
-  const summary = (payment: PaymentView, transaction: string | null, requestId: string | null, replayed: boolean): GuestOrderCreated => ({
+  const summary = (payment: PaymentView, transaction: string | null, requestId: string | null, replayed: boolean, quote?: QuoteBreakdown): GuestOrderCreated => ({
     ok: true,
     replayed,
     payment,
@@ -73,6 +73,7 @@ export async function createGuestInvoiceOrder(deps: TargetDeps, input: GuestInvo
     recipient,
     amountUsdcBaseUnits: amount.toString(),
     minimumUsdcBaseUnits: minimum.toString(),
+    quote: quote ?? null,
   });
 
   const scope = `payment-order:guest:${input.payerWallet}`;
@@ -84,7 +85,7 @@ export async function createGuestInvoiceOrder(deps: TargetDeps, input: GuestInvo
     const existing = await store.get(claim.responseReference);
     if (!existing || existing.payer_user_id !== null || existing.payer_wallet_address !== input.payerWallet) return fail(404, "not_found", "Payment not found.");
     const live = existing.payment_status === "awaiting_signature" && !!existing.order_transaction && !(existing.order_expires_at && Date.parse(existing.order_expires_at) <= now);
-    return summary(toView(existing), live ? existing.order_transaction : null, live ? existing.jupiter_request_id : null, true);
+    return summary(toView(existing), live ? existing.order_transaction : null, live ? existing.jupiter_request_id : null, true, live ? (existing.quote as QuoteBreakdown) : undefined);
   }
 
   try {
@@ -106,41 +107,14 @@ async function build(
   inv: InvoiceRow & { merchant_wallet: string },
   input: GuestInvoiceOrderInput,
   amount: bigint,
-  summary: (payment: PaymentView, transaction: string | null, requestId: string | null, replayed: boolean) => GuestOrderCreated,
+  summary: (payment: PaymentView, transaction: string | null, requestId: string | null, replayed: boolean, quote?: QuoteBreakdown) => GuestOrderCreated,
 ): Promise<GuestOrderCreated | Failure> {
-  const { store, rpc, config } = deps.payments;
+  const { store, config } = deps.payments;
   const now = deps.now ? deps.now() : Date.now();
 
-  let sourceAtaBalance;
-  let recipientAtaExists: boolean;
-  let blockhash: { blockhash: string; lastValidBlockHeight: bigint };
-  try {
-    const payerAta = await deriveAta(input.payerWallet, config.usdcTokenProgram, config.usdcMint);
-    const recipientAta = await deriveAta(inv.merchant_wallet, config.usdcTokenProgram, config.usdcMint);
-    [sourceAtaBalance, recipientAtaExists, blockhash] = await Promise.all([rpc.getTokenAccount(payerAta), rpc.accountExists(recipientAta), rpc.getLatestBlockhash()]);
-  } catch (e) {
-    if (e instanceof RpcError) return fail(503, "chain_unavailable", "The network is busy. Try again shortly.");
-    throw e;
-  }
-  // Spendable USDC: an initialized (not frozen) USDC account owned by the guest wallet with enough balance.
-  const spendable =
-    sourceAtaBalance !== null &&
-    sourceAtaBalance.mint === config.usdcMint &&
-    sourceAtaBalance.owner === input.payerWallet &&
-    sourceAtaBalance.state === "initialized" &&
-    sourceAtaBalance.amount >= amount;
-  if (!spendable) return fail(422, "insufficient_usdc", "Your wallet does not have enough USDC for this invoice.");
-
-  const built = await buildUsdcTransfer({
-    sender: input.payerWallet,
-    recipient: inv.merchant_wallet,
-    usdcMint: config.usdcMint,
-    usdcTokenProgram: config.usdcTokenProgram,
-    amountBaseUnits: amount,
-    decimals: USDC_DECIMALS,
-    recentBlockhash: blockhash.blockhash,
-    createRecipientAta: !recipientAtaExists,
-  });
+  // The guest pays the full invoice amount (not the minimum), and must hold the SOL for the network fee and any account rent.
+  const prepared = await prepareDirectUsdcTransfer(deps.payments, { payerWallet: input.payerWallet, recipientWallet: inv.merchant_wallet, amountBaseUnits: amount });
+  if (!prepared.ok) return prepared;
 
   const requestId = `direct_${randomBytes(15).toString("base64url")}`;
   const expiresAt = new Date(Math.min(now + config.orderExpirySeconds * 1000, Date.parse(inv.expires_at)));
@@ -159,15 +133,15 @@ async function build(
       output_token_program: config.usdcTokenProgram,
       jupiter_request_id: requestId,
       jupiter_router: DIRECT_ROUTER,
-      recent_blockhash: blockhash.blockhash,
-      last_valid_block_height: blockhash.lastValidBlockHeight.toString(),
+      recent_blockhash: prepared.blockhash,
+      last_valid_block_height: prepared.lastValidBlockHeight.toString(),
       order_expires_at: expiresAt.toISOString(),
-      order_transaction: built.transactionBase64,
-      quote: { kind: "direct_usdc_transfer", amountUsdcBaseUnits: amount.toString(), recipientAccountCreated: !recipientAtaExists },
+      order_transaction: prepared.transactionBase64,
+      quote: prepared.quote,
       required_target_usdc_base_units: inv.settlement_target_usdc_base_units,
       required_minimum_usdc_base_units: inv.minimum_settlement_usdc_base_units,
     });
-    return summary(toView(payment), built.transactionBase64, requestId, false);
+    return summary(toView(payment), prepared.transactionBase64, requestId, false, prepared.quote);
   } catch (e) {
     if (e instanceof StoreError && e.code === "rejected") return INVOICE_UNAVAILABLE();
     throw e;

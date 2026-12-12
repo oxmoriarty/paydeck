@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CoinGeckoClient, CoinGeckoError } from "@/lib/market/coingecko-client";
 import { PortfolioService } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
+import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
 import { fetchMintAccounts } from "@/lib/solana/rpc-mint";
 import { fetchWalletTokenAccounts } from "@/lib/solana/rpc-token-accounts";
 
@@ -30,6 +31,7 @@ export function marketService(): MarketService {
   service = new MarketService({
     client: new CoinGeckoClient({ apiKey: env.data.COINGECKO_API_KEY, baseUrl: env.data.COINGECKO_API_BASE_URL }),
     fetchMints: (mints) => fetchMintAccounts(rpc, mints, fetch, fallback),
+    transferFeeSupport: transferFeeSupportFromEnv(process.env.TOKEN_2022_TRANSFER_FEE_SUPPORT),
   });
   return service;
 }

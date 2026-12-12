@@ -36,14 +36,35 @@ export function invoiceReviewRows(q: QuoteBreakdown, ctx: { inputSymbol: string 
   const sigAndPrio = q.network.signatureFeeLamports + q.network.prioritizationFeeLamports;
   const rent = q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${sol(q.ata.rentLamports)}${q.ata.senderPays ? " paid by you" : " (not paid by you)"}`;
 
+  const tokenFee: ReviewRow[] = q.tokenTransferFee
+    ? [
+        { key: "token_transfer_fee", label: "Token transfer fee (charged by the token)", value: `${input(q.tokenTransferFee.amountBaseUnits)}, ${q.tokenTransferFee.bps / 100}%, cap ${input(q.tokenTransferFee.maximumFeeBaseUnits)}` },
+        { key: "amount_after_token_fee", label: "Amount reaching the swap after the token fee", value: input(q.tokenTransferFee.intendedNetBaseUnits) },
+      ]
+    : [];
+
+  if (q.direct) {
+    // Direct USDC transfer: no swap, so no route, slippage, price impact or swap fee rows.
+    return [
+      { key: "invoice_amount", label: "Invoice amount", value: usdc(inv.targetUsdcBaseUnits) },
+      { key: "minimum_usdc", label: "Minimum acceptable USDC", value: usdc(inv.minimumUsdcBaseUnits) },
+      { key: "you_send", label: "You send (full invoice amount)", value: usdc(q.inputAmountBaseUnits) },
+      { key: "network_fee", label: "Network fee", value: sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports) },
+      { key: "ata_rent", label: "Recipient USDC account rent", value: q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${sol(q.ata.rentLamports)} paid by you` },
+      { key: "total_cost", label: "Total cost", value: `${usdc(q.totalSenderCost.inputAmountBaseUnits)} + ${sol(q.totalSenderCost.solLamports)}` },
+    ];
+  }
+
   return [
     { key: "invoice_amount", label: "Invoice amount", value: usdc(inv.targetUsdcBaseUnits) },
     { key: "minimum_usdc", label: "Minimum acceptable USDC", value: usdc(inv.minimumUsdcBaseUnits) },
     { key: "input_token", label: "Input token", value: ctx.inputSymbol ?? q.inputMint },
     { key: "available_balance", label: "Available balance", value: inv.spendableBaseUnits === null ? "Unknown" : input(inv.spendableBaseUnits) },
     { key: "calculated_input", label: "Calculated input", value: input(q.inputAmountBaseUnits) },
+    ...tokenFee,
     { key: "expected_output", label: "Expected USDC output", value: usdc(inv.netExpectedUsdcBaseUnits) },
     { key: "min_after_slippage", label: "Minimum output after slippage", value: q.minimumOutputUsdcBaseUnits ? usdc(q.minimumOutputUsdcBaseUnits) : "Not provided" },
+    { key: "worst_case", label: "Worst case USDC within slippage", value: usdc(inv.worstCaseUsdcBaseUnits) },
     { key: "price_impact", label: "Price impact", value: q.priceImpactPct === null ? "Unknown" : `${q.priceImpactPct}%` },
     { key: "swap_fee", label: "Swap fee (total)", value: q.fee.totalBps === null ? "Not provided" : `${q.fee.totalBps / 100}%` },
     { key: "platform_fee", label: "Platform fee", value: platform },

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { calculateInvoiceInput, estimateInput, MAX_QUOTES, netExpectedUsdc, type CalcInput } from "@/lib/payments/invoice-calc";
+import { calculateInvoiceInput, estimateInput, MAX_QUOTES, netExpectedUsdc, worstCaseOutput, type CalcInput } from "@/lib/payments/invoice-calc";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import type { OrderResponse } from "@/lib/jupiter/types";
 import { JupiterError } from "@/lib/jupiter/client";
 
-const order = (inAmount: bigint, out: bigint): OrderResponse =>
-  ({ inputMint: "in", outputMint: "usdc", inAmount: inAmount.toString(), outAmount: out.toString(), router: "metis", requestId: "r", transaction: "tx" }) as OrderResponse;
+const order = (inAmount: bigint, out: bigint, slippageBps = 0): OrderResponse =>
+  ({ inputMint: "in", outputMint: "usdc", inAmount: inAmount.toString(), outAmount: out.toString(), slippageBps, router: "metis", requestId: "r", transaction: "tx" }) as OrderResponse;
 
 /** A market where the input token is worth `price` USDC with 9 decimals and a `slip` bps shortfall versus the CoinGecko price. */
 const market = (price: bigint, slipBps = 0n) => (amount: bigint) => (amount * price * (10_000n - slipBps)) / 10_000n / 1000n; // 9 dec -> 6 dec
@@ -165,5 +165,91 @@ describe("calculateInvoiceInput", () => {
       expect(r.status).not.toBe("ok");
       expect("order" in r).toBe(false);
     }
+  });
+});
+
+describe("worst case sizing (underpayment protection)", () => {
+  const withSlip = (inAmount: bigint, out: bigint, slippageBps?: number, otherAmountThreshold?: bigint): OrderResponse =>
+    ({
+      inputMint: "in",
+      outputMint: "usdc",
+      inAmount: inAmount.toString(),
+      outAmount: out.toString(),
+      ...(slippageBps === undefined ? {} : { slippageBps }),
+      ...(otherAmountThreshold === undefined ? {} : { otherAmountThreshold: otherAmountThreshold.toString() }),
+      router: "metis",
+      requestId: "r",
+      transaction: "tx",
+    }) as OrderResponse;
+
+  it("worstCaseOutput prefers the reported minimum and takes the lower of it and the slippage derived figure", () => {
+    expect(worstCaseOutput(withSlip(1n, 1_000_000n, undefined, 990_000n))).toBe(990_000n);
+    expect(worstCaseOutput(withSlip(1n, 1_000_000n, 100))).toBe(990_000n);
+    expect(worstCaseOutput(withSlip(1n, 1_000_000n, 100, 995_000n))).toBe(990_000n);
+    expect(worstCaseOutput(withSlip(1n, 1_000_000n, 100, 980_000n))).toBe(980_000n);
+    // Rounds the allowed loss up: 1 bp of 10_001 is 1.0001, so the loss is 2.
+    expect(worstCaseOutput(withSlip(1n, 10_001n, 1))).toBe(9_999n);
+    expect(worstCaseOutput(withSlip(1n, 1_000_000n))).toBeNull();
+  });
+
+  it("with the buffer equal to the slippage limit, the worst case output is never below the minimum", async () => {
+    for (const slip of [0, 1, 50, 100, 300, 1000]) {
+      const m = market(50n, 30n);
+      const quote = vi.fn(async (a: bigint) => withSlip(a, m(a), slip));
+      const r = await calculateInvoiceInput(base({ quote }));
+      expect(r.status, `slippage ${slip}`).toBe("ok");
+      if (r.status !== "ok") return;
+      const worst = worstCaseOutput(r.order) as bigint;
+      expect(worst).toBeGreaterThanOrEqual(5_000_000n);
+      expect(r.worstCaseUsdcBaseUnits).toBe(worst);
+      // The expected output is above the minimum by about the slippage: the surplus goes to the merchant.
+      expect(BigInt(r.order.outAmount)).toBeGreaterThanOrEqual(worst);
+      expect(quote.mock.calls.length).toBeLessThanOrEqual(MAX_QUOTES);
+    }
+  });
+
+  it("uses the reported otherAmountThreshold when the response has it", async () => {
+    // Route at price 50, a threshold 2% below the output.
+    const quote = vi.fn(async (a: bigint) => {
+      const out = market(50n)(a);
+      return withSlip(a, out, undefined, (out * 98n) / 100n);
+    });
+    const r = await calculateInvoiceInput(base({ quote }));
+    expect(r.status).toBe("ok");
+    if (r.status !== "ok") return;
+    expect(BigInt(r.order.otherAmountThreshold as string)).toBeGreaterThanOrEqual(5_000_000n);
+    expect(r.inputAmountBaseUnits).toBeGreaterThan(100_000_000n);
+  });
+
+  it("requotes when the expected output meets the minimum but the worst case does not", async () => {
+    const quote = vi.fn(async (a: bigint) => withSlip(a, market(50n)(a), 200));
+    const r = await calculateInvoiceInput(base({ quote }));
+    expect(r.status).toBe("ok");
+    expect(quote.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(BigInt(quote.mock.calls[0][0] as bigint)).toBe(100_000_000n);
+  });
+
+  it("fails closed when the order reports neither a minimum nor a slippage limit", async () => {
+    const quote = vi.fn(async (a: bigint) => withSlip(a, market(50n)(a)));
+    expect(await calculateInvoiceInput(base({ quote }))).toMatchObject({ status: "not_met", reason: "no_worst_case" });
+    expect(quote).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the bounded loop: gives up after the cap when the worst case can never reach the minimum", async () => {
+    const quote = vi.fn(async (a: bigint) => withSlip(a, 5_100_000n, 500));
+    const r = await calculateInvoiceInput(base({ quote }));
+    expect(r).toMatchObject({ status: "not_met", reason: "attempts_exhausted" });
+    expect(quote).toHaveBeenCalledTimes(MAX_QUOTES);
+  });
+
+  it("applies the transfer fee to the worst case as well", async () => {
+    const fee = { bps: 100, maximumFee: 10n ** 12n };
+    const quote = vi.fn(async (a: bigint) => withSlip(a, market(50n)(a), 100));
+    const r = await calculateInvoiceInput(base({ quote, transferFee: fee }));
+    expect(r.status).toBe("ok");
+    if (r.status !== "ok") return;
+    const worst = netExpectedUsdc(worstCaseOutput(r.order) as bigint, r.inputAmountBaseUnits, fee);
+    expect(worst).toBeGreaterThanOrEqual(5_000_000n);
+    expect(r.worstCaseUsdcBaseUnits).toBe(worst);
   });
 });

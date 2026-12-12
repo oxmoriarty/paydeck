@@ -80,7 +80,7 @@ describe("review rows", () => {
     network: { signatureFeeLamports: 5000, prioritizationFeeLamports: 1000, paidBySender: true },
     ata: { recipientUsdcAccountExists: true, rentLamports: "0", jupiterEstimateLamports: null, senderPays: false },
     totalSenderCost: { inputMint: "MintIn", inputAmountBaseUnits: "99500000", solLamports: "6000" },
-    invoice: { targetUsdcBaseUnits: "5000000", minimumUsdcBaseUnits: "4975000", netExpectedUsdcBaseUnits: "4980000", spendableBaseUnits: null, inputDecimals: 9, estimateInputBaseUnits: "99500000", quotesUsed: 1 },
+    invoice: { targetUsdcBaseUnits: "5000000", minimumUsdcBaseUnits: "4975000", netExpectedUsdcBaseUnits: "4980000", worstCaseUsdcBaseUnits: "4900000", spendableBaseUnits: null, inputDecimals: 9, estimateInputBaseUnits: "99500000", quotesUsed: 1 },
   } satisfies QuoteBreakdown;
   it("keeps swap fee, platform fee and fee mint apart, and labels unknowns honestly", () => {
     const rows = Object.fromEntries(invoiceReviewRows(q, { inputSymbol: null, usdcMint: null })!.map((r) => [r.key, r.value]));

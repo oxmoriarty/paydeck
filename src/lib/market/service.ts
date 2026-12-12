@@ -3,7 +3,7 @@ import { evaluateEligibility, type EligibilityInput, type RouteCheck } from "./e
 import { FxUnavailableError, usdRatesFrom, type UsdRates } from "./fx";
 import { TtlCache, USABLE_MAX_MS, FRESH_MAX_MS } from "./freshness";
 import { buildSnapshot, type MarketSnapshot } from "./snapshot";
-import { inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
+import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
 
 export const MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -11,6 +11,8 @@ export interface MarketServiceDeps {
   client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates">;
   fetchMints: (mints: string[]) => Promise<(ParsedAccountInfo | null)[]>;
   now?: () => number;
+  /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: tokens with a transfer fee are rejected as unsupported. */
+  transferFeeSupport?: boolean;
 }
 
 /** Payment specific inputs to the eligibility rules. */
@@ -73,7 +75,7 @@ export class MarketService {
       try {
         const accounts = await this.deps.fetchMints(chunk);
         chunk.forEach((m, idx) => {
-          const r = inspectMint(accounts[idx]);
+          const r = applyTransferFeePolicy(inspectMint(accounts[idx]), this.deps.transferFeeSupport === true);
           this.mints.set(m, r);
           out.set(m, r);
         });

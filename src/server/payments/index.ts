@@ -4,6 +4,7 @@ import { JupiterClient } from "@/lib/jupiter/client";
 import { PaymentStore, StoreError, type DbRpc } from "@/lib/payments/store";
 import type { PaymentDeps } from "@/lib/payments/service";
 import { HttpSolanaRpc } from "@/lib/solana/rpc";
+import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
 import { adminClient } from "@/lib/supabase/admin";
 import { normalizeUsername } from "@/lib/validation/username";
 import { marketService, portfolioService } from "@/server/market";
@@ -55,6 +56,7 @@ export function paymentDeps(): PaymentDeps {
       usdcMint: e.SOLANA_USDC_MINT,
       usdcTokenProgram: e.SOLANA_USDC_TOKEN_PROGRAM,
       orderExpirySeconds: e.PAYMENT_ORDER_EXPIRY_SECONDS ?? DEFAULT_ORDER_EXPIRY_SECONDS,
+      transferFeeSupport: transferFeeSupportFromEnv(process.env.TOKEN_2022_TRANSFER_FEE_SUPPORT),
     },
   };
   return deps;

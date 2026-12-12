@@ -64,12 +64,12 @@ const directory = (): Directory => {
 
 type OrderParams = { inputMint: string; amount: string; taker?: string; receiver?: string };
 /** A route that delivers `rate` USDC base units per 1000 input lamports (so 50 means price 50, no impact). */
-function linearRoute(ratePer1000Lamports: bigint, cap: bigint | null = null, thresholdPct = 98n) {
+function linearRoute(ratePer1000Lamports: bigint, cap: bigint | null = null, thresholdPct = 100n) {
   return async (p: OrderParams) => {
     const linear = (BigInt(p.amount) * ratePer1000Lamports) / 1000n;
     const out = cap !== null && linear > cap ? cap : linear;
     const o = await orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, recipient: p.receiver });
-    return { ...o, outAmount: out.toString(), otherAmountThreshold: ((out * thresholdPct) / 100n).toString() };
+    return { ...o, outAmount: out.toString(), otherAmountThreshold: ((out * thresholdPct) / 100n).toString(), slippageBps: Number(100n - thresholdPct) * 100 };
   };
 }
 
@@ -212,7 +212,7 @@ describe("invoice input calculation (authenticated)", () => {
     expect(byKey.platform_fee).toContain("0.02%");
     expect(byKey.fee_mint).toBe(WSOL);
     expect(byKey.ata_rent).toContain("0.00203928 SOL");
-    expect(byKey.slippage).toContain("0.5%");
+    expect(byKey.slippage).toContain("0%");
     expect(byKey.network_fee).toContain("0.000006 SOL");
     expect(byKey.total_cost).toContain("0.0995 SOL +");
   });
@@ -221,7 +221,7 @@ describe("invoice input calculation (authenticated)", () => {
     fresh();
     const inv = await invoice("5.00");
     const r = ok(await payInvoice(inv.reference));
-    await as(db, svc, "update payments set quote = jsonb_set(quote, '{invoice,netExpectedUsdcBaseUnits}', '\"4974999\"') where reference = $1", [r.payment.reference]);
+    await as(db, svc, "update payments set quote = jsonb_set(quote, '{invoice,worstCaseUsdcBaseUnits}', '\"4974999\"') where reference = $1", [r.payment.reference]);
     const sig = bs58.encode(new Uint8Array(64).fill(7));
     void sig;
     const res = await executePayment(deps.payments, {
