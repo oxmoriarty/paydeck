@@ -1,0 +1,93 @@
+import { tokenAmountForUsdc } from "./estimate";
+
+/**
+ * Framework free rules for the combined Amount box (amount, token pill, token modal, Review payment).
+ * Everything here is a display or enablement decision. The server still checks eligibility, balance
+ * and the quote when the order is created.
+ */
+
+export type PillToken = {
+  mint: string;
+  symbol: string | null;
+  decimals: number | null;
+  priceUsd: string | null;
+  imageUrl: string | null;
+  /** Spendable balance in base units at the time the token was loaded or searched. */
+  spendableBaseUnits: string;
+  /** Comma grouped balance for display. */
+  spendableText: string;
+};
+
+export type EligibilityState = "idle" | "checking" | "eligible" | "rejected" | "error";
+
+export const NO_BALANCE_CHOOSE_ANOTHER = (symbol: string | null) => `Not enough ${symbol ?? "tokens"}. Choose another token.`;
+
+/**
+ * Token base units that cover `owedUsdcBaseUnits`. USDC is a direct transfer, so it needs exactly the
+ * USDC amount. Any other token gets the usual estimate with a slippage buffer. Null when the amount or price is unusable.
+ */
+export function requiredTokenUnits(
+  token: { mint: string; decimals: number | null; priceUsd: string | null },
+  owedUsdcBaseUnits: bigint | null,
+  usdcMint: string,
+): bigint | null {
+  if (owedUsdcBaseUnits === null || owedUsdcBaseUnits <= 0n) return null;
+  if (usdcMint && token.mint === usdcMint) return owedUsdcBaseUnits;
+  if (token.decimals === null || !token.priceUsd) return null;
+  return tokenAmountForUsdc(owedUsdcBaseUnits, token.priceUsd, token.decimals);
+}
+
+/** The pill opens the modal only once there is a valid amount above zero (always true for a fixed invoice amount). */
+export function pillEnabled(owedUsdcBaseUnits: bigint | null): boolean {
+  return owedUsdcBaseUnits !== null && owedUsdcBaseUnits > 0n;
+}
+
+/** True when the token's known balance cannot cover the payment. Unknown prices are left to the server. */
+export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | null, usdcMint: string): boolean {
+  const need = requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint);
+  return need !== null && BigInt(token.spendableBaseUnits) < need;
+}
+
+/**
+ * Which token the pill shows after the amount changed. A chosen token that can no longer cover the new
+ * amount reverts to USDC (the default). Otherwise the choice stays.
+ */
+export function tokenAfterAmountChange(
+  chosen: PillToken | null,
+  owedUsdcBaseUnits: bigint | null,
+  usdcMint: string,
+): "keep" | "revert_to_usdc" {
+  if (!chosen || chosen.mint === usdcMint) return "keep";
+  return balanceTooSmall(chosen, owedUsdcBaseUnits, usdcMint) ? "revert_to_usdc" : "keep";
+}
+
+/** Review payment is active only with a valid amount and a selected token that passed the eligibility check. */
+export function reviewEnabled(input: {
+  owedUsdcBaseUnits: bigint | null;
+  token: PillToken | null;
+  eligibility: EligibilityState;
+  usdcMint: string;
+}): boolean {
+  const { owedUsdcBaseUnits, token, eligibility, usdcMint } = input;
+  if (!pillEnabled(owedUsdcBaseUnits) || !token) return false;
+  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint)) return false;
+  return eligibility === "eligible";
+}
+
+/** The message shown under the box, or null. A short balance wins over the server answer. */
+export function amountBoxMessage(input: {
+  owedUsdcBaseUnits: bigint | null;
+  token: PillToken | null;
+  eligibility: EligibilityState;
+  rejectionText: string;
+  usdcMint: string;
+}): string | null {
+  const { owedUsdcBaseUnits, token, eligibility, rejectionText, usdcMint } = input;
+  if (!pillEnabled(owedUsdcBaseUnits) || !token) return null;
+  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint)) return NO_BALANCE_CHOOSE_ANOTHER(token.symbol);
+  if (eligibility === "rejected" || eligibility === "error") return rejectionText || "This token cannot be used for this payment.";
+  return null;
+}
+
+/** Currency symbols for the amount label. Mirrors the display map used by the token list. */
+export const AMOUNT_CURRENCY_SYMBOL = { USD: "$", EUR: "\u20ac", NGN: "\u20a6" } as const;

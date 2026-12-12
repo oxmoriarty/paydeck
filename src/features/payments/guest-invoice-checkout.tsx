@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
+import { AmountBox } from "@/features/payments/amount-box";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet } from "@/features/wallet/find-signer";
@@ -151,6 +152,7 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
     <div className="space-y-4" aria-label="Pay as guest">
       {!order && !payment && (
         <>
+          <AmountBox amount={usdcText(owedUsdcBaseUnits)} fixedAmount={{ label: "Invoice amount" }} pill={{ symbol: "USDC", imageUrl: null }} pillEnabled={false} pillFixed balanceText={null} />
           <p className="text-sm text-muted">Pay with USDC from your own Solana wallet. No account is created and your wallet is not saved.</p>
           {needWallet ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />

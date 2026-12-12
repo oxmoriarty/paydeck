@@ -1,8 +1,10 @@
-import { tokenAmountForUsdc } from "./estimate";
+import { requiredTokenUnits } from "./amount-box";
 
 export const INSUFFICIENT_BALANCE_TEXT = "Balance is not enough for this payment.";
 
 export interface RowStateInput {
+  /** Needed to treat USDC as a direct transfer (no slippage buffer). */
+  mint?: string;
   held: boolean;
   spendableBaseUnits: string;
   decimals: number;
@@ -18,11 +20,11 @@ export type RowState = { selectable: true; reason: null } | { selectable: false;
  * Server reasons win, then a balance too small for the payment. This is a display estimate, the
  * server still runs the full eligibility and balance check when the order is created.
  */
-export function rowState(row: RowStateInput, owedUsdcBaseUnits?: string): RowState {
+export function rowState(row: RowStateInput, owedUsdcBaseUnits?: string, usdcMint = ""): RowState {
   if (!row.held) return { selectable: false, reason: row.serverReason };
   if (row.serverReason) return { selectable: false, reason: row.serverReason };
   if (owedUsdcBaseUnits) {
-    const need = tokenAmountForUsdc(BigInt(owedUsdcBaseUnits), row.priceUsd, row.decimals);
+    const need = requiredTokenUnits({ mint: row.mint ?? "", decimals: row.decimals, priceUsd: row.priceUsd }, BigInt(owedUsdcBaseUnits), usdcMint);
     if (need !== null && BigInt(row.spendableBaseUnits) < need) return { selectable: false, reason: INSUFFICIENT_BALANCE_TEXT };
   }
   return { selectable: true, reason: null };

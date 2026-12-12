@@ -45,16 +45,17 @@ describe("order request schema", () => {
 
 describe("checkout UI contract (no DOM test environment, so source level checks)", () => {
   const checkout = read("src/features/payments/checkout.tsx");
-  it("an invoice checkout sends no amount and has no amount field", () => {
+  it("an invoice checkout sends no amount and shows a fixed read only amount", () => {
     expect(checkout).toContain("const invoiceMode = config.minimumUsdcBaseUnits !== undefined");
-    expect(checkout).toContain("{!invoiceMode && (");
-    expect(checkout).toMatch(/invoiceMode \? null : toBaseUnits/);
+    expect(checkout).toContain("fixedAmount={invoiceMode ?");
+    expect(checkout).toMatch(/invoiceMode \? null : need/);
   });
-  it("normal Pay keeps its amount field and passes no invoice minimum", () => {
+  it("normal Pay has one Amount box in the saved currency and passes no invoice minimum", () => {
     const pay = read("src/features/payments/pay-form.tsx");
     expect(pay).toContain("fiatEntry: true");
     expect(pay).not.toContain("minimumUsdcBaseUnits");
-    expect(checkout).toContain('id="amount"');
+    expect(checkout).toContain("<AmountBox");
+    expect(read("src/features/payments/amount-box.tsx")).toContain('id="amount-input"');
   });
   it("the account invoice checkout passes the minimum so the payer only picks a token", () => {
     expect(read("src/features/payments/invoice-checkout.tsx")).toContain("minimumUsdcBaseUnits,");

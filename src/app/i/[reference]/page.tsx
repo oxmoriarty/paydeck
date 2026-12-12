@@ -81,6 +81,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
               reference={inv.reference}
               owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits}
               minimumUsdcBaseUnits={inv.minimumAcceptableUsdcBaseUnits}
+              usdcMint={usdcMint()}
             />
           </>
         ) : (

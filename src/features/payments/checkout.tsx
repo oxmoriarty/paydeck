@@ -1,20 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Field, Notice } from "@/components/ui";
+import { Button, Notice } from "@/components/ui";
 import { executeFailure } from "@/lib/payments/execute-failure";
 import { loginUrlFor } from "@/lib/auth/return-to";
+import { AmountBox } from "@/features/payments/amount-box";
+import { TokenModal } from "@/features/tokens/token-modal";
 import { TokenSelector } from "@/features/tokens/token-selector";
+import { usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
-import { fromBaseUnitsString, toBaseUnits } from "@/lib/payments/amount";
-import { fiatToUsdcBaseUnits, tokenAmountForUsdc } from "@/lib/payments/estimate";
+import { fromBaseUnitsString } from "@/lib/payments/amount";
+import {
+  amountBoxMessage,
+  balanceTooSmall,
+  pillEnabled,
+  requiredTokenUnits,
+  reviewEnabled,
+  tokenAfterAmountChange,
+  type EligibilityState,
+  type PillToken,
+} from "@/lib/payments/amount-box";
+import { fiatToUsdcBaseUnits } from "@/lib/payments/estimate";
 import { invoiceReviewRows } from "@/lib/payments/invoice-review";
 import type { QuoteBreakdown } from "@/lib/payments/quote";
 import type { PaymentView, RequirementCheck } from "@/lib/payments/service";
 
-type Token = { mint: string; symbol: string | null; decimals: number | null; priceUsd: string | null };
 type OrderPayload = {
   payment: PaymentView;
   transaction: string | null;
@@ -38,6 +50,8 @@ export type CheckoutConfig = {
    * server calculates the input amount. Unset for a normal Pay, which keeps its amount entry.
    */
   minimumUsdcBaseUnits?: string;
+  /** The USDC mint. USDC is the default token and is paid by direct transfer. */
+  usdcMint: string;
   /** Fiat amount entry for a plain username payment. */
   fiatEntry?: boolean;
   /** The account's saved preferred currency, the fixed currency of the amount field. */
@@ -68,12 +82,18 @@ const POLL_MS = 3000;
 const POLL_MAX = 60;
 
 export function Checkout({ config }: { config: CheckoutConfig }) {
-  const [token, setToken] = useState<Token | null>(null);
-  const [amount, setAmount] = useState("");
+  // The token the payer picked in the modal. Null means the default, USDC.
+  const [chosen, setChosen] = useState<PillToken | null>(null);
   const [fiatAmount, setFiatAmount] = useState("");
   // Fixed to the account's saved preferred currency. There is no selector here; it is changed in settings.
   const currency = config.defaultCurrency ?? "USD";
   const [rates, setRates] = useState<Record<string, string> | null>(null);
+  const [ratesFailed, setRatesFailed] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [revertedFrom, setRevertedFrom] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [elig, setElig] = useState<{ key: string; status: "eligible" | "rejected" | "error"; message: string } | null>(null);
+  const portfolio = usePortfolio(currency);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [needWallet, setNeedWallet] = useState(false);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
@@ -104,27 +124,91 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     let live = true;
     fetch("/api/fx/rates", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("rates"))))
-      .then((d) => live && setRates(d.perUsd))
-      .catch(() => live && setRates(null));
+      .then((d) => {
+        if (!live) return;
+        setRates(d.perUsd);
+        setRatesFailed(false);
+      })
+      .catch(() => {
+        if (!live) return;
+        setRates(null);
+        setRatesFailed(true);
+      });
     return () => {
       live = false;
     };
   }, [config.fiatEntry]);
 
-  // A suggestion only. The server checks the real quote against what is owed.
   const invoiceMode = config.minimumUsdcBaseUnits !== undefined && !config.fiatEntry && !config.guest;
-  const suggested = (() => {
-    if (invoiceMode) return null;
-    if (!token || token.decimals === null || !token.priceUsd) return null;
-    const owed = config.fiatEntry
-      ? rates?.[currency] && fiatAmount ? fiatToUsdcBaseUnits(fiatAmount, rates[currency]) : null
-      : config.owedUsdcBaseUnits ? BigInt(config.owedUsdcBaseUnits) : null;
-    return owed === null ? null : tokenAmountForUsdc(owed, token.priceUsd, token.decimals);
-  })();
-  const suggestedText = suggested !== null && token?.decimals != null ? fromBaseUnitsString(suggested.toString(), token.decimals, token.decimals) : "";
+  // USDC the payment must cover. An invoice is sized by its minimum (worst case), normal Pay by the typed amount.
+  const owedUsdc: bigint | null = invoiceMode
+    ? BigInt(config.minimumUsdcBaseUnits ?? "0")
+    : rates?.[currency] && fiatAmount.trim()
+      ? fiatToUsdcBaseUnits(fiatAmount.trim(), rates[currency])
+      : null;
+  const usdcRow = portfolio.data?.tokens.find((t) => t.mint === config.usdcMint);
+  const defaultToken: PillToken | null = portfolio.data
+    ? {
+        mint: config.usdcMint,
+        symbol: "USDC",
+        decimals: 6,
+        priceUsd: "1",
+        imageUrl: usdcRow?.imageUrl ?? null,
+        spendableBaseUnits: usdcRow?.spendableBaseUnits ?? "0",
+        spendableText: usdcRow?.spendableText ?? "0",
+      }
+    : null;
+  const token = chosen ?? defaultToken;
+  // A suggestion only. The server checks the real quote against what is owed.
+  const need = token ? requiredTokenUnits(token, owedUsdc, config.usdcMint) : null;
+  const needText = need === null ? null : need.toString();
+  const short = token ? balanceTooSmall(token, owedUsdc, config.usdcMint) : false;
+  const tokenMint = token?.mint ?? null;
+
+  // Server eligibility for the selected token at this amount. Debounced so typing does not hit the rate limit.
+  const checkKey = tokenMint && needText !== null && !short ? `${tokenMint}:${needText}:${attempt}` : null;
+  useEffect(() => {
+    if (!tokenMint || needText === null || short) return;
+    const key = `${tokenMint}:${needText}:${attempt}`;
+    const ctl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/tokens/eligibility", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mint: tokenMint, amountBaseUnits: needText, ...(config.minimumUsdcBaseUnits ? { minimumUsdcBaseUnits: config.minimumUsdcBaseUnits } : {}) }),
+          signal: ctl.signal,
+        });
+        const body = (await res.json().catch(() => ({}))) as { status?: string; reasons?: { message: string }[]; message?: string };
+        if (ctl.signal.aborted) return;
+        if (!res.ok) setElig({ key, status: "error", message: body.message ?? "This token could not be checked right now." });
+        else if (body.status === "rejected") setElig({ key, status: "rejected", message: body.reasons?.[0]?.message ?? "This token cannot be used for this payment." });
+        else setElig({ key, status: "eligible", message: "" });
+      } catch {
+        if (!ctl.signal.aborted) setElig({ key, status: "error", message: "This token could not be checked right now." });
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [tokenMint, needText, short, attempt, config.minimumUsdcBaseUnits]);
+  const eligibility: EligibilityState = checkKey === null ? "idle" : elig?.key === checkKey ? elig.status : "checking";
+  const canReview = reviewEnabled({ owedUsdcBaseUnits: owedUsdc, token, eligibility, usdcMint: config.usdcMint });
+  const boxMessage = amountBoxMessage({ owedUsdcBaseUnits: owedUsdc, token, eligibility, rejectionText: elig?.message ?? "", usdcMint: config.usdcMint });
+
+  function changeAmount(value: string) {
+    setFiatAmount(value);
+    const next = rates?.[currency] && value.trim() ? fiatToUsdcBaseUnits(value.trim(), rates[currency]) : null;
+    // A chosen token that can no longer cover the new amount goes back to USDC, which is then checked again.
+    if (chosen && tokenAfterAmountChange(chosen, next, config.usdcMint) === "revert_to_usdc") {
+      setRevertedFrom(chosen.symbol ?? "The chosen token");
+      setChosen(null);
+    }
+  }
 
   // Mobile "Connect with <wallet> app": the order is created after connect, so the inputs travel in the flow record.
-  const payBase = token && token.decimals !== null ? toBaseUnits(amount, token.decimals) : null;
+  const payBase = need;
   const deeplink =
     here && token && (invoiceMode || payBase !== null)
       ? {
@@ -146,9 +230,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     setOrder(null);
     setPayment(null);
     if (!token || token.decimals === null) return setError("Choose a token first.");
-    // Invoice: the server calculates the input. Nothing the payer could type is sent.
-    const base = invoiceMode ? null : toBaseUnits(amount, token.decimals);
-    if (!invoiceMode && base === null) return setError(`Enter an amount with at most ${token.decimals} decimal places.`);
+    // Invoice: the server calculates the input. Nothing is sent. Normal Pay: the amount is computed from the entered value.
+    const base = invoiceMode ? null : need;
+    if (!invoiceMode && base === null) return setError("Enter an amount first.");
     setBusy("quote");
     try {
       // Signed in: the server knows the verified wallet, so nothing is asked of the wallet yet.
@@ -270,44 +354,56 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>
-          <TokenSelector currency={currency} onSelect={(t) => setToken(t)} owedUsdcBaseUnits={config.minimumUsdcBaseUnits ?? config.owedUsdcBaseUnits} />
+          <AmountBox
+            amount={invoiceMode && config.owedUsdcBaseUnits ? `${fromBaseUnitsString(config.owedUsdcBaseUnits, 6)} USDC` : fiatAmount}
+            fixedAmount={invoiceMode ? { label: "Invoice amount" } : undefined}
+            currency={currency}
+            onAmountChange={changeAmount}
+            pill={{ symbol: token?.symbol ?? "USDC", imageUrl: token?.imageUrl ?? null }}
+            pillEnabled={pillEnabled(owedUsdc) && portfolio.data !== null}
+            balanceText={token ? token.spendableText : null}
+            expanded={modalOpen}
+            onPillClick={() => setModalOpen(true)}
+          />
+          <TokenModal open={modalOpen} onClose={() => setModalOpen(false)}>
+            <TokenSelector
+              variant="modal"
+              currency={currency}
+              portfolio={portfolio}
+              usdcMint={config.usdcMint}
+              owedUsdcBaseUnits={owedUsdc === null ? undefined : owedUsdc.toString()}
+              selectedMint={token?.mint ?? null}
+              onSelect={(t) => {
+                setChosen(t.mint === config.usdcMint ? null : t);
+                setRevertedFrom(null);
+                setModalOpen(false);
+              }}
+            />
+          </TokenModal>
+          {config.fiatEntry && (
+            <p className="text-sm text-muted">
+              {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with CoinGecko rates. The recipient receives USDC."}
+            </p>
+          )}
+          {portfolio.failed && <Notice tone="error">Your tokens are unavailable right now. Try again shortly.</Notice>}
+          {revertedFrom && !boxMessage && <Notice tone="info">{revertedFrom} no longer covers this amount. Switched back to USDC.</Notice>}
+          {boxMessage && <Notice tone="error">{boxMessage}</Notice>}
+          {eligibility === "error" && (
+            <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
+              Check again
+            </Button>
+          )}
+          {eligibility === "checking" && <p className="text-sm text-muted" role="status">Checking {token?.symbol ?? "token"}...</p>}
           {invoiceMode && config.owedUsdcBaseUnits && config.minimumUsdcBaseUnits && (
             <dl className="grid grid-cols-2 gap-2 text-sm">
-              <dt className="text-muted">Invoice amount</dt>
-              <dd className="tabular-nums">{fromBaseUnitsString(config.owedUsdcBaseUnits, 6)} USDC</dd>
               <dt className="text-muted">Minimum acceptable USDC</dt>
               <dd className="tabular-nums">{fromBaseUnitsString(config.minimumUsdcBaseUnits, 6)} USDC</dd>
             </dl>
           )}
-          {config.fiatEntry && (
-            <Field
-              id="fiat"
-              label={`Amount to send (${currency})`}
-              inputMode="decimal"
-              value={fiatAmount}
-              onChange={(e) => setFiatAmount(e.target.value)}
-              hint={rates ? "Estimated with CoinGecko rates. The recipient receives USDC." : "Exchange rates are unavailable. Enter the token amount below."}
-            />
-          )}
-          {!invoiceMode && (
-            <Field
-              id="amount"
-              label={`Token amount${token?.symbol ? ` (${token.symbol})` : ""}`}
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              hint={config.fiatEntry ? "You can edit the suggested amount." : "The recipient receives USDC."}
-            />
-          )}
-          {!invoiceMode && suggestedText && suggestedText !== amount && (
-            <Button variant="secondary" onClick={() => setAmount(suggestedText)}>
-              Use suggested amount: {suggestedText} {token?.symbol ?? ""}
-            </Button>
-          )}
           {needWallet ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
-            <Button className="w-full" loading={busy === "quote"} disabled={busy !== null} onClick={() => void getQuote()}>
+            <Button className="w-full" loading={busy === "quote"} disabled={busy !== null || !canReview} onClick={() => void getQuote()}>
               Review payment
             </Button>
           )}
@@ -336,6 +432,14 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           )}
           {!reviewRows && (
           <dl className="grid grid-cols-2 gap-2 text-sm">
+            {token?.decimals != null && (
+              <>
+                <dt className="text-muted">You send</dt>
+                <dd className="tabular-nums">
+                  {fromBaseUnitsString(q.inputAmountBaseUnits, token.decimals, token.decimals)} {token.symbol ?? "tokens"}
+                </dd>
+              </>
+            )}
             <dt className="text-muted">Recipient gets (est.)</dt>
             <dd className="tabular-nums">{fromBaseUnitsString(q.expectedOutputUsdcBaseUnits, 6)} USDC</dd>
             {q.direct ? (

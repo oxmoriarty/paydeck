@@ -10,8 +10,10 @@ export function AccountInvoiceCheckout({
   reference,
   owedUsdcBaseUnits,
   minimumUsdcBaseUnits,
+  usdcMint,
 }: {
   reference: string;
+  usdcMint: string;
   owedUsdcBaseUnits: string;
   minimumUsdcBaseUnits: string;
 }) {
@@ -24,7 +26,8 @@ export function AccountInvoiceCheckout({
         backHref: `/i/${reference}`,
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
-        summary: "Choose an eligible token you hold. Paydeck calculates how much to send, and you review it before signing. The merchant receives USDC. Use the wallet linked to your account.",
+        usdcMint,
+        summary: "USDC is selected by default. Tap the token to choose another eligible token you hold. Paydeck calculates how much to send, and you review it before signing. The merchant receives USDC. Use the wallet linked to your account.",
       }}
     />
   );

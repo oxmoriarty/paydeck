@@ -272,3 +272,13 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Inactive rows:** tokens not held, held below the amount owed, or with a known server reason are listed but not selectable. Search results are display data. Route executability and the full eligibility check still run when a row is chosen and again at order creation.
 - **Rate limits:** per user (existing) plus per client address (`token-search-ip`), skipped for an unknown address as in D-33.
 - **Unverified:** live CoinGecko behavior, credit cost and plan rate limits (no credentials in the sandbox). The UI was not tested in a browser.
+
+## D-35: Combined Amount box, token pill and modal (2027-01-06)
+- **One box:** amount and token live together. The token list moves into a modal opened from a pill, so the page no longer lists tokens before the amount is known.
+- **Default USDC:** the pill starts on USDC (a direct transfer). Review payment is active once the amount is valid and the selected token passes the server eligibility check.
+- **Amount change:** if a chosen token can no longer cover a changed amount, the pill reverts to USDC and is checked again, instead of keeping an invalid choice. Chosen over leaving the token selected and only disabling Review because it is simpler and never shows a stale selection.
+- **Eligibility timing:** the check runs after the modal closes (debounced, aborted when stale), not before the choice. A rejection shows its reason under the box and keeps Review disabled.
+- **USDC sizing:** USDC needs exactly the entered USDC amount, with no slippage buffer. Other tokens keep the buffered estimate. This also fixes USDC rows being greyed out when the balance was within the buffer.
+- **Token amount:** the editable token field is removed. The computed input amount is sent as before and shown as "You send" in the review. Server calculation and validation are unchanged.
+- **No MAX chip:** omitted by decision for this change. It can be added later without changing the rules above.
+- **Unverified:** layout, focus trap and mobile sheet behavior in a real browser (no DOM test environment).

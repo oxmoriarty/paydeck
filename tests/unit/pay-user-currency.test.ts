@@ -28,7 +28,8 @@ describe("pay a user uses the saved preferred currency", () => {
     expect(src).not.toMatch(/setCurrency|chooseCurrency|api\/account\/preferences/);
     expect(src).toContain("/app/settings");
     expect(read("src/app/app/tokens/page.tsx")).toContain("preferredCurrency(user.id)");
-    expect(read("src/features/payments/checkout.tsx")).toContain("<TokenSelector currency={currency}");
+    expect(read("src/features/payments/checkout.tsx")).toContain("<TokenSelector");
+    expect(read("src/features/payments/checkout.tsx")).toContain("currency={currency}");
   });
   it("the settings page keeps its selector", () => {
     expect(read("src/features/account/currency-preference.tsx")).toContain("select");

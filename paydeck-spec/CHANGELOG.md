@@ -1,5 +1,14 @@
 # Changelog
 
+## 2027-01-06 - Combined Amount box with token pill and modal
+- Normal Pay and signed in invoice checkout show one "Amount" box: amount input (saved currency, no selector) or fixed invoice amount, token pill (USDC default), wallet balance under the pill. The pill opens an accessible token modal (search bar, token list, same inactive and eligibility rules). Choosing a token closes the modal, then the server eligibility check runs.
+- Fixed gap: Normal Pay now passes the USDC equivalent of the entered amount to the list, so tokens whose balance cannot cover it are inactive with "Balance is not enough for this payment." USDC is treated as a direct transfer (no slippage buffer) in the list and the amount.
+- Removed from Normal Pay: the separate "Token amount" field and "Use suggested amount" button. The review breakdown gained a "You send" row.
+- "Review payment" needs a valid amount and an eligible selected token. If a changed amount makes the chosen token too small, the pill returns to USDC. No MAX chip. Guest invoice checkout shows USDC as a fixed pill.
+- Unchanged: payment verification, settlement, Jupiter, CoinGecko, order APIs, /app/tokens layout.
+- Tests: `tests/unit/amount-box.test.ts` (pure rules and source checks). Not exercised in a browser.
+- Docs: UI_UX_SPECIFICATION.md, HANDOFF.md, DECISIONS.md D-35.
+
 ## 2027-01-05 - Token search by name and symbol, inactive rows
 - `POST /api/tokens/search` accepts `{ query }` (name, symbol or full mint address) and returns up to 10 rows, held tokens first, then by CoinGecko liquidity and volume. Discovery uses CoinGecko `/onchain/search/pools` (Solana); RPC supplies balances; Jupiter is not used. `{ mint }` bodies still work. New per address limit `token-search-ip`.
 - Token selector: search as you type with debounce and abort, shortened copyable mint on every result, "Price" line. Tokens not held show inactive with quantity 0 and a zero value (for example "₦0.00"). Held tokens worth less than the amount owed show inactive with the real balance and "Balance is not enough for this payment." The old not held message is gone. The main list is unchanged.
