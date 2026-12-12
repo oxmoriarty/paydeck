@@ -13,6 +13,7 @@ This folder contains the complete Paydeck product and engineering specification.
 - `DATABASE.md`
 - `DECISIONS.md`
 - `DEPLOYMENT.md`
+- `DEVNET_TESTING.md`
 - `DESIGN_SYSTEM.md`
 - `HANDOFF.md`
 - `IMPLEMENTATION_PLAN.md`

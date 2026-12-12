@@ -4,6 +4,7 @@ import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import type { SolanaSignAndSendTransactionFeature, SolanaSignMessageFeature, SolanaSignTransactionFeature } from "@solana/wallet-standard-features";
 import bs58 from "bs58";
+import { publicNetwork, walletChainFor } from "@/lib/solana/network";
 import { assertRefundCapable } from "@/lib/wallet/refund-capability";
 import { filterApprovedWallets } from "./supported-wallets";
 
@@ -61,7 +62,7 @@ export async function signOrderTransaction(wallet: SolanaWallet, account: Wallet
   const feature = (wallet.features as Partial<SolanaSignTransactionFeature>)["solana:signTransaction"];
   if (!feature) throw new Error("Wallet cannot sign transactions");
   const bytes = Uint8Array.from(atob(transactionBase64), (c) => c.charCodeAt(0));
-  const [result] = await feature.signTransaction({ account, transaction: bytes, chain: "solana:mainnet" });
+  const [result] = await feature.signTransaction({ account, transaction: bytes, chain: walletChainFor(publicNetwork()) });
   let binary = "";
   for (const b of result.signedTransaction) binary += String.fromCharCode(b);
   return btoa(binary);
@@ -85,6 +86,6 @@ export async function signAndSendRefund(wallet: SolanaWallet, account: WalletAcc
   const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)["solana:signAndSendTransaction"];
   if (!feature) throw new Error("Wallet cannot send transactions");
   const bytes = Uint8Array.from(atob(transactionBase64), (c) => c.charCodeAt(0));
-  const [result] = await feature.signAndSendTransaction({ account, transaction: bytes, chain: "solana:mainnet" });
+  const [result] = await feature.signAndSendTransaction({ account, transaction: bytes, chain: walletChainFor(publicNetwork()) });
   return bs58.encode(result.signature);
 }

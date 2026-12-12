@@ -1,5 +1,6 @@
 import bs58 from "bs58";
 import nacl from "tweetnacl";
+import { publicNetwork, siwsChainIdFor } from "./network";
 
 export type SiwsPurpose =
   | "signup"
@@ -48,7 +49,7 @@ export function buildSiwsMessage(f: SiwsFields): string {
     "",
     `URI: ${f.uri}`,
     "Version: 1",
-    `Chain ID: ${f.chainId ?? "mainnet"}`,
+    `Chain ID: ${f.chainId ?? siwsChainIdFor(publicNetwork())}`,
     `Nonce: ${f.nonce}`,
     `Issued At: ${f.issuedAt.toISOString()}`,
     `Expiration Time: ${f.expiresAt.toISOString()}`,

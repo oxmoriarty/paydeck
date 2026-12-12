@@ -3,6 +3,7 @@
  * (window.location.assign), because Android does not reliably open app links from non-gesture navigation.
  */
 import { findSupportedWallet, SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
+import { deeplinkClusterFor, publicNetwork } from "@/lib/solana/network";
 import { buildConnectUrl } from "./protocol";
 import { buildRedirectLink } from "./redirect";
 import { createFlowStore, type FlowPurpose, type FlowStore, type StorageLike } from "./flow-store";
@@ -61,6 +62,7 @@ export function startDeeplinkFlow(input: StartFlowInput): string {
       wallet: wallet.deeplink,
       dappPublicKey: flow.dappPublicKey,
       redirectLink: buildRedirectLink(input.origin, flow.flowId, input.nodeEnv),
+      cluster: deeplinkClusterFor(publicNetwork()),
       pageOrigin: input.origin,
       nodeEnv: input.nodeEnv,
     });
