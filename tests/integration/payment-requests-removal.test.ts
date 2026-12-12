@@ -51,22 +51,30 @@ describe("remove payment requests migration", () => {
     await db.close();
   });
 
-  it("deletes request data and the unconfirmed attempts linked to it without stopping, keeping confirmed payments", async () => {
+  it("deletes only never-submitted attempts linked to a request, keeping confirmed, in-flight and signed payments", async () => {
     const db = await createDb(MIGRATION);
     await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
     const req = await as<{ id: string }>(db, svc, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at) values ('req_x', $1, 5, 'USD', 'fiat', now() + interval '1 day') returning id", [IDS.recipient]);
-    const ins = (ref: string, status: string) =>
+    const ins = (ref: string, status: string, sig: boolean) =>
       as(db, svc, `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, payment_request_id,
          input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status, finalized_at, transaction_signature, output_usdc_value)
-       values ($1, $2, $3, $4, $5, $6, 'm', 'p', 'o', 'p', $7, 'verified', now(), 'sig_' || $1, 5)`, [ref, IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id, status]);
-    await ins("pay_unpaid", "awaiting_signature");
-    await ins("pay_paid", "confirmed");
+       values ($1, $2, $3, $4, $5, $6, 'm', 'p', 'o', 'p', $7, 'verified', now(), case when $8::boolean then 'sig_' || $1 end, 5)`, [ref, IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id, status, sig]);
+    await ins("pay_unpaid", "awaiting_signature", false);
+    await ins("pay_paid", "confirmed", true);
+    // In-flight or signed rows are never deleted, whatever their status.
+    await ins("pay_submitted", "submitted", true);
+    await ins("pay_confirming", "confirming", true);
+    await ins("pay_review", "requires_review", true);
+    await ins("pay_failed_signed", "failed", true);
     await as(db, svc, "insert into payment_events (payment_id, event_type) select id, 'order_created' from payments where reference = 'pay_unpaid'");
+    await as(db, svc, "insert into payment_events (payment_id, event_type) select id, 'order_created' from payments where reference = 'pay_submitted'");
     await db.exec(sqlOf(MIGRATION));
     const q = async (sql: string) => (await db.query<{ n: string }>(sql)).rows[0].n;
     expect(await q("select count(*)::text n from payments where reference = 'pay_unpaid'")).toBe("0");
-    expect(await q("select count(*)::text n from payments where reference = 'pay_paid'")).toBe("1");
-    expect(await q("select count(*)::text n from payment_events")).toBe("0");
+    for (const r of ["pay_paid", "pay_submitted", "pay_confirming", "pay_review", "pay_failed_signed"]) {
+      expect(await q(`select count(*)::text n from payments where reference = '${r}'`)).toBe("1");
+    }
+    expect(await q("select count(*)::text n from payment_events")).toBe("1");
     const trg = await q("select count(*)::text n from pg_trigger where tgname = 'payment_events_append_only' and tgenabled = 'O'");
     expect(trg).toBe("1");
     await db.close();

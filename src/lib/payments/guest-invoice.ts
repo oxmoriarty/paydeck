@@ -14,6 +14,14 @@ import type { TargetDeps } from "./targets";
  * nothing the guest could use to change them.
  */
 
+/** Orders stored before the direct transfer quote existed hold a different shape. Anything that is not a full quote is dropped. */
+export function currentQuote(value: unknown): QuoteBreakdown | undefined {
+  const q = value as { network?: { signatureFeeLamports?: unknown; prioritizationFeeLamports?: unknown } } | null;
+  return q && typeof q === "object" && q.network && typeof q.network === "object" && typeof q.network.signatureFeeLamports === "number" && typeof q.network.prioritizationFeeLamports === "number"
+    ? (value as QuoteBreakdown)
+    : undefined;
+}
+
 export interface GuestInvoiceOrderInput {
   invoiceReference: string;
   payerWallet: string;
@@ -85,7 +93,10 @@ export async function createGuestInvoiceOrder(deps: TargetDeps, input: GuestInvo
     const existing = await store.get(claim.responseReference);
     if (!existing || existing.payer_user_id !== null || existing.payer_wallet_address !== input.payerWallet) return fail(404, "not_found", "Payment not found.");
     const live = existing.payment_status === "awaiting_signature" && !!existing.order_transaction && !(existing.order_expires_at && Date.parse(existing.order_expires_at) <= now);
-    return summary(toView(existing), live ? existing.order_transaction : null, live ? existing.jupiter_request_id : null, true, live ? (existing.quote as QuoteBreakdown) : undefined);
+    const quote = live ? currentQuote(existing.quote) : undefined;
+    // An order stored before the current quote shape cannot be shown or signed safely: ask for a fresh one.
+    if (live && !quote) return fail(409, "order_outdated", "This order was created by an older version. Start again for a fresh order.");
+    return summary(toView(existing), live ? existing.order_transaction : null, live ? existing.jupiter_request_id : null, true, quote);
   }
 
   try {

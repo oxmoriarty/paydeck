@@ -29,7 +29,7 @@ import { createInvoice } from "@/lib/invoices/service";
 import { InvoiceStore } from "@/lib/invoices/store";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import type { UsdRates } from "@/lib/market/fx";
-import { createGuestInvoiceOrder, INVOICE_UNAVAILABLE } from "@/lib/payments/guest-invoice";
+import { createGuestInvoiceOrder, currentQuote, INVOICE_UNAVAILABLE } from "@/lib/payments/guest-invoice";
 import { DIRECT_ROUTER, executePayment, reconcilePayment, type PaymentDeps } from "@/lib/payments/service";
 import { guestInvoiceOrderSchema } from "@/lib/payments/schemas";
 import { PaymentStore } from "@/lib/payments/store";
@@ -243,6 +243,16 @@ describe("guest order service: USDC direct transfer only", () => {
     expect(await order(b.reference, { idempotencyKey: k })).toMatchObject({ ok: false, error: "idempotency_conflict" });
   });
 
+  it("replaying an order stored in the pre-quote shape asks for a fresh order instead of returning a broken quote", async () => {
+    const inv = await merchantInvoice();
+    const k = key();
+    const first = ok(await order(inv.reference, { idempotencyKey: k }));
+    await db.query("update payments set quote = $1::jsonb where reference = $2", [JSON.stringify({ kind: "direct_usdc_transfer", amountUsdcBaseUnits: "5000000", recipientAccountCreated: false }), first.payment.reference]);
+    expect(await order(inv.reference, { idempotencyKey: k })).toMatchObject({ ok: false, status: 409, error: "order_outdated" });
+    expect(currentQuote({ kind: "direct_usdc_transfer" })).toBeUndefined();
+    expect(currentQuote(null)).toBeUndefined();
+  });
+
   it("a guest cannot pay their own merchant wallet", async () => {
     const inv = await merchantInvoice();
     expect(await order(inv.reference, { payerWallet: RECIPIENT })).toMatchObject({ ok: false, error: "self_payment" });
@@ -290,9 +300,12 @@ describe("guest enumeration protection", () => {
     const inv = await merchantInvoice();
     const call = (headers: Record<string, string> = {}) =>
       guestOrder(new Request("https://app.example/x", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.example", ...headers }, body: JSON.stringify({ payerWallet: GUEST, idempotencyKey: key() }) }), ctxFor(inv.reference));
-    expect((await call()).status).toBe(200);
+    vi.stubEnv("VERCEL", "1");
+    const sameIp = { "x-vercel-forwarded-for": "203.0.113.9" };
+    expect((await call(sameIp)).status).toBe(200);
     const statuses: number[] = [];
-    for (let i = 0; i < 12; i++) statuses.push((await call()).status);
+    for (let i = 0; i < 12; i++) statuses.push((await call(sameIp)).status);
+    vi.unstubAllEnvs();
     expect(statuses).toContain(429);
     expect((await guestOrder(post("https://app.example/x", { payerWallet: GUEST, idempotencyKey: key() }, "https://evil.example"), ctxFor(inv.reference))).status).toBe(403);
   });
@@ -329,12 +342,15 @@ describe("public payment-order limits (decision 6)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("limits per payer wallet across IPs", async () => {
+  it("naming a payer's wallet from many IPs cannot lock that payer out, and an abusive IP does not drain the invoice backstop", async () => {
     vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN", "25");
     const inv = await merchantInvoice();
-    const statuses: number[] = [];
-    for (let i = 0; i < 12; i++) statuses.push((await call(inv.reference, GUEST, ipHeader(`203.0.113.${100 + i}`))).status);
-    expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(2);
+    // Ten different IPs each name the victim's wallet: no wallet bucket, so none is limited.
+    for (let i = 0; i < 10; i++) expect((await call(inv.reference, GUEST, ipHeader(`203.0.113.${100 + i}`))).status).not.toBe(429);
+    // One IP hammers far past its own limit. Denied calls do not charge the invoice backstop (25, 20 used).
+    for (let i = 0; i < 40; i++) await call(inv.reference, addr(130 + (i % 5)), ipHeader("203.0.115.1"));
+    expect((await call(inv.reference, GUEST, ipHeader("203.0.113.200"))).status).not.toBe(429);
     vi.unstubAllEnvs();
   });
 

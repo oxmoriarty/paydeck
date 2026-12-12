@@ -580,7 +580,7 @@ Decisions D-23 to D-32 in DECISIONS.md. Done in code (doubles, PGlite and local 
 - Direct USDC for signed in payers, SOL network fee check, swap sizing from the worst case output, Token-2022 transfer fee tokens behind `TOKEN_2022_TRANSFER_FEE_SUPPORT` (default off).
 - Portfolio batching (top 50 shown, 300 mint ceiling, no cache), public invoice payment-order rate limit (`PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN`, `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN`), execute `401` without credentials (guest proof is the `guestWallet` body field, mismatches get `404`), replace wallet stash bound to the user.
 - Landing page scanner removed; signed in visitors on `/login` are forwarded to the app.
-- Payment Request removal migration edited in place: duplicate confirmed payment stop (`23505`), unconfirmed request attempts deleted. If the earlier version of that file already ran anywhere, do not re-run it; use the checks in SUPABASE_RUNBOOK.md. Apply order: `20261229000000` then `20261230000000`.
+- Payment Request removal migration edited in place: duplicate confirmed payment stop (`23505`), only never-submitted request attempts deleted, in-flight payments kept (D-32, D-33). If the earlier version of that file already ran anywhere, do not re-run it; use the checks in SUPABASE_RUNBOOK.md. Apply order: `20261229000000` then `20261230000000`.
 
 Checks (2026-12-30): typecheck and lint exit 0; `npm test` 79 files passed and 2 skipped, 1232 tests passed and 34 skipped; build exit 0; `npm run pg:test` 44 passed; `config:check` exit 1 (expected without credentials).
 

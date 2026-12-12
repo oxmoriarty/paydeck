@@ -49,7 +49,6 @@ export async function POST(request: Request, ctx: { params: Promise<{ reference:
     const verdict = await checkPublicOrderLimits(store, publicOrderLimitsFromEnv(process.env), {
       invoiceReference: reference.data,
       ipHash: ip,
-      payerWallet: body.data.payerWallet,
     });
     if (!verdict.allowed) return tooMany(verdict.retryAfterSeconds);
   } catch (e) {

@@ -11,22 +11,34 @@ describe("public order limits", () => {
     expect(publicOrderLimitsFromEnv({ PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN: "0", PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN: "x" })).toEqual(L);
   });
 
-  it("limits per IP, per wallet and per invoice independently", async () => {
+  it("limits per IP and per invoice", async () => {
     const s = new MemoryAdminLimitStore();
-    for (let i = 0; i < 10; i++) expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip1", payerWallet: `w${i}` })).allowed).toBe(true);
-    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip1", payerWallet: "w99" })).allowed).toBe(false);
-    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip2", payerWallet: "w99" })).allowed).toBe(true);
-    for (let i = 0; i < 10; i++) await checkPublicOrderLimits(s, L, { invoiceReference: "r2", ipHash: "ip3", payerWallet: "wa" });
-    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r2", ipHash: "ip4", payerWallet: "wa" })).allowed).toBe(false);
+    for (let i = 0; i < 10; i++) expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip1" })).allowed).toBe(true);
+    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip1" })).allowed).toBe(false);
+    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r1", ipHash: "ip2" })).allowed).toBe(true);
     const tight = { perCaller: 10, perInvoice: 2 };
-    await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "a", payerWallet: "x1" });
-    await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "b", payerWallet: "x2" });
-    expect((await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "c", payerWallet: "x3" })).allowed).toBe(false);
+    await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "a" });
+    await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "b" });
+    expect((await checkPublicOrderLimits(s, tight, { invoiceReference: "r3", ipHash: "c" })).allowed).toBe(false);
   });
 
-  it("skips the IP bucket when no trusted IP is known and the wallet bucket when none is sent", async () => {
+  it("a caller over its own limit does not charge the invoice bucket", async () => {
     const s = new MemoryAdminLimitStore();
-    for (let i = 0; i < 30; i++) expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: null, payerWallet: `w${i}` })).allowed).toBe(true);
+    for (let i = 0; i < 500; i++) await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: "abuser" });
+    // 10 allowed requests were charged to the invoice, the other 490 were not: other payers still pass.
+    for (let i = 0; i < 100; i++) expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: `payer${i}` })).allowed).toBe(true);
+  });
+
+  it("has no wallet keyed bucket, so a third party cannot lock a payer out by naming their wallet", async () => {
+    const s = new MemoryAdminLimitStore();
+    // The attacker can only spend their own IP bucket. The victim, from another IP, is unaffected.
+    for (let i = 0; i < 50; i++) await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: `attacker${i % 3}` });
+    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: "victim" })).allowed).toBe(true);
+  });
+
+  it("skips the IP bucket when no trusted IP is known; only the invoice backstop applies", async () => {
+    const s = new MemoryAdminLimitStore();
+    for (let i = 0; i < 30; i++) expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: null })).allowed).toBe(true);
     expect((await checkRejectedFlood(s, null)).allowed).toBe(true);
   });
 
@@ -34,6 +46,6 @@ describe("public order limits", () => {
     const s = new MemoryAdminLimitStore();
     for (let i = 0; i < 70; i++) await checkRejectedFlood(s, "ipx");
     expect((await checkRejectedFlood(s, "ipx")).allowed).toBe(false);
-    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: "ipx", payerWallet: "w" })).allowed).toBe(true);
+    expect((await checkPublicOrderLimits(s, L, { invoiceReference: "r", ipHash: "ipx" })).allowed).toBe(true);
   });
 });

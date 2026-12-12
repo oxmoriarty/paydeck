@@ -467,16 +467,25 @@ drop function if exists public.request_json(public.payment_requests);
 drop trigger if exists payment_requests_recipient_snapshot on public.payment_requests;
 drop function if exists public.snapshot_request_recipient();
 
--- Delete the unconfirmed payment attempts that belonged to a removed request, with their events.
--- payment_events is append only, so its guard is lifted for this one statement and restored after.
--- Confirmed, refunded or admin reviewed payments are kept (they only lose the request reference).
-alter table public.payment_events disable trigger payment_events_append_only;
-delete from public.payments p
- where p.payment_request_id is not null
-   and p.payment_status <> 'confirmed'
-   and not exists (select 1 from public.refunds r where r.original_payment_id = p.id)
-   and not exists (select 1 from public.payment_review_decisions d where d.payment_id = p.id);
-alter table public.payment_events enable trigger payment_events_append_only;
+-- Delete only the payment attempts that belonged to a removed request and never reached the chain:
+-- status initiated, awaiting_signature, failed or expired, no transaction signature, no refund and no
+-- admin review decision. Everything else (submitted, confirming, requires_review, confirmed, anything
+-- with a signature) is kept and only loses the request reference when the column is dropped below.
+-- payment_events is append only, so its guard is lifted for this one delete. The disable, the delete and
+-- the enable run inside one DO block, which is a single statement: if the delete fails, the whole block
+-- rolls back, including the trigger change, so the guard can never be left disabled.
+do $$
+begin
+  alter table public.payment_events disable trigger payment_events_append_only;
+  delete from public.payments p
+   where p.payment_request_id is not null
+     and p.payment_status in ('initiated', 'awaiting_signature', 'failed', 'expired')
+     and p.transaction_signature is null
+     and not exists (select 1 from public.refunds r where r.original_payment_id = p.id)
+     and not exists (select 1 from public.payment_review_decisions d where d.payment_id = p.id);
+  alter table public.payment_events enable trigger payment_events_append_only;
+end;
+$$;
 
 -- Dropping the column also drops its foreign key and the indexes on it
 -- (payments_request_idx, payments_one_confirmed_per_request).
