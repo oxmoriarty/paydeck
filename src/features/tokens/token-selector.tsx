@@ -6,7 +6,6 @@ import { tokenAmountForUsdc } from "@/lib/payments/estimate";
 
 type Fiat = "NGN" | "USD" | "EUR";
 const CURRENCIES: Fiat[] = ["NGN", "USD", "EUR"];
-const STORAGE_KEY = "paydeck.currency";
 
 type Reason = { code: string; message: string };
 type Row = {
@@ -70,11 +69,17 @@ export function TokenSelector({
   const [checkNote, setCheckNote] = useState("");
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved && (CURRENCIES as string[]).includes(saved)) setCurrency(saved as Fiat);
-    }, 0);
-    return () => clearTimeout(t);
+    // The account's preferred currency is the source of truth (stored in the database, not the browser).
+    let live = true;
+    fetch("/api/account/preferences", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ currency?: string }>) : Promise.reject(new Error("failed"))))
+      .then((d) => {
+        if (live && d.currency && (CURRENCIES as string[]).includes(d.currency)) setCurrency(d.currency as Fiat);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -95,7 +100,11 @@ export function TokenSelector({
 
   const chooseCurrency = (value: string) => {
     if (!(CURRENCIES as string[]).includes(value)) return;
-    window.localStorage.setItem(STORAGE_KEY, value);
+    void fetch("/api/account/preferences", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ currency: value }),
+    }).catch(() => undefined);
     setData(null);
     setFailed(false);
     setSearch(null);

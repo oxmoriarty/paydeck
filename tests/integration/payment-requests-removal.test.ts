@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { INVOICE_STATUSES, invoiceTransitionAllowed } from "@/lib/invoices/types";
 import { as, createDb } from "./db-harness";
-import { IDS, newPayment, pgliteRpc, seedUsers } from "./payments-harness";
+import { IDS, newPayment, pgliteRpc, seedInvoice, seedUsers } from "./payments-harness";
 import { InvoiceStore } from "@/lib/invoices/store";
 import { addr, PAYER, RECIPIENT } from "../fixtures/solana";
 
@@ -22,7 +22,16 @@ describe("remove payment requests migration", () => {
       svc,
       `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, payment_request_id,
          input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status)
-       values ('pay_old_req', $1, $2, $3, $4, $5, 'm', 'p', 'o', 'p', 'initiated', 'unverified')`,
+       values ('pay_old_unpaid', $1, $2, $3, $4, $5, 'm', 'p', 'o', 'p', 'initiated', 'unverified')`,
+      [IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id],
+    );
+    await as(
+      db,
+      svc,
+      `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, payment_request_id,
+         input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status,
+         finalized_at, transaction_signature, output_usdc_value)
+       values ('pay_old_req', $1, $2, $3, $4, $5, 'm', 'p', 'o', 'p', 'confirmed', 'verified', now(), 'sig_old_req', 5)`,
       [IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id],
     );
     await db.exec(sqlOf(MIGRATION));
@@ -33,11 +42,61 @@ describe("remove payment requests migration", () => {
     expect(await q("select count(*)::text n from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and (p.proname like '%payment_request%' or p.proname in ('request_json', 'snapshot_request_recipient'))")).toBe("0");
     expect(await q("select count(*)::text n from pg_indexes where schemaname = 'public' and indexdef ilike '%payment_request%'")).toBe("0");
     expect(await q("select count(*)::text n from pg_policies where tablename = 'payment_requests'")).toBe("0");
+    expect(await q("select count(*)::text n from payments where reference = 'pay_old_unpaid'")).toBe("0");
     expect(await q("select count(*)::text n from payments where reference = 'pay_old_req'")).toBe("1");
     // Each of the redefined functions still works without the request branch.
     const store = new InvoiceStore(pgliteRpc(db));
     expect(await store.receipt("pay_old_req")).toMatchObject({ payment: { reference: "pay_old_req" }, invoice: null });
     expect(Object.keys((await store.receipt("pay_old_req")) ?? {})).not.toContain("payment_request");
+    await db.close();
+  });
+
+  it("deletes request data and the unconfirmed attempts linked to it without stopping, keeping confirmed payments", async () => {
+    const db = await createDb(MIGRATION);
+    await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
+    const req = await as<{ id: string }>(db, svc, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at) values ('req_x', $1, 5, 'USD', 'fiat', now() + interval '1 day') returning id", [IDS.recipient]);
+    const ins = (ref: string, status: string) =>
+      as(db, svc, `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, payment_request_id,
+         input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status, finalized_at, transaction_signature, output_usdc_value)
+       values ($1, $2, $3, $4, $5, $6, 'm', 'p', 'o', 'p', $7, 'verified', now(), 'sig_' || $1, 5)`, [ref, IDS.payer, PAYER, IDS.recipient, RECIPIENT, req[0].id, status]);
+    await ins("pay_unpaid", "awaiting_signature");
+    await ins("pay_paid", "confirmed");
+    await as(db, svc, "insert into payment_events (payment_id, event_type) select id, 'order_created' from payments where reference = 'pay_unpaid'");
+    await db.exec(sqlOf(MIGRATION));
+    const q = async (sql: string) => (await db.query<{ n: string }>(sql)).rows[0].n;
+    expect(await q("select count(*)::text n from payments where reference = 'pay_unpaid'")).toBe("0");
+    expect(await q("select count(*)::text n from payments where reference = 'pay_paid'")).toBe("1");
+    expect(await q("select count(*)::text n from payment_events")).toBe("0");
+    const trg = await q("select count(*)::text n from pg_trigger where tgname = 'payment_events_append_only' and tgenabled = 'O'");
+    expect(trg).toBe("1");
+    await db.close();
+  });
+
+  it("stops with a clear message and changes nothing when an invoice has more than one confirmed payment", async () => {
+    const db = await createDb(MIGRATION);
+    await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
+    const invoiceId = await seedInvoice(db, "inv_dup_1");
+    await seedInvoice(db, "inv_ok_1");
+    const ins = (ref: string) =>
+      as(db, svc, `insert into payments (reference, payer_user_id, payer_wallet_address, recipient_user_id, recipient_wallet_address, invoice_id,
+         input_mint, input_token_program, output_mint, output_token_program, payment_status, verification_status, finalized_at, transaction_signature, output_usdc_value)
+       values ($1, $2, $3, $4, $5, $6, 'm', 'p', 'o', 'p', 'confirmed', 'verified', now(), 'sig_' || $1, 5)`, [ref, IDS.payer, PAYER, IDS.recipient, RECIPIENT, invoiceId]);
+    await ins("pay_dup_a");
+    await ins("pay_dup_b");
+
+    const snapshot = async () => ({
+      payments: (await db.query("select reference, payment_status from payments order by reference")).rows,
+      tables: (await db.query("select table_name from information_schema.tables where table_schema = 'public' order by 1")).rows,
+      columns: (await db.query("select table_name, column_name from information_schema.columns where table_schema = 'public' order by 1, 2")).rows,
+      indexes: (await db.query("select indexname from pg_indexes where schemaname = 'public' order by 1")).rows,
+      funcs: (await db.query("select md5(string_agg(pg_get_functiondef(p.oid), '' order by p.oid::text)) as h from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'")).rows,
+    });
+    const before = await snapshot();
+    await expect(db.exec(sqlOf(MIGRATION))).rejects.toThrow(/more than one confirmed payment: inv_dup_1\./);
+    expect(await snapshot()).toEqual(before);
+    // The payment records were neither deleted nor rewritten, and the request table is still there.
+    expect(before.payments).toHaveLength(2);
+    expect(before.tables).toContainEqual({ table_name: "payment_requests" });
     await db.close();
   });
 

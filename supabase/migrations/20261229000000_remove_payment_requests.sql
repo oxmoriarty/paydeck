@@ -17,6 +17,32 @@
 -- and one confirmed payment per invoice. Underpaid cannot be topped up: only an open invoice accepts a payment.
 
 -- ---------------------------------------------------------------------------
+-- 0. The one safety stop. It runs first so that, whether the file is applied as one transaction or
+--    statement by statement, nothing has changed when it stops. Payment records are never deleted or
+--    rewritten to resolve a duplicate: a person must review them.
+-- ---------------------------------------------------------------------------
+
+do $$
+declare
+  v_refs text;
+begin
+  select string_agg(r.reference, ', ' order by r.reference) into v_refs
+    from (
+      select i.reference
+        from public.payments p
+        join public.invoices i on i.id = p.invoice_id
+       where p.payment_status = 'confirmed'
+       group by i.reference
+      having count(*) > 1
+    ) r;
+  if v_refs is not null then
+    raise exception 'cannot enforce one confirmed payment per invoice: invoices with more than one confirmed payment: %. No changes were made. Review these payments, then re-apply.', v_refs
+      using errcode = '23505';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- 1. Functions that mentioned payment requests, redefined without them
 -- ---------------------------------------------------------------------------
 
@@ -440,6 +466,17 @@ drop function if exists public.create_payment_request(jsonb);
 drop function if exists public.request_json(public.payment_requests);
 drop trigger if exists payment_requests_recipient_snapshot on public.payment_requests;
 drop function if exists public.snapshot_request_recipient();
+
+-- Delete the unconfirmed payment attempts that belonged to a removed request, with their events.
+-- payment_events is append only, so its guard is lifted for this one statement and restored after.
+-- Confirmed, refunded or admin reviewed payments are kept (they only lose the request reference).
+alter table public.payment_events disable trigger payment_events_append_only;
+delete from public.payments p
+ where p.payment_request_id is not null
+   and p.payment_status <> 'confirmed'
+   and not exists (select 1 from public.refunds r where r.original_payment_id = p.id)
+   and not exists (select 1 from public.payment_review_decisions d where d.payment_id = p.id);
+alter table public.payment_events enable trigger payment_events_append_only;
 
 -- Dropping the column also drops its foreign key and the indexes on it
 -- (payments_request_idx, payments_one_confirmed_per_request).
