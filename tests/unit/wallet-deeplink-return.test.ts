@@ -283,6 +283,32 @@ describe("return handling", () => {
     expect(stash.peek()).toBeNull();
   });
 
+  it("a stash belonging to another user (or to nobody) is discarded for the signed in user", () => {
+    const storage = memoryStorage();
+    const stash = createProofStash(storage);
+    const proof = { challengeId: "c", nonce: "n", signature: "s" };
+    stash.put(proof, "user-a");
+    expect(stash.peek("user-b")).toBeNull();
+    expect(storage.length).toBe(0); // discarded, not just hidden
+    stash.put(proof, "user-a");
+    expect(stash.take("user-a")?.signature).toBe("s");
+    stash.put(proof); // unbound
+    expect(stash.take("user-a")).toBeNull();
+  });
+
+  it("replace-new refuses a first signature collected by a different user", async () => {
+    const s = setup("replace-new");
+    const calls: { path: string; body: unknown }[] = [];
+    const t = await toSigned(s, calls);
+    s.stash.put({ challengeId: "c", nonce: "n", signature: "s" }, "user-a");
+    const outcome = processReturn({ search: t.signReturn, origin: ORIGIN, store: s.store });
+    if (outcome.kind !== "signed") throw new Error("x");
+    outcome.flow.context = { ...outcome.flow.context, ownerId: "user-b" };
+    expect((await completeSign({ outcome, post: poster(calls), stash: s.stash })).kind).toBe("error");
+    expect(calls.some((c) => c.path === "/api/wallet/replace")).toBe(false);
+    expect(s.stash.peek()).toBeNull();
+  });
+
   it("never puts secrets in the connect URL", () => {
     const s = setup();
     const rec = JSON.parse((s.storage.getItem(s.storage.key(0)!))!) as { dappSecretKey: string };

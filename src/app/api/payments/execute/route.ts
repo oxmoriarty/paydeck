@@ -9,6 +9,12 @@ import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { logError } from "@/lib/log";
 
+/** Guest proof is a wallet address sent as `guestWallet`. Only the shape is checked here. The payment decides whether it matches. */
+function hasGuestProof(body: unknown): boolean {
+  const v = typeof body === "object" && body !== null ? (body as { guestWallet?: unknown }).guestWallet : undefined;
+  return typeof v === "string" && v.length > 0;
+}
+
 /** Forwards the signed transaction to Jupiter /execute. The response is evidence, never settlement. */
 export async function POST(request: Request) {
   const env = serverEnv();
@@ -16,10 +22,15 @@ export async function POST(request: Request) {
   // Guest invoice payments have no account. They are authorized by the unguessable reference, the order
   // binding and the payer wallet signature, and are rate limited by network address.
   const user = await currentUser();
+  const raw = await request.json().catch(() => null);
+  // Credentials are checked before any lookup. No session and no guest proof at all is 401 for every
+  // reference, so the answer reveals nothing about which payments exist. Credentials that do not match
+  // the payment get the uniform 404 from the service.
+  if (!user && !hasGuestProof(raw)) return errors.unauthorized();
   const subject = user?.id ?? `ip:${hashIp(env.RATE_LIMIT_SECRET, clientIp(request.headers))}`;
   if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.paymentExecute, subject }]))) return errors.rateLimited();
 
-  const parsed = executeRequestSchema.safeParse(await request.json().catch(() => null));
+  const parsed = executeRequestSchema.safeParse(raw);
   if (!parsed.success) return errors.badRequest();
 
   try {

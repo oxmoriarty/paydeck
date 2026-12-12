@@ -7,28 +7,35 @@ const amountBaseUnits = z.string().regex(/^[1-9]\d{0,38}$/);
 
 export const recipientReferenceSchema = z.string().regex(/^rcp_[A-Za-z0-9_-]{20,300}\.[A-Za-z0-9_-]{20,64}$/);
 export const invoiceReferenceSchema = z.string().regex(/^inv_[A-Za-z0-9_-]{20,40}$/);
-export const requestReferenceSchema = z.string().regex(/^req_[A-Za-z0-9_-]{20,40}$/);
 
-/** Exactly one target. The client never sends a wallet address for the recipient. */
+/**
+ * Exactly one target. The client never sends a wallet address for the recipient. `inputAmountBaseUnits` is
+ * required for a username payment. For an invoice it is ignored: the server calculates the input from the invoice.
+ */
 export const orderRequestSchema = z
   .object({
     recipientReference: recipientReferenceSchema.nullish(),
     invoiceReference: invoiceReferenceSchema.nullish(),
-    paymentRequestReference: requestReferenceSchema.nullish(),
     inputMint: walletAddressSchema,
-    inputAmountBaseUnits: amountBaseUnits,
+    inputAmountBaseUnits: amountBaseUnits.optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()
-  .refine((v) => [v.recipientReference, v.invoiceReference, v.paymentRequestReference].filter(Boolean).length === 1, {
+  .refine((v) => [v.recipientReference, v.invoiceReference].filter(Boolean).length === 1, {
     message: "Provide exactly one target.",
-  });
+  })
+  .refine((v) => !v.recipientReference || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." });
 
+/**
+ * Guest invoice checkout. The guest names only their own wallet. The mint (when present) must be USDC,
+ * which the service checks. The amount is accepted for compatibility with the wallet app return flow and
+ * is ignored: the amount, recipient, currency and tolerance always come from the invoice. Any other field is refused.
+ */
 export const guestInvoiceOrderSchema = z
   .object({
     payerWallet: walletAddressSchema,
-    inputMint: walletAddressSchema,
-    inputAmountBaseUnits: amountBaseUnits,
+    inputMint: walletAddressSchema.optional(),
+    inputAmountBaseUnits: amountBaseUnits.optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
@@ -40,6 +47,8 @@ export const executeRequestSchema = z.object({
   requestId: z.string().min(1).max(200),
   signedTransaction: z.string().min(1).max(6000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
   idempotencyKey: idempotencyKeySchema,
+  /** Guest proof: the payer wallet of a guest order. Only guest checkouts send it. A signed in payer does not. */
+  guestWallet: walletAddressSchema.optional(),
 });
 
 export const createInvoiceSchema = z
@@ -52,24 +61,6 @@ export const createInvoiceSchema = z
     draft: z.boolean().optional(),
   })
   .strict();
-
-export const createRequestSchema = z
-  .object({
-    payerUsername: usernameSchema.nullish(),
-    amountMode: z.enum(["fiat", "token"]),
-    /** Fiat code, or "USDC" for the legacy USDC request. Ignored when `tokenMint` is set (the symbol comes from CoinGecko). */
-    currency: z.enum(["NGN", "USD", "EUR", "USDC"]).optional(),
-    /** Token requests only. The requested token. Eligibility and price come from CoinGecko on the server. */
-    tokenMint: walletAddressSchema.optional(),
-    /** Major units. Token requests may use up to the token's decimals (checked on the server). */
-    amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,18})?$/),
-    description: z.string().trim().max(280).nullish(),
-    expiry: z.enum(["15m", "1h", "24h", "7d"]).optional(),
-  })
-  .strict()
-  .refine((v) => (v.amountMode === "token" ? v.tokenMint !== undefined || v.currency === "USDC" : v.currency !== undefined && v.currency !== "USDC" && v.tokenMint === undefined), {
-    message: "Provide a fiat currency, or for a token request a token mint.",
-  });
 
 export const upgradeSchema = z.object({ businessName: z.string().trim().min(1).max(120) }).strict();
 

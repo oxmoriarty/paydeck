@@ -14,7 +14,7 @@ A universal, non-custodial Solana payment application for personal and merchant 
 ## 2. Account types
 
 One account supports one of two account types:
-- **Personal:** send, receive, request, scan QR, generate a permanent receive QR, view payment activity.
+- **Personal:** send, receive, scan QR, generate a permanent receive QR, view payment activity.
 - **Merchant:** all personal capabilities plus business profile, invoice creation, invoice links/QRs, sales dashboard, payment records, and merchant-initiated refunds.
 
 A Personal account can upgrade to Merchant without creating a second account. All accounts have a unique username and one connected wallet. That wallet is also the USDC settlement wallet; there is no separate settlement wallet.
@@ -57,19 +57,13 @@ Payer enters a username or scans an app QR, enters an amount in a supported curr
 
 Payments may be denominated in fiat or token quantity. Fiat is the default amount-entry mode.
 
-## 6. Payment requests
+## 6. Normal Pay and Merchant Invoices
 
-A user can request payment from another person using:
-- recipient username,
-- amount,
-- currency (fiat or token; fiat default),
-- optional description,
-- expiry,
-- unique request reference.
+Paydeck has two ways to pay. Normal Pay: a signed-in payer pays a Paydeck user by username or QR. Merchant Invoices: a Merchant creates an invoice and any payer (including a guest) pays it. There is no separate payment request feature.
 
-Expiry choices: 15 minutes, 1 hour, 24 hours, or 7 days. Default: 24 hours.
+Payer rules added with the approved decisions (D-23 to D-31): a signed in payer who pays in USDC sends a direct USDC transfer (no swap, no route checks), and the payer's SOL balance must cover the network fee and any recipient account rent or the order is refused. Swap payments for invoices are sized so that the worst case output after slippage still meets the invoice minimum. Token-2022 tokens that charge a transfer fee are unsupported unless the server setting `TOKEN_2022_TRANSFER_FEE_SUPPORT` is turned on after a live test. Each account has a preferred display currency (NGN, USD or EUR, default USD) used for estimates across the app; USDC amounts stay exact and primary. The wallet portfolio shows the top 50 tokens by value (up to 300 mints priced per load) with the rest behind "show more". The public landing page has no scanner and asks for no camera access.
 
-Requests are records and payment instructions; they do not move funds until the payer explicitly completes a payment.
+Invoice rules: Merchants only (a Personal account cannot create or manage invoices); expiry 15 minutes, 1 hour or 24 hours, default 15 minutes; one successful transaction per invoice, no partial payments, no top-up of an Underpaid invoice; overpayment is accepted and the received amount and excess are recorded; the recipient wallet is a snapshot that cannot change; the minimum acceptable USDC is `ceil(target * (10000 - bps) / 10000)` with `INVOICE_SETTLEMENT_TOLERANCE_BPS` an integer 0 to 100 (default 50). Refunds are a separate merchant-signed USDC transaction that references the original payment.
 
 ## 7. Merchant profiles and invoices
 
@@ -103,17 +97,24 @@ A successful transaction consumes the invoice, including an Underpaid transactio
 
 ## 8. Guest invoice checkout
 
-Guest checkout is available only for merchant invoices.
-- Guest does not need an app account, email, username, or profile.
-- Guest connects a normal external Solana wallet.
-- The invoice reference resolves server-side to the invoice and merchant's verified wallet.
-- Guest selects an eligible token, reviews the payment, signs, and submits.
-- Jupiter routes the swap to USDC and sends output directly to the merchant wallet.
-- Backend independently verifies the transaction and updates the invoice.
-- Guest may see a payment confirmation.
-- Guest cannot access dashboards/history, create invoices/requests, or send username-based P2P payments.
+Guest checkout is the only exception to "log in to use Paydeck", and it applies only to a valid merchant invoice.
+- A signed out visitor on `/i/<reference>` (link or QR) sees two options: **Pay as guest** and **Login / Sign up**. Login / Sign up returns to that same invoice (not the dashboard) and gives the full multi-token checkout.
+- Guest does not need an app account, email, username, or profile. No account is created and no wallet is linked to anything.
+- Guest connects a normal external Solana wallet. The wallet signs.
+- Guest pays in **USDC only**, as a direct SPL transfer built on the server. There is no swap and Jupiter is not called.
+- The invoice reference is the only identifier in the URL and is unguessable. The server resolves the invoice and its immutable recipient wallet snapshot. The guest cannot change the recipient, amount, currency, identity, tolerance or status.
+- Before signing, the guest sees the merchant name, the recipient wallet and the exact amount.
+- The server checks that the invoice is payable (exists, not expired, cancelled or paid) and that the guest wallet holds enough spendable USDC.
+- Submission and verification use the same engine as account payments: idempotency, duplicate-signature protection, finalized on-chain verification before Paid.
+- After success the guest sees a confirmation and can open a secure receipt link. An optional "Create a Paydeck account" link does not interrupt the payment and never links the guest wallet automatically.
+- Guest cannot access dashboards or history, create invoices, use Normal Pay, username payments (`/u/<username>`), personal QR destinations or invoice management. All of these require login.
+- Unknown, malformed, draft, expired, cancelled, paid, underpaid and processing invoices show one identical "not available" state, so references cannot be enumerated.
 
-The invoice reference is unique and bound to the merchant's verified wallet. Never trust a destination address supplied by the guest client.
+The invoice reference is unique and bound to the merchant's verified wallet. Never trust a destination address or amount supplied by the guest client.
+
+## 8a. Return after login or signup
+
+An unauthenticated visitor on a protected page is sent to login with a validated `next` destination and returns to exactly that page after login or signup (email confirmation included). Destinations are an allowlist of internal paths (`/app/**`, `/i/<invoice>`, `/u/<username>`, `/receipt/<payment>`) with a few safe query keys. Absolute, protocol-relative, backslash, encoded and unknown destinations fall back to `/app`. After auth the destination page reads fresh server data. No quote, order or unsigned transaction survives login.
 
 ## 9. QR codes and payment links
 

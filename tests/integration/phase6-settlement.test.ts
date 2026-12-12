@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
 import { JupiterError } from "@/lib/jupiter/client";
-import { createPaymentRequest } from "@/lib/invoices/service";
 import { evaluateSettlement } from "@/lib/invoices/settlement";
 import { InvoiceStore } from "@/lib/invoices/store";
 import { MarketService } from "@/lib/market/service";
@@ -54,23 +53,17 @@ async function invoiceFor(target: number, minimum: number, bps: number | null) {
   return inv;
 }
 
-async function paymentFor(target: { invoiceId?: string; requestId?: string }, required?: { target: number; minimum: number }) {
+async function paymentFor(target: { invoiceId?: string }, required?: { target: number; minimum: number }) {
   const ref = `pay_p6_${++n}`;
   const body = {
     ...newPayment({ reference: ref, recipient_wallet_address: RECIPIENT }),
     invoice_id: target.invoiceId ?? null,
-    payment_request_id: target.requestId ?? null,
     required_target_usdc_base_units: required ? String(required.target) : null,
     required_minimum_usdc_base_units: required ? String(required.minimum) : null,
   };
   const created = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify(body)]);
   expect(created[0].r.rejected).toBeUndefined();
   return forceSubmitted(ref);
-}
-
-async function requestFor(amount = "1.000000") {
-  const req = ok(await createPaymentRequest({ store: invoices }, { requesterUserId: IDS.recipient, payerUsername: null, amountMode: "token", currency: "USDC", amount, description: null })).request;
-  return req;
 }
 
 describe("invoice settlement with the 50 bps tolerance (SQL)", () => {
@@ -125,43 +118,21 @@ describe("invoice settlement with the 50 bps tolerance (SQL)", () => {
   });
 });
 
-describe("payment request settlement (SQL)", () => {
-  it("applies the minimum to requests: exact is Paid and evidence is recorded with zero tolerance", async () => {
-    const req = await requestFor();
-    const ref = await paymentFor({ requestId: req.id }, { target: 1_000_000, minimum: 1_000_000 });
+describe("invoice settlement edge cases (SQL)", () => {
+  it("an invoice is never expired while its payment is in flight, so a late settlement still marks it Paid", async () => {
+    const inv = await invoiceFor(1_000_000, 995_000, 50);
+    const ref = await paymentFor({ invoiceId: inv.id });
+    await db.query("update invoices set expires_at = now() - interval '1 minute' where id = $1", [inv.id]);
+    expect((await invoices.getInvoice(inv.reference))?.status).toBe("processing");
     const r = await store.settle(ref, 1_000_000n);
     expect(r).toMatchObject({ outcome: "settled", settlement_result: "paid" });
-    expect(r?.settlement).toMatchObject({ target_kind: "request", tolerance_bps: 0, minimum_usdc: "1000000", expected_usdc: "1000000" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
+    expect((await invoices.getInvoice(inv.reference))?.status).toBe("paid");
   });
 
-  it("a request is never expired while its payment is in flight, so a late settlement still marks it Paid", async () => {
-    const req = await requestFor();
-    const ref = await paymentFor({ requestId: req.id }, { target: 1_000_000, minimum: 1_000_000 });
-    await db.query("update payment_requests set expires_at = now() - interval '1 minute' where id = $1", [req.id]);
-    expect((await invoices.getRequest(req.reference))?.status).toBe("pending");
-    const r = await store.settle(ref, 1_000_000n);
-    expect(r).toMatchObject({ outcome: "settled", settlement_result: "paid" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
-  });
-
-  it("a request settled below its minimum is Underpaid, not Paid, and cannot be paid again", async () => {
-    const req = await requestFor();
-    const ref = await paymentFor({ requestId: req.id }, { target: 1_000_000, minimum: 1_000_000 });
-    const r = await store.settle(ref, 999_999n);
-    expect(r).toMatchObject({ outcome: "settled", settlement_result: "underpaid" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("underpaid");
-    const again = await as<{ r: { rejected?: string } }>(db, svc, "select public.create_payment($1::jsonb) as r", [JSON.stringify({ ...newPayment({ reference: `pay_again_${++n}`, recipient_wallet_address: RECIPIENT }), payment_request_id: req.id })]);
-    expect(again[0].r.rejected).toBe("request_unavailable");
-  });
-
-  it("a request payment without a server fixed minimum goes to review, never Paid", async () => {
-    const req = await requestFor();
-    const ref = await paymentFor({ requestId: req.id });
-    const r = await store.settle(ref, 5_000_000n);
-    expect(r?.outcome).toBe("minimum_unknown");
-    expect(r?.payment).toMatchObject({ payment_status: "requires_review", failure_code: "verification_minimum_unknown" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("pending");
+  it("settlement evidence names the invoice as its target kind", async () => {
+    const inv = await invoiceFor(1_000_000, 995_000, 50);
+    const r = await store.settle(await paymentFor({ invoiceId: inv.id }), 1_000_000n);
+    expect((r?.settlement as { target_kind: string }).target_kind).toBe("invoice");
   });
 
   it("only the service role can call settle_payment, and amounts only come from its argument", async () => {
@@ -171,7 +142,7 @@ describe("payment request settlement (SQL)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Service level: the verified on-chain amount drives settlement for requests and invoices
+// Service level: the verified on-chain amount drives invoice settlement
 // ---------------------------------------------------------------------------
 
 let rpc: FakeRpc;
@@ -199,8 +170,7 @@ function freshDeps() {
     },
     market: new MarketService({
       client: {
-        tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL })], [token(WSOL)]),
-        topSolanaPools: async () => poolsResponse([]),
+        tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL, price: "50" })], [token(WSOL)]),
         exchangeRates: async () => ({ data: { rates: {} } }) as never,
       },
       fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
@@ -214,8 +184,8 @@ const sign = (tx: string) => {
   return bytes.toString("base64");
 };
 
-async function placeRequestPayment(minimum: bigint) {
-  const req = await requestFor("5.000000");
+async function placeInvoicePayment(minimum: bigint) {
+  const req = await invoiceFor(5_000_000, Number(minimum), 0);
   const order = ok(
     await createOrder(deps, {
       payer: { userId: IDS.payer, wallet: PAYER },
@@ -223,7 +193,7 @@ async function placeRequestPayment(minimum: bigint) {
       inputMint: WSOL,
       inputAmountBaseUnits: 100_000_000n,
       idempotencyKey: key(),
-      paymentRequestId: req.id,
+      invoiceId: req.id,
       requirement: { targetUsdcBaseUnits: 5_000_000n, minimumUsdcBaseUnits: minimum },
     }),
   );
@@ -232,10 +202,10 @@ async function placeRequestPayment(minimum: bigint) {
 const submit = (order: { payment: { reference: string }; transaction: string | null; requestId: string | null }) =>
   executePayment(deps, { userId: IDS.payer, reference: order.payment.reference, requestId: order.requestId as string, signedTransaction: sign(order.transaction as string), idempotencyKey: key() });
 
-describe("request payments use verified on-chain USDC", () => {
+describe("invoice payments use verified on-chain USDC", () => {
   it("stores the minimum from the server requirement and settles from the measured amount, not Jupiter's", async () => {
     freshDeps();
-    const { req, order } = await placeRequestPayment(5_000_000n);
+    const { req, order } = await placeInvoicePayment(5_000_000n);
     const stored = await db.query<{ t: string; m: string }>("select required_target_usdc_base_units::text as t, required_minimum_usdc_base_units::text as m from payments where reference = $1", [order.payment.reference]);
     expect(stored.rows[0]).toEqual({ t: "5000000", m: "5000000" });
     execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG, totalOutputAmount: "9999999999" } });
@@ -243,62 +213,62 @@ describe("request payments use verified on-chain USDC", () => {
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "4999999" }));
     const r = ok(await reconcilePayment(deps, order.payment.reference));
     expect(r.payment).toMatchObject({ status: "confirmed", receivedUsdcBaseUnits: "4999999" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("underpaid");
+    expect((await invoices.getInvoice(req.reference))?.status).toBe("underpaid");
   });
 
-  it("an exact on-chain amount marks the request paid and stores verification evidence", async () => {
+  it("an exact on-chain amount marks the invoice paid and stores verification evidence", async () => {
     freshDeps();
-    const { req, order } = await placeRequestPayment(5_000_000n);
+    const { req, order } = await placeInvoicePayment(5_000_000n);
     execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG } });
     await submit(order);
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "5000000" }));
     ok(await reconcilePayment(deps, order.payment.reference));
-    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
+    expect((await invoices.getInvoice(req.reference))?.status).toBe("paid");
     const ev = await db.query<{ settlement_evidence: { verification: { evidence: Record<string, string> } } }>("select settlement_evidence from payments where reference = $1", [order.payment.reference]);
     expect(ev.rows[0].settlement_evidence.verification.evidence).toMatchObject({ usdcReceived: "5000000", swapInput: "100000000", feeLamports: "5000", usdcMint: USDC });
   });
 
   it("an ambiguous execute response is reconciled from the chain and still gets the minimum check", async () => {
     freshDeps();
-    const { req, order } = await placeRequestPayment(5_000_000n);
+    const { req, order } = await placeInvoicePayment(5_000_000n);
     execute.mockRejectedValueOnce(new JupiterError("timeout"));
     expect(ok(await submit(order)).payment.status).toBe("confirming");
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "4000000" }));
     expect(ok(await reconcilePayment(deps, order.payment.reference)).payment).toMatchObject({ status: "confirmed", receivedUsdcBaseUnits: "4000000" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("underpaid");
+    expect((await invoices.getInvoice(req.reference))?.status).toBe("underpaid");
   });
 
   it("missing transaction data goes to Requires Review, not Paid, and settles once complete evidence exists", async () => {
     freshDeps();
-    const { req, order } = await placeRequestPayment(5_000_000n);
+    const { req, order } = await placeInvoicePayment(5_000_000n);
     execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG } });
     await submit(order);
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "5000000", omit: ["fee"] }));
     const r = ok(await reconcilePayment(deps, order.payment.reference));
     expect(r.payment.status).toBe("requires_review");
     expect((await store.get(order.payment.reference))?.failure_code).toBe("verification_insufficient_missing_fee");
-    expect((await invoices.getRequest(req.reference))?.status).toBe("pending");
+    expect((await invoices.getInvoice(req.reference))?.status).toBe("processing");
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "5000000" }));
     expect(ok(await reconcilePayment(deps, order.payment.reference)).payment.status).toBe("confirmed");
   });
 
   it("a swap input above the order's authorized amount is never Paid", async () => {
     freshDeps();
-    const { req, order } = await placeRequestPayment(5_000_000n);
+    const { req, order } = await placeInvoicePayment(5_000_000n);
     execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG } });
     await submit(order);
     rpc.finalize(SIG, await finalizedTx({ signature: SIG, usdcAfter: "5000000", swapLamports: 900_000_000 }));
     const r = ok(await reconcilePayment(deps, order.payment.reference));
     expect(r.payment).toMatchObject({ status: "requires_review", verification: "mismatch" });
     expect((await store.get(order.payment.reference))?.failure_code).toBe("verification_input_exceeds_authorized");
-    expect((await invoices.getRequest(req.reference))?.status).toBe("pending");
+    expect((await invoices.getInvoice(req.reference))?.status).toBe("processing");
   });
 
   it("a duplicate signature cannot be attached to a second payment", async () => {
     freshDeps();
-    const a = await placeRequestPayment(5_000_000n);
+    const a = await placeInvoicePayment(5_000_000n);
     await submit(a.order);
-    const b = await placeRequestPayment(5_000_000n);
+    const b = await placeInvoicePayment(5_000_000n);
     await expect(store.recordSubmission(b.order.payment.reference, SIG)).rejects.toMatchObject({ code: "unique_violation" });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatMinor, parseMinor } from "@/lib/invoices/currency";
-import { computeSettlement, minimumFor, parseToleranceBps, usdcToBaseUnits } from "@/lib/invoices/settlement";
-import { toPublicInvoice, toRequestView, type InvoiceRow, type PaymentRequestRow } from "@/lib/invoices/types";
+import { computeSettlement, minimumFor, parseToleranceBps } from "@/lib/invoices/settlement";
+import { toPublicInvoice, type InvoiceRow } from "@/lib/invoices/types";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import { FxUnavailableError, type UsdRates } from "@/lib/market/fx";
 import { issueRecipientReference, verifyRecipientReference } from "@/lib/payments/recipient-ref";
@@ -66,11 +66,6 @@ describe("settlement target and minimum (D-06 conservative defaults)", () => {
   it("refuses stale rates instead of guessing", () => {
     expect(() => computeSettlement(100n, "USD", rates, NOW + 10 * 60_000, 0)).toThrow(FxUnavailableError);
   });
-  it("keeps USDC request amounts exact", () => {
-    expect(usdcToBaseUnits("12.5")).toBe(12_500_000n);
-    expect(usdcToBaseUnits("0.0000001")).toBeNull();
-    expect(usdcToBaseUnits("0")).toBeNull();
-  });
 });
 
 describe("recipient reference", () => {
@@ -125,23 +120,13 @@ describe("projections and access", () => {
     expect(text).not.toContain("WalletSecretAddress");
     expect(text).not.toContain("internal-id");
     expect(text).not.toContain("shop\"");
-    expect(v).toMatchObject({ merchantName: "Shop Ltd", payable: true, statusLabel: "Awaiting payment" });
+    expect(v).toMatchObject({ merchantName: "Shop Ltd", payable: true, statusLabel: "Awaiting Payment" });
   });
   it("shows an unexpired-in-db but past-expiry open invoice as Expired and not payable", () => {
     expect(toPublicInvoice({ ...inv, expires_at: new Date(NOW - 1).toISOString() }, NOW)).toMatchObject({ status: "expired", payable: false });
   });
   it("only an open invoice is payable", () => {
     for (const s of ["processing", "paid", "underpaid", "cancelled", "expired", "draft"] as const) expect(toPublicInvoice({ ...inv, status: s }, NOW).payable).toBe(false);
-  });
-  it("request view omits the wallet and ids", () => {
-    const r: PaymentRequestRow = {
-      id: "i", reference: "req_x", requester_user_id: "u", payer_username: null, amount_value: "12.500000000000000000", currency_code: "USD",
-      amount_mode: "fiat", description: null, expires_at: new Date(NOW + 1000).toISOString(), status: "pending", created_at: "",
-      requester_username: "alice", requester_display_name: null, requester_wallet: "WalletSecretAddress",
-    };
-    const v = toRequestView(r, NOW);
-    expect(JSON.stringify(v)).not.toContain("WalletSecretAddress");
-    expect(v.amount).toBe("12.5");
   });
   it("guest payments are readable by reference, account payments only by participants", () => {
     expect(canView({ payer_user_id: null, recipient_user_id: "m" }, null)).toBe(true);

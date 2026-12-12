@@ -2,13 +2,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { JupiterError, type ExecuteOutcome, type JupiterClient } from "../jupiter/client";
 import { evaluateEligibility, REASON_TEXT, type RejectionCode } from "../market/eligibility";
 import type { MarketService } from "../market/service";
-import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../solana/mint-policy";
+import { hasTransferFeeExtension, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../solana/mint-policy";
+import { effectiveTransferFee, grossAmountForNet, transferFeeOf, type TransferFee } from "../solana/transfer-fee";
 import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } from "../solana/transaction";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
-import { ORDER_REJECTION_TEXT, validateOrder } from "./order";
-import { buildQuote, type QuoteBreakdown } from "./quote";
+import { FRESH_MAX_MS } from "../market/config";
+import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
+import { calculateInvoiceInput, netExpectedUsdc, worstCaseOutput } from "./invoice-calc";
+import { ORDER_REJECTION_TEXT, validateOrder, type OrderRejection } from "./order";
+import { buildQuote, type InvoiceQuote, type QuoteBreakdown } from "./quote";
 import { backoffSeconds, MAX_RECONCILE_ATTEMPTS, RECONCILE_LEASE_SECONDS, type AttemptTrigger, type TemporaryReason } from "./retry-policy";
 import { StoreError, type PaymentStore } from "./store";
 import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
@@ -19,17 +23,38 @@ export interface PaymentDeps {
   jupiter: Pick<JupiterClient, "getOrder" | "execute">;
   rpc: SolanaRpc;
   market: Pick<MarketService, "checkEligibility">;
+  /** Payer spendable and frozen balance for a mint (RPC). When set, an insufficient balance rejects the order server side. */
+  balanceOf?: (wallet: string, mint: string) => Promise<{ spendable: bigint; frozen: bigint }>;
   config: {
     usdcMint: string;
     usdcTokenProgram: string;
     /** Product cap on how long an order may wait for a signature. Not a Jupiter lifetime. */
     orderExpirySeconds: number;
+    /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: a token with a transfer fee is rejected as unsupported. */
+    transferFeeSupport?: boolean;
   };
   now?: () => number;
 }
 
-export type Failure = { ok: false; status: number; error: string; message: string; reasons?: { code: string; message: string }[] };
-const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"]): Failure => ({ ok: false, status, error, message, reasons });
+export { DIRECT_ROUTER };
+
+export type Failure = {
+  ok: false;
+  status: number;
+  error: string;
+  message: string;
+  reasons?: { code: string; message: string }[];
+  /** Base unit strings that help the payer act (for example the input an invoice needs). Never secrets. */
+  detail?: Record<string, string>;
+};
+const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"], detail?: Failure["detail"]): Failure => ({ ok: false, status, error, message, reasons, detail });
+
+/** Thrown inside the invoice quote loop so a rejected order stops the search with its reason. */
+class OrderRejected extends Error {
+  constructor(public reason: OrderRejection) {
+    super(reason);
+  }
+}
 
 /** Client safe projection. Never includes the order transaction, evidence or internal ids. */
 export interface PaymentView {
@@ -71,7 +96,7 @@ export const newReference = () => `pay_${randomBytes(18).toString("base64url")}`
 // Order creation
 // ---------------------------------------------------------------------------
 
-/** A payment that must deliver at least `minimumUsdcBaseUnits` (an invoice or a payment request). */
+/** A payment that must deliver at least `minimumUsdcBaseUnits` (an invoice). */
 export interface Requirement {
   minimumUsdcBaseUnits: bigint;
   targetUsdcBaseUnits: bigint;
@@ -83,11 +108,14 @@ export interface CreateOrderInput {
   /** Resolved server side from the verified wallet table. Never taken from the client. */
   recipient: { userId: string; wallet: string };
   inputMint: string;
-  inputAmountBaseUnits: bigint;
+  /**
+   * Payer chosen input amount. Required for a plain payment. IGNORED when `requirement` is set: an invoice
+   * order always calculates the input on the server from the invoice minimum (see invoice-calc.ts).
+   */
+  inputAmountBaseUnits?: bigint;
   idempotencyKey: string;
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
-  paymentRequestId?: string;
   requirement?: Requirement;
 }
 
@@ -99,7 +127,7 @@ export interface OrderCreated {
   transaction: string | null;
   requestId: string | null;
   quote: QuoteBreakdown | null;
-  /** Present for invoice and request orders. */
+  /** Present for invoice orders. */
   requirement?: RequirementCheck;
 }
 
@@ -113,13 +141,18 @@ export interface RequirementCheck {
 }
 
 export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
-  const { store, config } = deps;
+  const { store } = deps;
+  // Swap orders need an account. Guest checkout is a separate USDC only direct transfer (guest-invoice.ts).
+  if (input.payer.userId === null) return fail(401, "unauthorized", "Sign in to continue.");
   if (input.recipient.wallet === input.payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
-  if (input.inputMint === config.usdcMint) return fail(422, "unsupported_token", "Paying with USDC is not supported yet.");
+
+  if (!input.requirement && (input.inputAmountBaseUnits === undefined || input.inputAmountBaseUnits <= 0n)) {
+    return fail(422, "amount_required", "Enter an amount to send.");
+  }
 
   const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
   const hash = sha256(
-    JSON.stringify([input.recipient.wallet, input.inputMint, input.inputAmountBaseUnits.toString(), input.invoiceId ?? null, input.paymentRequestId ?? null]),
+    JSON.stringify([input.recipient.wallet, input.inputMint, input.requirement ? "calculated" : (input.inputAmountBaseUnits ?? 0n).toString(), input.invoiceId ?? null]),
   );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
   if (!claim.created) {
@@ -159,23 +192,144 @@ function isExpired(deps: PaymentDeps, p: PaymentRow): boolean {
   return p.order_expires_at !== null && Date.parse(p.order_expires_at) <= nowOf(deps);
 }
 
+function jupiterFailure(e: unknown): Failure | null {
+  if (e instanceof OrderRejected) return fail(422, `order_${e.reason}`, ORDER_REJECTION_TEXT[e.reason]);
+  if (e instanceof JupiterError) {
+    if (e.code === "rate_limited") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
+    return fail(503, "route_unavailable", "A quote is unavailable right now. Try again shortly.");
+  }
+  return null;
+}
+
+/**
+ * A signed in payer paying in USDC: a direct transfer, no Jupiter, no market, route, liquidity or price impact checks.
+ * An invoice is paid in full (the invoice's USDC amount, not the lower minimum). The payment is still settled only
+ * after independent verification of the finalized transaction, like every other payment.
+ */
+async function buildDirectOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
+  const { store, config } = deps;
+  const invoiceReq = input.requirement;
+  const amount = invoiceReq ? invoiceReq.targetUsdcBaseUnits : (input.inputAmountBaseUnits as bigint);
+  if (amount <= 0n || amount > 0xffff_ffff_ffff_ffffn) return fail(422, "amount_invalid", "The amount is not valid.");
+  const prepared = await prepareDirectUsdcTransfer(deps, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount });
+  if (!prepared.ok) return prepared;
+
+  const requestId = `direct_${randomBytes(15).toString("base64url")}`;
+  const expiresAt = new Date(nowOf(deps) + config.orderExpirySeconds * 1000);
+  const quote: QuoteBreakdown = invoiceReq
+    ? {
+        ...prepared.quote,
+        invoice: {
+          targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+          minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+          netExpectedUsdcBaseUnits: amount.toString(),
+          worstCaseUsdcBaseUnits: amount.toString(),
+          spendableBaseUnits: null,
+          inputDecimals: 6,
+          estimateInputBaseUnits: amount.toString(),
+          quotesUsed: 0,
+        },
+      }
+    : prepared.quote;
+  let payment: PaymentRow;
+  try {
+    payment = await store.createPayment({
+      reference: newReference(),
+      payer_user_id: input.payer.userId,
+      payer_wallet_address: input.payer.wallet,
+      recipient_user_id: input.recipient.userId,
+      recipient_wallet_address: input.recipient.wallet,
+      invoice_id: input.invoiceId ?? null,
+      input_mint: config.usdcMint,
+      input_token_program: config.usdcTokenProgram,
+      input_amount_base_units: amount.toString(),
+      output_mint: config.usdcMint,
+      output_token_program: config.usdcTokenProgram,
+      jupiter_request_id: requestId,
+      jupiter_router: DIRECT_ROUTER,
+      recent_blockhash: prepared.blockhash,
+      last_valid_block_height: prepared.lastValidBlockHeight.toString(),
+      order_expires_at: expiresAt.toISOString(),
+      order_transaction: prepared.transactionBase64,
+      quote,
+      required_target_usdc_base_units: invoiceReq?.targetUsdcBaseUnits.toString() ?? null,
+      required_minimum_usdc_base_units: invoiceReq?.minimumUsdcBaseUnits.toString() ?? null,
+    });
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "rejected") return fail(409, "target_unavailable", "This invoice can no longer be paid.");
+    throw e;
+  }
+  return {
+    ok: true,
+    replayed: false,
+    payment: toView(payment),
+    transaction: prepared.transactionBase64,
+    requestId,
+    quote,
+    requirement: invoiceReq
+      ? {
+          targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+          minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+          expectedUsdcBaseUnits: amount.toString(),
+          worstCaseMeetsMinimum: true,
+        }
+      : undefined,
+  };
+}
+
 async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
   const { jupiter, rpc, store, config } = deps;
-  const amount = input.inputAmountBaseUnits.toString();
+  if (input.inputMint === config.usdcMint) return buildDirectOrder(deps, input);
+  const invoiceReq = input.requirement;
+  // A plain payment uses the payer's amount. An invoice order gates at one base unit (market and mint rules do not
+  // depend on size) and re-runs the size dependent rules on the calculated amount below.
+  let amount: bigint = invoiceReq ? 1n : (input.inputAmountBaseUnits as bigint);
 
-  // 1. Market and mint gate at payment size (CoinGecko plus RPC mint inspection). No route yet.
+  // 1. Market and mint gate (CoinGecko plus RPC mint inspection). No route yet.
   let gate;
+  let balance: { spendable: bigint; frozen: bigint } | null = null;
   try {
-    gate = await deps.market.checkEligibility(input.inputMint, input.inputAmountBaseUnits);
+    balance = deps.balanceOf ? await deps.balanceOf(input.payer.wallet, input.inputMint) : null;
+    gate = await deps.market.checkEligibility(input.inputMint, amount, undefined, {
+      spendableBaseUnits: balance?.spendable,
+      frozenBaseUnits: balance?.frozen,
+      minimumUsdcBaseUnits: invoiceReq?.minimumUsdcBaseUnits,
+    });
   } catch {
     return fail(503, "market_unavailable", "Token data is unavailable right now. Try again shortly.");
   }
-  const rejected = (reasons: RejectionCode[]) =>
-    fail(422, "token_ineligible", "This token cannot be used for this payment.", reasons.map((code) => ({ code, message: REASON_TEXT[code] })));
+  const rejected = (reasons: RejectionCode[], detail?: Failure["detail"]) =>
+    fail(422, "token_ineligible", "This token cannot be used for this payment.", reasons.map((code) => ({ code, message: REASON_TEXT[code] })), detail);
   if (gate.result.status === "rejected") return rejected(gate.result.reasons);
   const program = gate.inspection?.program;
   const inputProgram = program === "token" ? TOKEN_PROGRAM : program === "token-2022" ? TOKEN_2022_PROGRAM : null;
   if (!inputProgram) return rejected(["MINT_CHECK_UNAVAILABLE"]);
+
+  // Token-2022 transfer fee. Standard Token mints (and Token-2022 mints without the extension) have no fee step.
+  // A fee token needs the single support setting, a fully readable fee schedule and the current epoch from RPC.
+  // Anything missing or unexpected makes the token ineligible: it is never treated as a standard token.
+  let transferFee: TransferFee | null = null;
+  if (hasTransferFeeExtension(gate.inspection)) {
+    const schedule = gate.inspection?.transferFeeSchedule ?? null;
+    if (!config.transferFeeSupport || !schedule) return rejected(["EXT_TRANSFER_FEE"]);
+    try {
+      transferFee = effectiveTransferFee(schedule, await rpc.getEpoch());
+    } catch (e) {
+      if (e instanceof RpcError) return rejected(["EXT_TRANSFER_FEE"]);
+      throw e;
+    }
+  }
+  // Plain payment: the amount the payer typed is what must reach the swap, so the token's fee is added on top.
+  let intendedNet: bigint | null = null;
+  if (transferFee && !invoiceReq) {
+    const gross = grossAmountForNet(amount, transferFee);
+    if (gross === null) return rejected(["EXT_TRANSFER_FEE"]);
+    intendedNet = amount;
+    amount = gross;
+    if (balance && balance.spendable < amount) {
+      return rejected(["INSUFFICIENT_BALANCE"], { requiredInputBaseUnits: amount.toString(), spendableBaseUnits: balance.spendable.toString() });
+    }
+  }
 
   // 2. Recipient USDC account and rent, read from chain.
   let ata: string;
@@ -189,62 +343,130 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     throw e;
   }
 
-  // 3. Jupiter order with the server resolved receiver.
-  let order;
-  try {
-    order = await jupiter.getOrder({
+  // 3. Jupiter ExactIn order with the server resolved receiver.
+  const quoteFor = async (inAmount: bigint) => {
+    const o = await jupiter.getOrder({
       inputMint: input.inputMint,
       outputMint: config.usdcMint,
-      amount,
+      amount: inAmount.toString(),
       taker: input.payer.wallet,
       receiver: input.recipient.wallet,
     });
-  } catch (e) {
-    if (e instanceof JupiterError) {
-      if (e.code === "rate_limited") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
-      return fail(503, "route_unavailable", "A quote is unavailable right now. Try again shortly.");
+    const v = await validateOrder(o, {
+      inputMint: input.inputMint,
+      outputMint: config.usdcMint,
+      amount: inAmount.toString(),
+      taker: input.payer.wallet,
+      recipientWallet: input.recipient.wallet,
+      usdcTokenProgram: config.usdcTokenProgram,
+    });
+    if (!v.ok) throw new OrderRejected(v.reason);
+    return o;
+  };
+  let order;
+  let invoiceQuote: InvoiceQuote | undefined;
+  try {
+    if (invoiceReq) {
+      // The CoinGecko price only seeds the estimate, and it must be fresh. The order decides sufficiency.
+      if (gate.market && nowOf(deps) - gate.market.fetchedAt > FRESH_MAX_MS) return rejected(["PRICE_STALE"]);
+      const calc = await calculateInvoiceInput({
+        minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits,
+        priceUsd: gate.market?.priceUsd ?? null,
+        inputDecimals: gate.inspection?.decimals ?? gate.market?.decimals ?? 0,
+        spendableBaseUnits: balance ? balance.spendable : null,
+        transferFee,
+        quote: quoteFor,
+        now: () => nowOf(deps),
+      });
+      if (calc.status === "no_price") return rejected(["PRICE_MISSING"]);
+      if (calc.status === "insufficient_balance") {
+        return rejected(["INSUFFICIENT_BALANCE"], {
+          requiredInputBaseUnits: calc.requiredInputBaseUnits.toString(),
+          spendableBaseUnits: calc.spendableBaseUnits.toString(),
+        });
+      }
+      if (calc.status === "not_met") {
+        if (calc.reason === "no_worst_case") return fail(422, "quote_unprotected", "This quote cannot guarantee the amount this invoice needs. Try again or choose a different token.");
+        if (calc.reason === "budget_exhausted") return fail(503, "busy", "Quotes are busy right now. Try again in a few seconds.");
+        return fail(422, "quote_below_minimum", "No route could deliver the amount this invoice needs with this token. Try a different token.");
+      }
+      order = calc.order;
+      amount = calc.inputAmountBaseUnits;
+      invoiceQuote = {
+        targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+        minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+        netExpectedUsdcBaseUnits: calc.netExpectedUsdcBaseUnits.toString(),
+        worstCaseUsdcBaseUnits: calc.worstCaseUsdcBaseUnits.toString(),
+        spendableBaseUnits: balance ? balance.spendable.toString() : null,
+        inputDecimals: gate.inspection?.decimals ?? gate.market?.decimals ?? 0,
+        estimateInputBaseUnits: calc.estimateInputBaseUnits.toString(),
+        quotesUsed: calc.steps.length,
+      };
+    } else {
+      order = await quoteFor(amount);
     }
+  } catch (e) {
+    const f = jupiterFailure(e);
+    if (f) return f;
     throw e;
   }
   const valid = await validateOrder(order, {
     inputMint: input.inputMint,
     outputMint: config.usdcMint,
-    amount,
+    amount: amount.toString(),
     taker: input.payer.wallet,
     recipientWallet: input.recipient.wallet,
     usdcTokenProgram: config.usdcTokenProgram,
   });
   if (!valid.ok) return fail(422, `order_${valid.reason}`, ORDER_REJECTION_TEXT[valid.reason]);
 
-  // 4. Route aware eligibility using the real order's price impact (reuses the gate's market data).
+  // 4. Route aware eligibility using the real order's price impact and the size dependent rules at the final amount.
   let requirement: RequirementCheck | undefined;
-  if (input.requirement) {
-    const expected = BigInt(order.outAmount);
-    if (expected < input.requirement.minimumUsdcBaseUnits) {
-      return fail(422, "amount_below_requirement", "This amount is too low to cover what is owed. Increase the amount and get a new quote.");
+  if (invoiceReq) {
+    // Never present an order as payable unless even its worst case within the slippage limit meets the minimum.
+    const net = netExpectedUsdc(BigInt(order.outAmount), amount, transferFee);
+    const rawWorst = worstCaseOutput(order);
+    const worst = rawWorst === null ? null : netExpectedUsdc(rawWorst, amount, transferFee);
+    if (worst === null || worst < invoiceReq.minimumUsdcBaseUnits) {
+      return fail(422, "amount_below_requirement", "This amount is too low to cover what is owed. Get a new quote.");
     }
     requirement = {
-      targetUsdcBaseUnits: input.requirement.targetUsdcBaseUnits.toString(),
-      minimumUsdcBaseUnits: input.requirement.minimumUsdcBaseUnits.toString(),
-      expectedUsdcBaseUnits: expected.toString(),
-      worstCaseMeetsMinimum:
-        order.otherAmountThreshold !== undefined && BigInt(order.otherAmountThreshold) >= input.requirement.minimumUsdcBaseUnits,
+      targetUsdcBaseUnits: invoiceReq.targetUsdcBaseUnits.toString(),
+      minimumUsdcBaseUnits: invoiceReq.minimumUsdcBaseUnits.toString(),
+      expectedUsdcBaseUnits: net.toString(),
+      worstCaseMeetsMinimum: true,
     };
   }
 
   const withRoute = evaluateEligibility({
     market: gate.market,
-    mint: gate.inspection,
+    mint: transferFee && gate.inspection ? { ...gate.inspection, transferFee } : gate.inspection,
     now: nowOf(deps),
-    amountBaseUnits: input.inputAmountBaseUnits,
-    route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6) },
+    amountBaseUnits: amount,
+    route: { executable: true, priceImpactPct: order.priceImpact === undefined ? null : Math.abs(order.priceImpact).toFixed(6), outAmountBaseUnits: order.outAmount },
+    spendableBaseUnits: balance?.spendable,
+    frozenBaseUnits: balance?.frozen,
+    minimumUsdcBaseUnits: invoiceReq?.minimumUsdcBaseUnits,
+    transferFeeAccounted: !invoiceReq,
   });
   if (withRoute.status === "rejected") return rejected(withRoute.reasons);
 
   // 5. Persist. Expiry is the earlier of Jupiter's RFQ expiry and the product cap.
   const cap = nowOf(deps) + config.orderExpirySeconds * 1000;
   const expiresAt = new Date(valid.expireAtMs === null ? cap : Math.min(cap, valid.expireAtMs));
-  const quote = buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent });
+  const tokenTransferFee = transferFee
+    ? {
+        amountBaseUnits: transferFeeOf(amount, transferFee).toString(),
+        bps: transferFee.bps,
+        maximumFeeBaseUnits: transferFee.maximumFee.toString(),
+        intendedNetBaseUnits: (intendedNet ?? amount - transferFeeOf(amount, transferFee)).toString(),
+      }
+    : undefined;
+  const quote: QuoteBreakdown = {
+    ...buildQuote(order, { taker: input.payer.wallet, ataExists, rentExemptLamports: rent }),
+    ...(invoiceQuote ? { invoice: invoiceQuote } : {}),
+    ...(tokenTransferFee ? { tokenTransferFee } : {}),
+  };
   let payment: PaymentRow;
   try {
     payment = await store.createPayment({
@@ -254,10 +476,9 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     recipient_user_id: input.recipient.userId,
     recipient_wallet_address: input.recipient.wallet,
     invoice_id: input.invoiceId ?? null,
-    payment_request_id: input.paymentRequestId ?? null,
     input_mint: input.inputMint,
     input_token_program: inputProgram,
-    input_amount_base_units: amount,
+    input_amount_base_units: amount.toString(),
     output_mint: config.usdcMint,
     output_token_program: config.usdcTokenProgram,
     jupiter_request_id: order.requestId,
@@ -272,7 +493,7 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     });
   } catch (e) {
     if (e instanceof StoreError && e.code === "rejected") {
-      return fail(409, "target_unavailable", e.detail === "request_unavailable" ? "This request can no longer be paid." : "This invoice can no longer be paid.");
+      return fail(409, "target_unavailable", "This invoice can no longer be paid.");
     }
     throw e;
   }
@@ -311,12 +532,21 @@ export interface ExecuteInput {
   /** Base64 signed transaction. Used for validation and forwarding only, never stored. */
   signedTransaction: string;
   idempotencyKey: string;
+  /** Guest proof for a guest (userId null): the payer wallet the order was bound to. */
+  guestWallet?: string;
 }
 
 export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Promise<{ ok: true; payment: PaymentView } | Failure> {
   const { store, jupiter } = deps;
   const payment = await store.get(input.reference);
-  if (!payment || (payment.payer_user_id !== null && payment.payer_user_id !== input.userId)) return fail(404, "not_found", "Payment not found.");
+  // Credentials must match the payment: the payer account, or for a guest payment the guest proof (payer wallet).
+  // Anything else gets the same 404 as a payment that does not exist.
+  const matches =
+    !!payment &&
+    (input.userId !== null
+      ? payment.payer_user_id === input.userId
+      : payment.payer_user_id === null && input.guestWallet !== undefined && input.guestWallet === payment.payer_wallet_address);
+  if (!payment || !matches) return fail(404, "not_found", "Payment not found.");
 
   const scope = `payment-execute:${input.reference}`;
   const hash = sha256(JSON.stringify([input.requestId, sha256(input.signedTransaction)]));
@@ -339,6 +569,19 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     await store.transition(payment.reference, ["awaiting_signature"], "expired", "order_expired", { failureCode: "order_expired" });
     await release();
     return fail(410, "order_expired", "The order expired. Start again for a fresh quote.");
+  }
+
+  // Final revalidation before anything is sent: an invoice swap must still be a quote that meets the minimum.
+  // The invoice itself (status, expiry, recipient snapshot) is re-checked atomically by record_submission below.
+  if (payment.jupiter_router !== DIRECT_ROUTER && payment.invoice_id) {
+    const needed = payment.required_minimum_usdc_base_units ? BigInt(payment.required_minimum_usdc_base_units) : null;
+    // The worst case within the slippage limit must still meet the minimum. A quote without that figure is refused.
+    const worst = (payment.quote as QuoteBreakdown | null)?.invoice?.worstCaseUsdcBaseUnits;
+    if (needed === null || worst === undefined || BigInt(worst) < needed) {
+      await store.transition(payment.reference, ["awaiting_signature"], "failed", "order_insufficient", { failureCode: "order_insufficient" });
+      await release();
+      return fail(409, "order_insufficient", failureText("order_insufficient") ?? "This quote cannot be paid.");
+    }
   }
 
   // The signed transaction must be exactly the transaction the server ordered, signed by the payer.
@@ -367,13 +610,33 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     throw e;
   }
   if (submitted?.blocked) {
-    // Another attempt holds the invoice or request, or it expired or was cancelled. Nothing was sent to Jupiter.
+    // Another attempt holds the invoice, or it expired or was cancelled. Nothing was sent to Jupiter.
     await store.transition(payment.reference, ["awaiting_signature"], "failed", "order_blocked", { failureCode: "order_blocked", meta: { reason: submitted.blocked } });
     await release();
     return fail(409, "target_unavailable", failureText("order_blocked") ?? "This payment can no longer be submitted.");
   }
   if (!submitted || !submitted.applied) return { ok: true, payment: toView(submitted?.payment ?? payment) };
   await store.completeIdempotency(scope, input.idempotencyKey, payment.reference);
+
+  const ref = payment.reference;
+  if (payment.jupiter_router === DIRECT_ROUTER) {
+    // Direct USDC transfer: broadcast through RPC. The node's answer is a hint, never proof. Settlement
+    // only happens in reconcile after independent finalized verification, exactly as for swaps.
+    try {
+      const sent = await deps.rpc.sendTransaction(input.signedTransaction);
+      if (signature && sent !== signature) {
+        await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", { failureCode: "verification_signature_mismatch" });
+      } else {
+        await store.transition(ref, ["submitted"], "confirming", "broadcast", {});
+      }
+    } catch (e) {
+      if (!(e instanceof RpcError)) throw e;
+      // The node may or may not have accepted it. The chain decides: reconcile checks the signature and blockhash validity.
+      await store.transition(ref, ["submitted"], "confirming", "broadcast_ambiguous", { failureCode: "execute_ambiguous" });
+    }
+    const settledDirect = await runReconcileAttempt(deps, ref, "immediate");
+    return settledDirect.payment ? { ok: true, payment: settledDirect.payment } : { ok: true, payment: toView((await store.get(ref)) ?? payment) };
+  }
 
   let outcome: ExecuteOutcome | null = null;
   try {
@@ -382,7 +645,6 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     if (!(e instanceof JupiterError)) throw e;
   }
 
-  const ref = payment.reference;
   if (!outcome) {
     await store.transition(ref, ["submitted"], "confirming", "execute_ambiguous", { failureCode: "execute_ambiguous" });
   } else if (outcome.kind === "rejected" || (outcome.kind === "failed" && NOT_SENT_CODES.has(outcome.response.code))) {

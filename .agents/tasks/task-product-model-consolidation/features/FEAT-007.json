@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-007",
+  "type": "chore",
+  "description": "Checkpoint 6 and phase-wide verification: integration, security, regression, env/config audit, spec accuracy. Local commit at end. Do NOT push.",
+  "status": "completed",
+  "steps": [
+    "Add or complete tests covering items in task section 6.1 to 6.9 not yet covered: expiry-after-submission reconciliation (tx submitted before expiry reconciles after expiry), finalized commitment for settlement, recipient/mint/token program/amount verification, duplicate signature rejection, failed/expired/ambiguous handling with Requires Review and no automatic second submission, reconciliation failure preserving signature and evidence, no admin or client path that marks Paid without verification (inspect src/lib/admin/review.ts and routes), refunds separate merchant-signed and refund-capability error when wallet lacks sign-and-send (src/lib/wallet/refund-capability.ts), RLS tests for personal/merchant and narrowly scoped guest invoice access (tests/integration/rls.test.ts, using supabase anon role policies), DB constraints/indexes.",
+    "Environment audit: inspect src/lib/env.ts, src/lib/config-check.ts, scripts/check-config.mjs, .env.example, paydeck-spec/.env.example, vercel.json; verify CoinGecko/Jupiter keys and Solana RPC are server-only, no NEXT_PUBLIC_ secrets, built client bundle (.next/static) contains no secret names/values (script or test), INVOICE_SETTLEMENT_TOLERANCE_BPS default and validation, RECONCILE_SECRET/CRON_SECRET behaviour and vercel.json cron; SIWS config unchanged. Do not invent env names. Document the precise required configuration in DEPLOYMENT.md.",
+    "Migration verification: all migrations apply in order on PGlite harness and real Postgres (npm run pg:test), no duplicate or contradictory definitions, no application code references dropped objects (grep tables/functions/columns removed in the drop migration across src and tests).",
+    "Run phase-wide verification and capture exact output summaries: npm test, npm run typecheck, npm run lint, npm run build, npm run pg:test, npm run config:check. Inspect `git diff origin/main --stat` and full diff for accidental changes, dead code, leftover payment request references (final grep), unrelated modifications. Confirm specs match implementation; fix discrepancies.",
+    "Write paydeck-spec/HANDOFF.md and TESTING.md verification status tables with the four categories (verified locally, verified against test/staging, verified live, not verified due to environment) and list Phantom and Solflare desktop/mobile, CoinGecko, Jupiter, Solana RPC, Supabase, real cameras as not verified live.",
+    "Confirm `git log origin/main..HEAD --oneline` shows the six checkpoint commits (plus this final one) and `git status` is clean. Do not push; the orchestrator pushes.",
+    "Record final command results in this feature's findings."
+  ],
+  "acceptance_criteria": [
+    "All commands in verification pass or failures are reported honestly with status blocked",
+    "Only allowed Payment Request mentions remain",
+    "Environment audit and unverified integrations documented",
+    "Working tree clean, commits present, nothing pushed"
+  ],
+  "verification": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm test",
+    "npm run build",
+    "npm run pg:test",
+    "npm run config:check"
+  ],
+  "blocked_reason": null,
+  "findings": "Final run: typecheck pass; lint pass; npm test 69 files passed/2 skipped, 1120 passed/34 skipped; build pass; pg:test 44 passed; config:check static pass, live BLOCKED (exit 1, no env vars). Added tests/unit/env-boundary.test.ts and anon RLS denial tests; docs: DEPLOYMENT.md required config table, HANDOFF/TESTING status tables. Payment request mentions only in historical/drop migration and docs (CHANGELOG, DECISIONS D-18, DATABASE, TASKS etc). Not verified: Phantom/Solflare desktop+mobile, CoinGecko, Jupiter, Solana RPC, Supabase, real cameras. Remaining: status code 'open' (D-18), no stored preferred currency, APP_ENCRYPTION_SECRET in old DEPLOYMENT sample unused. REVIEW 2026-12-29-180000 follow-up: FIXED #7 (ARCHITECTURE.md features/requests line removed), #8 (runbook backup note before migration 19), #6 (video uses sr-only instead of hidden so it keeps rendering during camera start; not verified on iOS Safari). NOT FIXED, justified: #1 per-reference order limit (changing key or counting semantics touches rate-limit behavior and tests; temporary refusal only, no payment safety impact; follow-up: key on reference+IP). #2 signed in USDC payers (needs a product decision: direct transfer for accounts or hiding USDC; larger than a small fix). #3 aggregate vs associated account balance (needs Jupiter taker account check, not verifiable offline). #4 truncation by mint order (sorting needs balance priority design; mint search and truncated flag remain). #5 CoinGecko fan-out (needs plan limits and a cache design). All are non-blocking per review."
+}

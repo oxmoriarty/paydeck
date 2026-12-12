@@ -18,7 +18,7 @@ This repository is the complete handoff package for building a non-custodial Sol
 
 ## Product summary
 
-The app lets people and merchants send and receive payments on Solana using eligible tokens they hold. Merchants create invoices denominated in NGN, USD, or EUR. Customers may pay with any eligible supported token. The payment is routed through Jupiter and the merchant receives USDC directly into their connected wallet. Users can also pay one another by username, create payment requests, and use app-generated QR codes and payment links.
+The app lets people and merchants send and receive payments on Solana using eligible tokens they hold. Merchants create invoices denominated in NGN, USD, or EUR. Customers may pay with any eligible supported token. The payment is routed through Jupiter and the merchant receives USDC directly into their connected wallet. Users can also pay one another by username and use app-generated QR codes and payment links.
 
 The application is non-custodial. Users connect external Solana wallets and sign transactions themselves. The application never holds or controls private keys.
 

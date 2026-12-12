@@ -93,12 +93,12 @@ export function PageShell({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-6 px-4 py-10">{children}</main>;
 }
 
-export type BadgeStatus = "Processing" | "Paid" | "Underpaid" | "Failed" | "Expired" | "Requires review" | "Awaiting payment";
+export type BadgeStatus = "Processing" | "Paid" | "Underpaid" | "Failed" | "Expired" | "Requires review" | "Awaiting Payment";
 
 const BADGE_TONE: Record<BadgeStatus, string> = {
   Paid: "border-primary/40 text-primary",
   Processing: "border-accent/40 text-accent",
-  "Awaiting payment": "border-accent/40 text-accent",
+  "Awaiting Payment": "border-accent/40 text-accent",
   Underpaid: "border-danger/40 text-danger",
   Failed: "border-danger/40 text-danger",
   "Requires review": "border-danger/40 text-danger",

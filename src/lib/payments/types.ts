@@ -40,7 +40,6 @@ export interface PaymentRow {
   recipient_user_id: string | null;
   recipient_wallet_address: string;
   invoice_id: string | null;
-  payment_request_id: string | null;
   input_mint: string;
   input_token_program: string;
   input_amount_base_units: string | null;
@@ -58,6 +57,8 @@ export interface PaymentRow {
   order_expires_at: string | null;
   order_transaction: string | null;
   quote: unknown;
+  /** Set for invoice payments: the minimum acceptable USDC settlement recorded with the order. */
+  required_minimum_usdc_base_units?: string | null;
   submitted_at: string | null;
   confirmed_at: string | null;
   finalized_at: string | null;
@@ -79,7 +80,8 @@ const FAILURE_TEXT: Record<string, string> = {
   not_landed: "The transaction did not land before it expired. No payment was made.",
   jupiter_rejected: "The swap provider rejected the transaction. No payment was made.",
   execute_ambiguous: "We are checking the network to confirm what happened. Do not pay again yet.",
-  order_blocked: "This invoice or request can no longer accept a payment. Nothing was sent.",
+  order_insufficient: "This quote no longer covers the invoice minimum. Nothing was sent. Start again for a fresh quote.",
+  order_blocked: "This invoice can no longer accept a payment. Nothing was sent.",
   reconcile_exhausted: "We could not confirm this payment on the network yet. Review is required.",
   invoice_unavailable: "The payment was received but the invoice could not accept it. Review is required.",
 };

@@ -6,7 +6,7 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 /** Spec names for the stored status codes. */
 export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   draft: "Draft",
-  open: "Awaiting payment",
+  open: "Awaiting Payment",
   processing: "Processing",
   paid: "Paid",
   underpaid: "Underpaid",
@@ -14,13 +14,28 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   cancelled: "Cancelled",
 };
 
+/**
+ * The single definition of allowed invoice status changes. The database enforces the same map
+ * (invoice_transition_allowed, trigger invoices_transition_guard); a test compares them.
+ * Paid, Underpaid, Expired and Cancelled are final. An Underpaid invoice never accepts another payment.
+ */
+export const INVOICE_TRANSITIONS: Record<InvoiceStatus, readonly InvoiceStatus[]> = {
+  draft: ["open", "cancelled"],
+  open: ["processing", "expired", "cancelled", "paid", "underpaid"],
+  processing: ["open", "expired", "paid", "underpaid"],
+  paid: [],
+  underpaid: [],
+  expired: [],
+  cancelled: [],
+};
+
+export function invoiceTransitionAllowed(from: InvoiceStatus, to: InvoiceStatus): boolean {
+  return INVOICE_TRANSITIONS[from].includes(to);
+}
+
 export const INVOICE_EXPIRY_SECONDS = { "15m": 900, "1h": 3600, "24h": 86400 } as const;
 export type InvoiceExpiry = keyof typeof INVOICE_EXPIRY_SECONDS;
 export const DEFAULT_INVOICE_EXPIRY: InvoiceExpiry = "15m";
-
-export const REQUEST_EXPIRY_SECONDS = { "15m": 900, "1h": 3600, "24h": 86400, "7d": 604800 } as const;
-export type RequestExpiry = keyof typeof REQUEST_EXPIRY_SECONDS;
-export const DEFAULT_REQUEST_EXPIRY: RequestExpiry = "24h";
 
 /** Row as returned by the invoice SQL functions. Numeric columns arrive as strings. */
 export interface InvoiceRow {
@@ -44,30 +59,6 @@ export interface InvoiceRow {
   merchant_wallet: string | null;
 }
 
-export type RequestStatus = "pending" | "paid" | "underpaid" | "expired" | "cancelled";
-
-export interface PaymentRequestRow {
-  id: string;
-  reference: string;
-  requester_user_id: string;
-  payer_username: string | null;
-  amount_value: string;
-  currency_code: string;
-  amount_mode: "fiat" | "token";
-  /** Token requests for a specific mint (not the legacy USDC request). Null otherwise. */
-  token_mint?: string | null;
-  token_decimals?: number | null;
-  /** Exact requested quantity in token base units (string, never rounded). */
-  token_amount_base_units?: string | null;
-  description: string | null;
-  expires_at: string;
-  status: RequestStatus;
-  created_at: string;
-  requester_username: string | null;
-  requester_display_name: string | null;
-  requester_wallet?: string | null;
-}
-
 /** What a guest may see. No wallet, no merchant account identity, no internal ids. */
 export interface PublicInvoice {
   reference: string;
@@ -82,6 +73,8 @@ export interface PublicInvoice {
   payable: boolean;
   /** The USDC amount the merchant is owed, for payer side amount estimates. */
   settlementTargetUsdcBaseUnits: string;
+  /** minimumAcceptableUSDC = ceil(target * (10000 - bps) / 10000). Below this the invoice settles as Underpaid. */
+  minimumAcceptableUsdcBaseUnits: string;
   instructions: string;
 }
 
@@ -99,6 +92,7 @@ export function toPublicInvoice(inv: InvoiceRow, now: number): PublicInvoice {
     statusLabel: INVOICE_STATUS_LABEL[status],
     payable: status === "open",
     settlementTargetUsdcBaseUnits: inv.settlement_target_usdc_base_units,
+    minimumAcceptableUsdcBaseUnits: inv.minimum_settlement_usdc_base_units,
     instructions: "Choose a token you hold. The merchant receives USDC directly in their wallet. Each invoice can be paid once.",
   };
 }
@@ -162,7 +156,6 @@ export interface ReceiptView {
     consumed_by_this_payment: boolean | null;
     excess_usdc_base_units: string | null;
   };
-  payment_request: null | { reference: string; description: string | null };
 }
 
 export interface ActivityItem {
@@ -175,44 +168,4 @@ export interface ActivityItem {
   input_amount_base_units: string | null;
   invoice_reference: string | null;
   counterparty_username: string | null;
-}
-
-/** Client safe request projection. No wallet and no internal ids. */
-export interface RequestView {
-  reference: string;
-  requester: string | null;
-  payerUsername: string | null;
-  amountMode: "fiat" | "token";
-  currency: string;
-  amount: string;
-  /** The requested token for a token request (the legacy USDC request has none). */
-  tokenMint: string | null;
-  tokenDecimals: number | null;
-  tokenAmountBaseUnits: string | null;
-  description: string | null;
-  expiresAt: string;
-  status: RequestStatus;
-}
-
-export function toRequestView(r: PaymentRequestRow, now: number): RequestView {
-  const expired = r.status === "pending" && Date.parse(r.expires_at) <= now;
-  return {
-    reference: r.reference,
-    requester: r.requester_username,
-    payerUsername: r.payer_username,
-    amountMode: r.amount_mode,
-    currency: r.currency_code,
-    amount: trimDecimal(r.amount_value),
-    tokenMint: r.token_mint ?? null,
-    tokenDecimals: r.token_decimals ?? null,
-    tokenAmountBaseUnits: r.token_amount_base_units ?? null,
-    description: r.description,
-    expiresAt: r.expires_at,
-    status: expired ? "expired" : r.status,
-  };
-}
-
-/** "12.500000000000000000" to "12.5". Leaves integers and already trimmed values unchanged. */
-export function trimDecimal(v: string): string {
-  return v.includes(".") ? v.replace(/0+$/, "").replace(/\.$/, "") : v;
 }

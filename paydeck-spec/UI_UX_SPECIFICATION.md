@@ -13,6 +13,8 @@ All copy must be natural, clear, concise, and human. Avoid filler, robotic descr
 
 ## Public landing page
 
+Signed out visitors scan an invoice QR code with their phone camera app. That opens the invoice link, which offers Pay as guest or Login / Sign up. The landing page itself never requests camera access. A signed in visitor who opens the login page is forwarded to the validated return destination (open redirect protections apply).
+
 The landing page is the first page visitors see and is a critical product surface.
 
 ### Objectives
@@ -38,7 +40,7 @@ Do not add every section merely to fill space. Keep the page focused and concise
 ### CTA behavior
 - Primary: Create account / Get started → signup.
 - Secondary: Sign in → login.
-- Invoice payment link → public invoice checkout, no signup required.
+- Invoice payment link → invoice page. Signed out visitors see two options, **Pay as guest** (USDC only) and **Login / Sign up** (returns to the invoice, full token checkout). Signed in payers see the full checkout directly. Non-payable invoices show one neutral "Invoice not available" state.
 - Do not make guest invoice checkout look like general account signup.
 
 ### Product mockups
@@ -54,7 +56,7 @@ Do not add every section merely to fill space. Keep the page focused and concise
 Suggested navigation:
 - Home / Overview
 - Pay
-- Request
+- Receive
 - Activity
 - Invoices (Merchant only)
 - Sales (Merchant only)
@@ -82,23 +84,18 @@ Avoid redundant navigation and excessive dashboard cards.
 - Generic credential errors to avoid enumeration.
 
 ### Personal home
-- Clear primary actions: Pay, Request, Receive.
+- Clear primary actions: Pay, Receive.
 - Wallet connection state and safe balance summary if implemented.
 - Recent verified activity only.
 - Avoid fake portfolio charts or unnecessary trading analytics.
 
 ### Pay
-- Recipient username entry or QR scan.
+- Recipient username entry or QR scan. The Scan QR code button opens an in-app camera panel (account home and Pay only; the public landing page has no scanner and no camera code). The camera is requested only after the button is pressed, prefers the rear camera, offers Switch camera when more than one exists, and always shows a paste field for an invoice link, invoice reference or username. Camera errors (blocked, none found, busy, insecure connection, unsupported browser) each have their own message and keep the paste field. Rejected codes show a message and are never opened. Closing the panel, accepting a code or leaving the page stops the camera.
 - Amount and currency.
 - Token selector sourced from CoinGecko eligible token data.
 - Quote review with USDC output and fee breakdown.
 - Wallet signing and transaction state.
 - Final verified receipt.
-
-### Request
-- Amount, currency, optional description, optional payer username, expiry.
-- Shareable request link/QR.
-- Clear pending, paid, expired, and cancelled states.
 
 ### Receive
 - Permanent username receive QR.
@@ -176,3 +173,26 @@ Use confirmation for irreversible or financially significant actions. Never hide
 - Respect reduced-motion preferences.
 - Test narrow mobile widths, tablet, laptop, and large desktop.
 - Wallet connection and signing flows must be usable on mobile, including tested deep-link behavior where supported.
+
+## Guest invoice checkout (checkpoint 2)
+- Guest step 1: connect a wallet (detected wallets, or the mobile wallet app buttons). Copy states that no account is created and the wallet is not saved.
+- Guest step 2, before signing: merchant name, recipient wallet (full address), amount in USDC, payer wallet, and a line that this is a direct USDC transfer with no swap plus the Solana network fee. Buttons: Sign and pay, Cancel.
+- After payment: status messages, a link to the receipt, and an optional "Create a Paydeck account" link shown only after confirmation. It never interrupts the payment.
+
+## Invoice checkout review (checkpoint 4)
+Signed in payers on `/i/<reference>` see the invoice amount and the minimum acceptable USDC, choose a token, and tap "Calculate amount with <wallet>". There is no amount field. The review lists, each on its own row: invoice amount, minimum acceptable USDC, input token, available balance, calculated input, expected USDC output, minimum output after slippage, price impact, swap fee (total), platform fee, fee token, slippage (set automatically by Jupiter), network fee, recipient USDC account rent (from RPC) and total cost (input token plus SOL). Fees are never merged. An insufficient balance shows the input the invoice needs and what the wallet can spend. "Sign and pay" appears only for an order that meets the minimum. Normal Pay keeps its amount field.
+
+## Token selector (checkpoint 3)
+The selector lists the signed in user's wallet tokens, not a global token list. Values use the account's preferred currency (NGN, USD, EUR; default USD, changed in settings, no per device choice). The top 50 tokens by value are listed and the rest sit behind "Show more". Rows show logo (or letter), symbol, name, balance and value, with frozen amounts noted as not spendable. Tokens that can never be paid (unsupported program or extension) or whose balance clearly cannot cover the amount owed are disabled with a short reason. Choosing a token runs the server eligibility check when the amount owed is known. Below the list, "Search by token address" shows a distinct message for each outcome (invalid, not found, not a token, unsupported, not indexed, not held, frozen, no reliable value). A token the wallet does not hold is never selectable. A searched held token is added only if it is not already listed. Not verified in a browser (no DOM test environment).
+
+## Preferred currency display
+
+The account's preferred currency (stored server side) is the default for new invoice currency, the Normal Pay amount field, token portfolio values, the dashboard, sales totals and activity. USDC amounts stay exact and primary; values in the preferred currency are labelled estimates. An invoice keeps the currency its creator chose. That amount is the only billed amount. A signed in payer who prefers another currency also sees a clearly labelled, informational estimate in their own currency, never used for billing or settlement. A guest has no preference and sees the invoice currency and the USDC to pay.
+
+## Payment review messages added with the approved decisions
+- USDC payer (signed in): the review shows a direct transfer with the amount, recipient and network fee rows only. There are no route, price impact or swap fee rows.
+- SOL shortfall: "You need about X SOL for network fees. Add SOL to your wallet and try again." No transaction is shown or signed. A swap order refused for the same reason shows "Your wallet does not have enough SOL for network fees."
+- Transfer fee token (only when `TOKEN_2022_TRANSFER_FEE_SUPPORT` is on): the fee is a separate row and the amount sent is larger than the amount that arrives. When the flag is off the token is listed but disabled as unsupported.
+- Too many guest order requests: a short "try again shortly" state (HTTP 429 with `Retry-After`), not a failure of the invoice.
+- A swap quote that cannot guarantee the minimum after slippage is refused ("This quote cannot guarantee the amount this invoice needs. Try again or choose a different token.").
+- Estimates in the preferred currency are always labelled as estimates, never as settlement amounts.

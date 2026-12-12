@@ -5,7 +5,7 @@ import type { Directory, DirectoryEntry, TargetDeps } from "@/lib/payments/targe
 import { serverEnv } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 import { marketService } from "@/server/market";
-import { paymentDeps, supabaseRpc, usdcMint } from "@/server/payments";
+import { paymentDeps, supabaseRpc } from "@/server/payments";
 
 export function invoiceStore(): InvoiceStore {
   return new InvoiceStore(supabaseRpc);
@@ -21,9 +21,6 @@ export function invoiceDeps(): InvoiceDeps {
     store: invoiceStore(),
     fx: { usdRates: () => marketService().usdRates() },
     toleranceBps: serverEnv().INVOICE_SETTLEMENT_TOLERANCE_BPS,
-    // CoinGecko only (MarketService). Jupiter is never a market data source.
-    tokens: { checkEligibility: (...args) => marketService().checkEligibility(...args) },
-    usdcMint: usdcMint(),
   };
 }
 

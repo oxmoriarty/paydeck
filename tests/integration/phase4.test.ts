@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
-import { createInvoice, createPaymentRequest } from "@/lib/invoices/service";
+import { createInvoice } from "@/lib/invoices/service";
 import { InvoiceStore } from "@/lib/invoices/store";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import type { UsdRates } from "@/lib/market/fx";
@@ -41,8 +41,7 @@ const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
 function market() {
   return new MarketService({
     client: {
-      tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL })], [token(WSOL)]),
-      topSolanaPools: async () => poolsResponse([]),
+      tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL, price: "50" })], [token(WSOL)]),
       exchangeRates: async () => ({ data: { rates: {} } }) as never,
     },
     fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
@@ -110,7 +109,7 @@ const merchantInvoice = async (over: Partial<Parameters<typeof createInvoice>[1]
 
 const payInvoice = (reference: string, over: Partial<Parameters<typeof createTargetOrder>[1]> = {}) =>
   createTargetOrder(deps, {
-    payer: { userId: null, wallet: GUEST_WALLET },
+    payer: { userId: IDS.payer, wallet: GUEST_WALLET },
     target: { kind: "invoice", reference },
     inputMint: WSOL,
     inputAmountBaseUnits: 100_000_000n,
@@ -118,7 +117,7 @@ const payInvoice = (reference: string, over: Partial<Parameters<typeof createTar
     ...over,
   });
 
-async function submit(r: { payment: { reference: string }; transaction: string | null; requestId: string | null }, userId: string | null = null) {
+async function submit(r: { payment: { reference: string }; transaction: string | null; requestId: string | null }, userId: string | null = IDS.payer) {
   execute.mockResolvedValueOnce({ kind: "success", response: { status: "Success", code: 0, signature: SIG } });
   return executePayment(deps.payments, {
     userId,
@@ -130,7 +129,9 @@ async function submit(r: { payment: { reference: string }; transaction: string |
 }
 
 async function finalize(reference: string, usdcAfter: string, wallet = RECIPIENT) {
-  rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: GUEST_WALLET, recipient: wallet, usdcAfter }));
+  // The swap spends exactly the input the server calculated for this order.
+  const spent = Number((await payments.get(reference))?.input_amount_base_units ?? "100000000");
+  rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: GUEST_WALLET, recipient: wallet, usdcAfter, swapLamports: spent }));
   return reconcilePayment(deps.payments, reference);
 }
 
@@ -230,23 +231,11 @@ describe("recipient resolution", () => {
 });
 
 describe("guest invoice checkout", () => {
-  it("creates an order for the merchant wallet from the invoice, with no account", async () => {
+  it("a guest cannot create a swap order or execute an account holder's payment", async () => {
     fresh();
     const inv = await merchantInvoice();
-    const r = ok(await payInvoice(inv.reference));
-    expect(order).toHaveBeenCalledWith(expect.objectContaining({ taker: GUEST_WALLET, receiver: RECIPIENT }));
-    const row = await payments.get(r.payment.reference);
-    expect(row).toMatchObject({ payer_user_id: null, payer_wallet_address: GUEST_WALLET, recipient_wallet_address: RECIPIENT, invoice_id: inv.id });
-    expect(r.requirement).toMatchObject({ targetUsdcBaseUnits: "5000000", minimumUsdcBaseUnits: "5000000", expectedUsdcBaseUnits: "5991920" });
-  });
-
-  it("a guest can execute, and the guest is not allowed to touch an account holder's payment", async () => {
-    fresh();
-    const inv = await merchantInvoice();
-    const r = ok(await payInvoice(inv.reference));
-    expect(ok(await submit(r)).payment.status).toBe("confirming");
-
-    // An account holder's payment cannot be executed by a guest or by another user.
+    expect(await payInvoice(inv.reference, { payer: { userId: null, wallet: GUEST_WALLET } })).toMatchObject({ ok: false, status: 401 });
+    expect(order).not.toHaveBeenCalled();
     const ref = ok(await resolveRecipient(deps, IDS.payer, "shop")).recipient.reference;
     const mine = ok(await createTargetOrder(deps, { payer: { userId: IDS.payer, wallet: PAYER }, target: { kind: "recipient", reference: ref }, inputMint: WSOL, inputAmountBaseUnits: 100_000_000n, idempotencyKey: key() }));
     expect(await submit(mine, null)).toMatchObject({ ok: false, status: 404 });
@@ -272,14 +261,17 @@ describe("guest invoice checkout", () => {
 });
 
 describe("amount rules and settlement", () => {
-  it("rejects an order whose expected USDC is below the invoice minimum, and flags worst case risk", async () => {
+  it("rejects an order whose worst case USDC is below the invoice minimum", async () => {
     fresh();
     const big = await merchantInvoice({ amount: "7.00" });
-    expect(await payInvoice(big.reference)).toMatchObject({ ok: false, status: 422, error: "amount_below_requirement" });
-    // Quote expects 5.99, threshold is 5.90. A minimum of 5.95 is met in expectation only.
+    // The fixture quote never delivers more than 5.99 USDC however much is sent, so the bounded search gives up.
+    order.mockClear();
+    expect(await payInvoice(big.reference)).toMatchObject({ ok: false, status: 422, error: "quote_below_minimum" });
+    expect(order.mock.calls.length).toBeLessThanOrEqual(4);
+    // Quote expects 5.99, threshold is 5.90. A minimum of about 5.92 is met in expectation only, so no order is created.
     const mid = await merchantInvoice({ amount: "5.95" });
-    const r = ok(await payInvoice(mid.reference));
-    expect(r.requirement).toMatchObject({ worstCaseMeetsMinimum: false });
+    order.mockClear();
+    expect(await payInvoice(mid.reference)).toMatchObject({ ok: false, status: 422, error: "quote_below_minimum" });
     const safe = await merchantInvoice({ amount: "5.00" });
     expect(ok(await payInvoice(safe.reference)).requirement).toMatchObject({ worstCaseMeetsMinimum: true });
   });
@@ -398,9 +390,9 @@ describe("expiry, cancellation and concurrency", () => {
   it("concurrent submissions for one invoice: exactly one is sent, the others are refused before Jupiter", async () => {
     fresh();
     const inv = await merchantInvoice();
-    const a = ok(await payInvoice(inv.reference, { payer: { userId: null, wallet: GUEST_WALLET } }));
-    const b = ok(await payInvoice(inv.reference, { payer: { userId: null, wallet: addr(42) } }));
-    const c = ok(await payInvoice(inv.reference, { payer: { userId: null, wallet: addr(43) } }));
+    const a = ok(await payInvoice(inv.reference, { payer: { userId: IDS.payer, wallet: GUEST_WALLET } }));
+    const b = ok(await payInvoice(inv.reference, { payer: { userId: IDS.payer, wallet: addr(42) } }));
+    const c = ok(await payInvoice(inv.reference, { payer: { userId: IDS.payer, wallet: addr(43) } }));
     const results = await Promise.all([a, b, c].map((x, i) => db.query("select 1").then(() => payments.recordSubmission(x.payment.reference, bs58.encode(new Uint8Array(64).fill(200 + i + sigN))))));
     const applied = results.filter((r) => r?.applied);
     const blocked = results.filter((r) => r?.blocked === "invoice_unavailable");
@@ -413,7 +405,7 @@ describe("expiry, cancellation and concurrency", () => {
     const inv = await merchantInvoice();
     const first = ok(await payInvoice(inv.reference));
     // Force a second in flight payment for the same invoice, as would happen if the lock were bypassed.
-    const second = ok(await payInvoice(inv.reference, { payer: { userId: null, wallet: addr(44) } }));
+    const second = ok(await payInvoice(inv.reference, { payer: { userId: IDS.payer, wallet: addr(44) } }));
     await submit(first);
     ok(await finalize(first.payment.reference, "5000000"));
     // Superuser bypass, only to simulate a race that the database lock would normally prevent.
@@ -426,70 +418,6 @@ describe("expiry, cancellation and concurrency", () => {
     const inv2 = await invoices.getInvoice(inv.reference);
     expect(inv2?.status).toBe("paid");
     expect(inv2?.consumed_by_payment_id).toBe((await payments.get(first.payment.reference))?.id);
-  });
-});
-
-describe("payment requests", () => {
-  const request = async (over: Partial<Parameters<typeof createPaymentRequest>[1]> = {}) =>
-    ok(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: "payer", amountMode: "fiat", currency: "USD", amount: "5.00", description: "Lunch", ...over })).request;
-  const payReq = (reference: string, userId: string, wallet: string, username: string) =>
-    createTargetOrder(deps, { payer: { userId, wallet, username }, target: { kind: "request", reference }, inputMint: WSOL, inputAmountBaseUnits: 100_000_000n, idempotencyKey: key() });
-
-  it("supports the four expiry choices and a 24 hour default", async () => {
-    fresh();
-    const hours = async (expiry?: "15m" | "1h" | "24h" | "7d") => (Date.parse((await request({ expiry })).expires_at) - Date.now()) / 3_600_000;
-    expect(await hours()).toBeCloseTo(24, 1);
-    expect(await hours("15m")).toBeCloseTo(0.25, 1);
-    expect(await hours("1h")).toBeCloseTo(1, 1);
-    expect(await hours("7d")).toBeCloseTo(168, 0);
-  });
-
-  it("only the addressed payer can pay, the requester receives, and a paid request is single use", async () => {
-    fresh();
-    const req = await request();
-    expect(await payReq(req.reference, IDS.recipient, RECIPIENT, "shop")).toMatchObject({ ok: false, status: 403, error: "request_not_for_you" });
-    const r = ok(await payReq(req.reference, IDS.payer, PAYER, "payer"));
-    expect((await payments.get(r.payment.reference))).toMatchObject({ recipient_user_id: IDS.other, recipient_wallet_address: OTHER_WALLET, payment_request_id: req.id });
-    await submit(r, IDS.payer);
-    rpc.finalize(SIG, await finalizedTx({ signature: SIG, payer: PAYER, recipient: OTHER_WALLET, usdcAfter: "5000000" }));
-    ok(await reconcilePayment(deps.payments, r.payment.reference));
-    expect((await invoices.getRequest(req.reference))?.status).toBe("paid");
-    expect(await payReq(req.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, error: "request_unavailable" });
-  });
-
-  it("an expired request cannot be paid", async () => {
-    fresh();
-    const req = await request();
-    await as(db, svc, "update payment_requests set expires_at = now() - interval '1 second' where id = $1", [req.id]);
-    expect(await payReq(req.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, status: 409, error: "request_unavailable" });
-    expect((await invoices.getRequest(req.reference))?.status).toBe("expired");
-  });
-
-  it("enforces the requested amount like an invoice and validates input", async () => {
-    fresh();
-    const big = await request({ amount: "9.00" });
-    expect(await payReq(big.reference, IDS.payer, PAYER, "payer")).toMatchObject({ ok: false, error: "amount_below_requirement" });
-    expect(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: null, amountMode: "fiat", currency: "BTC", amount: "1", description: null })).toMatchObject({ ok: false, error: "unsupported_currency" });
-    expect(await createPaymentRequest(deps.invoices, { requesterUserId: IDS.other, payerUsername: null, amountMode: "token", currency: "USDC", amount: "0", description: null })).toMatchObject({ ok: false, error: "invalid_amount" });
-    const usdc = await request({ amountMode: "token", currency: "USDC", amount: "5" });
-    ok(await payReq(usdc.reference, IDS.payer, PAYER, "payer"));
-  });
-
-  it("an open link request (no named payer) can be paid by any signed in account, never by a guest", async () => {
-    fresh();
-    const req = await request({ payerUsername: null });
-    ok(await payReq(req.reference, IDS.recipient, RECIPIENT, "shop"));
-    expect(await createTargetOrder(deps, { payer: { userId: null, wallet: GUEST_WALLET }, target: { kind: "request", reference: req.reference }, inputMint: WSOL, inputAmountBaseUnits: 1n, idempotencyKey: key() })).toMatchObject({ ok: false, status: 401 });
-  });
-
-  it("RLS: the requester and addressed payer can read, an unrelated user cannot", async () => {
-    fresh();
-    const req = await request();
-    const read = (userId: string) => as(db, { role: "authenticated", userId }, "select reference from payment_requests where id = $1", [req.id]);
-    expect(await read(IDS.other)).toHaveLength(1);
-    expect(await read(IDS.payer)).toHaveLength(1);
-    expect(await read(IDS.recipient)).toHaveLength(0);
-    expect(await as(db, { role: "anon" }, "select 1 from payment_requests").catch(() => [])).toHaveLength(0);
   });
 });
 
@@ -525,11 +453,11 @@ describe("merchant sales, receipts and activity", () => {
     await submit(r);
     ok(await finalize(r.payment.reference, "5000000"));
     const receipt = await invoices.receipt(r.payment.reference);
-    expect(receipt).toMatchObject({ recipient_business_name: "Shop Ltd", payer_username: null, invoice: { description: "Order" } });
+    expect(receipt).toMatchObject({ recipient_business_name: "Shop Ltd", payer_username: "payer", invoice: { description: "Order" } });
     expect(Object.keys(receipt?.payment ?? {})).not.toContain("order_transaction");
     expect(Object.keys(receipt?.payment ?? {})).not.toContain("execute_evidence");
     const merchantActivity = await invoices.activity(IDS.recipient, 200);
-    expect(merchantActivity.find((a) => a.reference === r.payment.reference)).toMatchObject({ direction: "received", counterparty_username: null });
+    expect(merchantActivity.find((a) => a.reference === r.payment.reference)).toMatchObject({ direction: "received", counterparty_username: "payer" });
     expect((await invoices.activity(IDS.other, 200)).find((a) => a.reference === r.payment.reference)).toBeUndefined();
   });
 });

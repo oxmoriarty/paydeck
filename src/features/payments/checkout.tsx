@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
+import { executeFailure } from "@/lib/payments/execute-failure";
+import { loginUrlFor } from "@/lib/auth/return-to";
 import { TokenSelector } from "@/features/tokens/token-selector";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { fromBaseUnitsString, toBaseUnits } from "@/lib/payments/amount";
 import { fiatToUsdcBaseUnits, tokenAmountForUsdc } from "@/lib/payments/estimate";
+import { invoiceReviewRows } from "@/lib/payments/invoice-review";
 import type { QuoteBreakdown } from "@/lib/payments/quote";
 import type { PaymentView, RequirementCheck } from "@/lib/payments/service";
 
@@ -27,10 +30,17 @@ export type CheckoutConfig = {
   target: Record<string, string>;
   /** Guest checkout: the connected wallet is the payer. Account checkout: it must match the verified wallet. */
   guest: boolean;
-  /** When set, the amount is fixed by an invoice or request (USDC base units owed) and the input amount is suggested. */
+  /** Invoice checkout: the USDC base units owed (nominal). The payer never enters an amount. */
   owedUsdcBaseUnits?: string;
+  /**
+   * Invoice checkout: the minimum acceptable USDC settlement. When set the payer only picks a token and the
+   * server calculates the input amount. Unset for a normal Pay, which keeps its amount entry.
+   */
+  minimumUsdcBaseUnits?: string;
   /** Fiat amount entry for a plain username payment. */
   fiatEntry?: boolean;
+  /** The account's preferred currency, the starting currency of the amount field. */
+  defaultCurrency?: "USD" | "NGN" | "EUR";
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
 };
@@ -39,7 +49,7 @@ type Connected = { wallet: SolanaWallet; account: Parameters<typeof signOrderTra
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, data };
+  return { ok: res.ok, status: res.status, data };
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -58,11 +68,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [token, setToken] = useState<Token | null>(null);
   const [amount, setAmount] = useState("");
   const [fiatAmount, setFiatAmount] = useState("");
-  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">("USD");
+  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">(config.defaultCurrency ?? "USD");
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
   const [error, setError] = useState("");
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [order, setOrder] = useState<OrderPayload | null>(null);
   const [payment, setPayment] = useState<PaymentView | null>(null);
   const connected = useRef<Connected | null>(null);
@@ -96,7 +107,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   }, [config.fiatEntry]);
 
   // A suggestion only. The server checks the real quote against what is owed.
+  const invoiceMode = config.minimumUsdcBaseUnits !== undefined && !config.fiatEntry && !config.guest;
   const suggested = (() => {
+    if (invoiceMode) return null;
     if (!token || token.decimals === null || !token.priceUsd) return null;
     const owed = config.fiatEntry
       ? rates?.[currency] && fiatAmount ? fiatToUsdcBaseUnits(fiatAmount, rates[currency]) : null
@@ -108,7 +121,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   // Mobile "Connect with <wallet> app": the order is created after connect, so the inputs travel in the flow record.
   const payBase = token && token.decimals !== null ? toBaseUnits(amount, token.decimals) : null;
   const deeplink =
-    here && token && payBase !== null
+    here && token && (invoiceMode || payBase !== null)
       ? {
           purpose: "pay" as const,
           returnPath: here,
@@ -117,7 +130,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             target: config.target,
             guest: config.guest,
             inputMint: token.mint,
-            inputAmountBaseUnits: payBase.toString(),
+            ...(invoiceMode || payBase === null ? {} : { inputAmountBaseUnits: payBase.toString() }),
           },
         }
       : undefined;
@@ -127,8 +140,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     setOrder(null);
     setPayment(null);
     if (!token || token.decimals === null) return setError("Choose a token first.");
-    const base = toBaseUnits(amount, token.decimals);
-    if (base === null) return setError(`Enter an amount with at most ${token.decimals} decimal places.`);
+    // Invoice: the server calculates the input. Nothing the payer could type is sent.
+    const base = invoiceMode ? null : toBaseUnits(amount, token.decimals);
+    if (!invoiceMode && base === null) return setError(`Enter an amount with at most ${token.decimals} decimal places.`);
     setBusy("quote");
     try {
       const { account } = await connectWallet(wallet);
@@ -137,12 +151,18 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         ...config.target,
         ...(config.guest ? { payerWallet: account.address } : {}),
         inputMint: token.mint,
-        inputAmountBaseUnits: base.toString(),
+        ...(base === null ? {} : { inputAmountBaseUnits: base.toString() }),
         idempotencyKey: crypto.randomUUID(),
       });
       if (!res.ok) {
         const reason = res.data.reasons?.[0]?.message;
-        throw new Error(reason ?? res.data.message ?? "Could not get a quote.");
+        const need = res.data.detail?.requiredInputBaseUnits;
+        const have = res.data.detail?.spendableBaseUnits;
+        const extra =
+          need && have && token.decimals !== null
+            ? ` This invoice needs about ${fromBaseUnitsString(need, token.decimals, token.decimals)} ${token.symbol ?? "tokens"} and you can spend ${fromBaseUnitsString(have, token.decimals, token.decimals)}.`
+            : "";
+        throw new Error(`${reason ?? res.data.message ?? "Could not get a quote."}${extra}`);
       }
       const data = res.data as OrderPayload;
       if (!config.guest && account.address !== data.payerWallet) {
@@ -187,8 +207,21 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         requestId: order.requestId,
         signedTransaction: signed,
         idempotencyKey: executeKey.current,
+        ...(config.guest ? { guestWallet: order.payerWallet } : {}),
       });
-      if (!res.ok) throw new Error(res.data.message ?? "The payment could not be submitted.");
+      if (!res.ok) {
+        const failure = executeFailure(res, "The payment could not be submitted.");
+        if (failure.sessionEnded) {
+          // Drop the old order and quote entirely. Nothing is resubmitted. After sign in the flow restarts with a new quote.
+          executeKey.current = "";
+          connected.current = null;
+          setOrder(null);
+          setSessionEnded(true);
+          setError(failure.message);
+          return;
+        }
+        throw new Error(failure.message);
+      }
       setPayment(res.data.payment);
       setOrder({ ...order, transaction: null });
       void poll(order.payment.reference);
@@ -200,6 +233,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   }
 
   const q = order?.quote ?? null;
+  const reviewRows = q ? invoiceReviewRows(q, { inputSymbol: token?.symbol ?? null, usdcMint: null }) : null;
   const sol = (lamports: string | number) => fromBaseUnitsString(String(lamports), 9, 9);
   const confirmed = payment?.status === "confirmed";
 
@@ -208,7 +242,15 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>
-          <TokenSelector onSelect={(t) => setToken(t)} />
+          <TokenSelector onSelect={(t) => setToken(t)} owedUsdcBaseUnits={config.minimumUsdcBaseUnits ?? config.owedUsdcBaseUnits} />
+          {invoiceMode && config.owedUsdcBaseUnits && config.minimumUsdcBaseUnits && (
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              <dt className="text-muted">Invoice amount</dt>
+              <dd className="tabular-nums">{fromBaseUnitsString(config.owedUsdcBaseUnits, 6)} USDC</dd>
+              <dt className="text-muted">Minimum acceptable USDC</dt>
+              <dd className="tabular-nums">{fromBaseUnitsString(config.minimumUsdcBaseUnits, 6)} USDC</dd>
+            </dl>
+          )}
           {config.fiatEntry && (
             <div className="grid grid-cols-[1fr_6rem] gap-3">
               <Field
@@ -231,15 +273,17 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               </div>
             </div>
           )}
-          <Field
-            id="amount"
-            label={`Token amount${token?.symbol ? ` (${token.symbol})` : ""}`}
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            hint={config.fiatEntry ? "You can edit the suggested amount." : "The recipient receives USDC."}
-          />
-          {suggestedText && suggestedText !== amount && (
+          {!invoiceMode && (
+            <Field
+              id="amount"
+              label={`Token amount${token?.symbol ? ` (${token.symbol})` : ""}`}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              hint={config.fiatEntry ? "You can edit the suggested amount." : "The recipient receives USDC."}
+            />
+          )}
+          {!invoiceMode && suggestedText && suggestedText !== amount && (
             <Button variant="secondary" onClick={() => setAmount(suggestedText)}>
               Use suggested amount: {suggestedText} {token?.symbol ?? ""}
             </Button>
@@ -251,7 +295,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               {wallets.map((w) => (
                 <li key={w.name}>
                   <Button variant="secondary" className="w-full justify-start" loading={busy === "quote"} disabled={busy !== null} onClick={() => getQuote(w)}>
-                    Get quote with {w.name}
+                    {invoiceMode ? "Calculate amount with" : "Get quote with"} {w.name}
                   </Button>
                 </li>
               ))}
@@ -270,12 +314,44 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
                 : `This invoice needs at least ${fromBaseUnitsString(order.requirement.minimumUsdcBaseUnits, 6)} USDC. If the price moves, you may send slightly less and the invoice would be Underpaid. It cannot be topped up. Consider a larger amount.`}
             </Notice>
           )}
+          {reviewRows && (
+            <dl className="grid grid-cols-2 gap-2 text-sm" aria-label="Payment review">
+              {reviewRows.map((r) => (
+                <div key={r.key} className="contents">
+                  <dt className="text-muted">{r.label}</dt>
+                  <dd className="break-all tabular-nums">{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {!reviewRows && (
           <dl className="grid grid-cols-2 gap-2 text-sm">
             <dt className="text-muted">Recipient gets (est.)</dt>
             <dd className="tabular-nums">{fromBaseUnitsString(q.expectedOutputUsdcBaseUnits, 6)} USDC</dd>
-            <dt className="text-muted">Network and account costs (est.)</dt>
-            <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+            {q.direct ? (
+              <>
+                <dt className="text-muted">Network fee</dt>
+                <dd className="tabular-nums">{sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)} SOL</dd>
+                <dt className="text-muted">Recipient USDC account rent</dt>
+                <dd className="tabular-nums">{q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${sol(q.ata.rentLamports)} SOL paid by you`}</dd>
+              </>
+            ) : (
+              <>
+                {q.tokenTransferFee && token?.decimals != null && (
+                  <>
+                    <dt className="text-muted">Token transfer fee (charged by the token)</dt>
+                    <dd className="tabular-nums">
+                      {fromBaseUnitsString(q.tokenTransferFee.amountBaseUnits, token.decimals, token.decimals)} {token.symbol ?? "tokens"}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-muted">Network and account costs (est.)</dt>
+                <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+              </>
+            )}
           </dl>
+          )}
+          {!reviewRows && !q.direct && (
           <details className="rounded-lg border border-border p-3 text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-medium">Cost details</summary>
             <dl className="grid grid-cols-2 gap-2">
@@ -303,6 +379,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               <p className="mt-2 text-muted">The recipient owns the new account. Rent is not returned to you.</p>
             )}
           </details>
+          )}
           <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
             Sign and pay
           </Button>
@@ -338,6 +415,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         </div>
       )}
       {error && <Notice tone="error">{error}</Notice>}
+      {sessionEnded && here && (
+        <a href={loginUrlFor(here, "")} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+          Sign in
+        </a>
+      )}
     </div>
   );
 }

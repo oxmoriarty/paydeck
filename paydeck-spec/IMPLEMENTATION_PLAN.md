@@ -64,14 +64,13 @@ Tasks:
 
 Gate: successful controlled Mainnet payment verified independently end-to-end. Do not claim live support before this.
 
-## Phase 4 — Username payments, requests, QR, invoices, guest checkout
+## Phase 4: Username payments, QR, invoices, guest checkout
 
 **Owner:** Kiro.
 
 Tasks:
 - Implement username recipient resolution.
 - Implement Personal/Personal, Personal/Merchant, Merchant/Personal, Merchant/Merchant payments.
-- Implement payment requests and expiry.
 - Implement permanent receive QR.
 - Implement merchant profiles and invoice creation.
 - Implement invoice links and invoice-specific QR.

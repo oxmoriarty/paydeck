@@ -32,6 +32,42 @@ export interface QuoteBreakdown {
     senderPays: boolean;
   };
   totalSenderCost: { inputMint: string; inputAmountBaseUnits: string; solLamports: string };
+  /** True for a direct USDC transfer: no swap provider, no route, slippage or price impact. */
+  direct?: true;
+  /** Direct USDC only: the payer's SOL against what the transaction needs (network fee, account rent, safety margin). */
+  solCheck?: { payerLamports: string; requiredLamports: string; safetyMarginLamports: string };
+  /**
+   * Token-2022 transfer fee, charged by the token itself (not by Paydeck, Jupiter or the network). Present only when the
+   * input token has a fee. `amountBaseUnits` is withheld from `inputAmountBaseUnits` as it moves; the payer sends the fee on top of
+   * the amount that is meant to reach the swap.
+   */
+  tokenTransferFee?: { amountBaseUnits: string; bps: number; maximumFeeBaseUnits: string; intendedNetBaseUnits: string };
+  /**
+   * Present for invoice payments. Written by the server when the input was calculated, and used again to
+   * revalidate the order before /execute. Base unit strings, never rounded.
+   */
+  invoice?: InvoiceQuote;
+}
+
+export interface InvoiceQuote {
+  /** Authoritative nominal USDC amount of the invoice. */
+  targetUsdcBaseUnits: string;
+  /** Minimum acceptable USDC settlement (target with the server tolerance, rounded up). */
+  minimumUsdcBaseUnits: string;
+  /** Expected USDC from the order, net of a Token-2022 transfer fee. Must be >= minimum for the order to exist. */
+  netExpectedUsdcBaseUnits: string;
+  /**
+   * Worst case USDC within the swap's own slippage limit (net of a transfer fee). The order is only created when this is
+   * >= the minimum, so a result at the slippage limit still settles the invoice. Re-checked before /execute.
+   */
+  worstCaseUsdcBaseUnits: string;
+  /** Spendable balance of the input token at order time. Null when unknown. */
+  spendableBaseUnits: string | null;
+  inputDecimals: number;
+  /** Initial CoinGecko based estimate of the input amount. Not authoritative. */
+  estimateInputBaseUnits: string;
+  /** Number of Jupiter /order quotes it took. */
+  quotesUsed: number;
 }
 
 export interface QuoteContext {

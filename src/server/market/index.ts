@@ -1,8 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { CoinGeckoClient, CoinGeckoError } from "@/lib/market/coingecko-client";
+import { PortfolioService } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
+import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
 import { fetchMintAccounts } from "@/lib/solana/rpc-mint";
+import { fetchWalletTokenAccounts } from "@/lib/solana/rpc-token-accounts";
 
 const marketEnv = z.object({
   COINGECKO_API_KEY: z.string().min(1),
@@ -12,6 +15,7 @@ const marketEnv = z.object({
 });
 
 let service: MarketService | undefined;
+let portfolio: PortfolioService | undefined;
 
 /**
  * Lazily configured so `next build` works without secrets. There is deliberately no default base
@@ -27,6 +31,21 @@ export function marketService(): MarketService {
   service = new MarketService({
     client: new CoinGeckoClient({ apiKey: env.data.COINGECKO_API_KEY, baseUrl: env.data.COINGECKO_API_BASE_URL }),
     fetchMints: (mints) => fetchMintAccounts(rpc, mints, fetch, fallback),
+    transferFeeSupport: transferFeeSupportFromEnv(process.env.TOKEN_2022_TRANSFER_FEE_SUPPORT),
   });
   return service;
+}
+
+/** Wallet portfolio, mint search and balance reads. RPC for accounts, CoinGecko for identity and value. */
+export function portfolioService(): PortfolioService {
+  if (portfolio) return portfolio;
+  const env = marketEnv.safeParse(process.env);
+  if (!env.success) throw new CoinGeckoError("not_configured");
+  const rpc = env.data.SOLANA_RPC_URL;
+  const fallback = env.data.SOLANA_RPC_FALLBACK_URL || undefined;
+  portfolio = new PortfolioService({
+    market: marketService(),
+    fetchTokenAccounts: (owner) => fetchWalletTokenAccounts(rpc, owner, fetch, fallback),
+  });
+  return portfolio;
 }

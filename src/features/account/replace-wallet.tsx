@@ -25,7 +25,8 @@ async function signFor(wallet: SolanaWallet, purpose: "wallet-replace-old" | "wa
   return { address, proof };
 }
 
-export function ReplaceWallet() {
+/** `userId` binds the first signature (browser and wallet app return flows) to the signed in user. */
+export function ReplaceWallet({ userId }: { userId: string }) {
   const router = useRouter();
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -38,7 +39,7 @@ export function ReplaceWallet() {
     // A first signature collected through the wallet app return flow is waiting for the new wallet.
     const t = setTimeout(() => {
       refresh();
-      const held = browserProofStash()?.peek();
+      const held = browserProofStash()?.peek(userId);
       if (held) setOldProof(held);
     }, 0);
     const off = onWalletsChange(refresh);
@@ -46,7 +47,7 @@ export function ReplaceWallet() {
       clearTimeout(t);
       off();
     };
-  }, [refresh]);
+  }, [refresh, userId]);
 
   async function step(wallet: SolanaWallet) {
     setError("");
@@ -82,7 +83,7 @@ export function ReplaceWallet() {
         last 15 minutes.
       </p>
       {wallets.length === 0 ? (
-        <WalletPicker detected={wallets} deeplink={{ purpose: oldProof ? "replace-new" : "replace-old", returnPath: "/app/settings" }} />
+        <WalletPicker detected={wallets} deeplink={{ purpose: oldProof ? "replace-new" : "replace-old", returnPath: "/app/settings", context: { ownerId: userId } }} />
       ) : (
         <ul className="space-y-2">
           {wallets.map((w) => (

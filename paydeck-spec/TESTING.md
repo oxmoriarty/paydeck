@@ -37,7 +37,8 @@
 - Merchant invoice creation and guest checkout.
 - Permanent receive QR.
 - Invoice QR/payment link.
-- Payment request creation and completion.
+- Normal Pay by username and QR (no payment request feature exists).
+- Removal of Payment Requests: `tests/unit/payment-requests-removed.test.ts` (repo scan, removed routes and files, order schema, status model and labels, expiry options, tolerance and minimum), `tests/integration/payment-requests-removal.test.ts` (migration applies on data that references requests, request objects are gone by `information_schema` and `pg_proc`, invoice transition map matches SQL for every pair, invalid transitions rejected, one confirmed payment per invoice, snapshot immutability, merchant only creation).
 - Underpaid invoice behavior.
 - Overpayment behavior.
 - Full and partial refund.
@@ -77,13 +78,12 @@ Do not publish secrets or unnecessary personal information in test evidence.
 ## Phase 6 verification and settlement tests
 
 - `tests/unit/tx-evidence.test.ts`: SOL input from evidence, fee and ATA rent separation, over-authorization, unrelated and hidden transfers, missing metadata, wrong signer, mint and recipient, SPL equivalents.
-- `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, request zero tolerance, BigInt range, bps parsing.
+- `tests/unit/settlement-verify.test.ts`: exact, 99.5% boundary, one unit below, overpayment, zero and invalid values, rounding, BigInt range, bps parsing.
 - `tests/unit/rpc-fallback.test.ts`: fallback only on unreachable or non-2xx primary.
-- `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices and requests, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
+- `tests/integration/phase6-settlement.test.ts` (PGlite): `settle_payment` for invoices, evidence record, TypeScript and SQL rule agreement, ambiguous execute reconciliation, missing transaction data, duplicate signature.
 - `tests/unit/retry-policy.test.ts`: backoff values 30 to 3600 and cap, determinism, `bearerMatches` (constant time compare, disabled when unset or short).
 - `tests/integration/reconcile-retries.test.ts` (PGlite): immediate success, tx not yet available, not finalized, temporary RPC failure, repeated attempts with exact backoff, simulated restart (new store and deps, state only in the database), scheduled recovery, opportunistic processing, bounded batch, duplicate concurrent scheduler runs, lease expiry, resolved payments excluded, permanent failure to Requires Review, exhaustion to Requires Review, attempt log access (service role only, append only), unauthorized and authorized endpoint calls.
 - `tests/integration/invoice-drafts.test.ts` (PGlite): draft creation, rejection of other start states, drafts not payable (service and SQL), guest and payer see not found, publish validation and transition, settlement recomputed and expiry started at publish, no expiry while draft, normal expiry after publish, cancel from draft, RLS read isolation, no return to draft, upgrade over existing rows (migration applied on seeded data).
-- `tests/integration/token-requests.test.ts` (PGlite, fake CoinGecko with a test clock): base unit and USDC conversion math, fiat default unchanged, token request creation (exact base units, CoinGecko symbol, no stored price), legacy USDC and USDC mint need no price, unsupported token with reasons, unknown token, CoinGecko down fails closed, precision and zero amounts, schema rules, database denomination constraint, order through the shared engine with Jupiter called only for the swap, price rise and drop at payment start, token ineligible after creation, stale price (usable window and beyond), decimals mismatch, expired request, no Jupiter call when CoinGecko is down, zero tolerance settlement (exact Paid, one unit short Underpaid terminal), no second payment while one is in flight.
 - `tests/integration/wallet-replacement.test.ts` (PGlite, real ed25519 test keypairs): success with challenge consumed and audit row, reused challenge, invalid signature, wrong domain and nonce, expired challenge (service and SQL), wallet linked to another account (challenge left unspent), challenge for another account or address, client roles cannot call `replace_wallet`, direct update, insert and delete by clients denied, service role cannot change `address` or `user_id` outside the function, historical payment rows byte for byte unchanged. Unauthenticated and unverified checks are in the route code (session and email checks) and are not covered by an HTTP level test because routes need a live Supabase session; this is a gap.
 - `tests/integration/admin-review.test.ts` (PGlite): admin lookup (enabled, disabled, merchant), admin functions reject non admins, RLS and grants block merchants and anon, queue and detail contents, decision schema, Unresolved and Suspicious audit rows, Verified successful settling through the shared path, insufficient evidence and RPC outage staying in Requires Review, Verified failed (permanent, contradicted by chain, RPC down), invalid transitions, database refusal to record Paid without verification, audit constraints, audit immutability (update, delete, truncate).
 - `tests/unit/admin-routes.test.ts`: anonymous and non admin get 404 on every admin route and page, cross site POST refused, strict body validation.
@@ -113,7 +113,7 @@ Do not publish secrets or unnecessary personal information in test evidence.
 
 - Tolerance: 100 bps accepted, 101 and 10000 rejected in the parser, `config:check` and `minimumFor`; the largest tolerance never accepts less than 99%.
 - Admin Verified failed: the invoice stays `processing`, release needs the second step and an explanation, a non-admin cannot release, a system-failed payment still releases its invoice, the audit row and the failure roll back together, unrecorded re-verifications are listed.
-- Request settlement after `expires_at` while the payment is in flight still marks the request Paid.
+- Invoice settlement after `expires_at` while the payment is in flight still marks the invoice Paid.
 - Retry window is longer than 24 hours (`retry-policy.test.ts`). `recent-auth.test.ts` covers the sign-in freshness rule.
 - **Concurrency limit:** the claim, lease and settle tests run on a single-connection PGlite, so `Promise.all` calls are serialized. They prove the logic, not `for update` lock contention. Before launch, run the claim and settle checks against a real Postgres (a staging Supabase project) with parallel connections, and record the result in HANDOFF.md. Not done here.
 - **Fixtures:** `tx-evidence` tests use hand-built parsed transactions. Real public Jupiter transactions are now in `tests/fixtures/jupiter-mainnet/public-historical` (see "Jupiter fixtures and verifier validation" below). They are not Paydeck payments.
@@ -238,3 +238,57 @@ Defect found by these tests: one failing request aborted the whole sweep (see CH
 Automated (no device): `tests/unit/wallet-deeplink-protocol.test.ts`, `wallet-deeplink-flow-store.test.ts`, `wallet-deeplink-return.test.ts`, `wallet-deeplink-payment.test.ts`, `supported-wallets.test.ts`, `refund-capability.test.ts`. They play the wallet with a simulated keypair (encrypted round trips, tampering, single use, expiry, address mismatch, URL length, redirect validation). They prove the code follows the documented protocol, not that any real wallet accepts it.
 
 Device tests are all `implemented, untested on device`. Run the checklist in HANDOFF.md on Android Chrome, another Android browser and iOS Safari, with small Mainnet amounts. Record wallet version, OS, browser and whether the redirect reopened the same tab. Jupiter Wallet and Trust Wallet have no return path to test, only the install link.
+
+## Checkpoint 2: return destinations and guest invoice checkout
+- `tests/unit/return-to.test.ts`: validator accept list, query allowlist, open-redirect corpus (50 inputs), proxy login and signup URL builders as pure functions, `/auth/callback` redirects with a mocked session client.
+- `tests/integration/guest-invoice.test.ts` (PGlite, FakeRpc, Jupiter and eligibility doubles that throw if called): direct USDC transfer content, USDC-only, strict request schema, ignored amount, spendable balance cases, RPC outage, recipient account creation, idempotency, uniform unavailable responses for unknown/draft/expired/cancelled/paid across service, order route and public GET, rate limits, cross-site refusal, RPC broadcast and independent finalized verification to Paid, execute idempotency, tampered message, duplicate signature, ambiguous broadcast, wrong destination, expired order, 401 for unauthenticated `/api/payments/order` and `/api/recipients/resolve`, and no guest swap path.
+- Existing swap tests that used a guest payer now use an account payer.
+- Not verified: browser rendering and the wallet connect and sign flow for guests (no DOM test environment, no device), a live RPC `sendTransaction` and `getAccountInfo` jsonParsed response, a real Phantom or Solflare signing a direct transfer.
+
+## Checkpoint 3: portfolio, mint search and eligibility
+- `tests/unit/portfolio.test.ts`: aggregation across accounts and programs, decimals, zero balance, zero fiat, missing price, not indexed, preferred currency (USD, NGN, EUR), frozen accounts, logo host allowlist, partial and unavailable providers, cap on priced mints, every mint search outcome, dedupe with the portfolio. Fixtures in `tests/fixtures/portfolio.ts` (hand written, not real data).
+- `tests/unit/payment-eligibility.test.ts`: balance, frozen, settlement, liquidity 50,000, volume 10,000, impact 0.5 and 1, stale 5 min boundaries; Token-2022 extension matrix and transfer fee accounting; freshness actions at 2 and 5 min; server recheck falls back only to data within 2 min.
+- `tests/unit/rpc-token-accounts.test.ts`: both token programs, malformed entries fail the read, fallback RPC.
+- `tests/unit/provider-boundaries.test.ts`: source scan that Jupiter hosts and imports stay in the Jupiter adapter and away from market and token routes, RPC modules do not touch CoinGecko, plus logo host and CSP checks.
+- `tests/integration/payment-service.test.ts`: order creation rejects an insufficient balance server side.
+- Not verified: live `getTokenAccountsByOwner` and CoinGecko responses, browser rendering of the selector, Token-2022 transfer fee behavior with a real Jupiter route.
+
+## Checkpoint 4: automatic invoice input calculation
+- `tests/unit/invoice-calc.test.ts`: first try success, requote from the shortfall ratio, cap of 4 quotes, last attempt success, exact minimum and one base unit below, minimum step of one base unit, tiny and huge amounts, insufficient balance (before and after a requote), no price, time budget, zero output, 429 propagation, Token-2022 transfer fee, never "ok" below the minimum.
+- `tests/integration/invoice-input-calc.test.ts` (PGlite): tampered client amount ignored, requote count, no payment row after exhaustion, balance stop without a Jupiter call, stale CoinGecko, no route, network failure and 429 without extra quotes, rent read through the RPC double (`getMinimumBalanceForRentExemption`), separate fee rows, execute revalidation (`order_insufficient`, Jupiter never called), normal Pay unchanged.
+- `tests/unit/invoice-checkout-contract.test.ts`: no ExactOut or other Jupiter endpoint in `src`, schema, source level UI checks (no DOM environment), review rows.
+- `tests/unit/wallet-deeplink-payment.test.ts`: an invoice return flow sends no amount.
+- phase4 and phase6 settlement tests now use a market price of 50 USD so the calculated input equals the old fixed 0.1 SOL; the finalized transaction fixture spends the calculated input.
+- Not verified: live Jupiter `/order` behaviour for the requote (output linearity, RTSE slippage), live CoinGecko, browser rendering, real wallets.
+
+## Checkpoint 5: QR scanner
+Automated (no DOM environment exists, jsdom was deliberately not added): `tests/unit/qr-parse.test.ts` (accepted payloads, a rejection corpus covering other origins, lookalike hosts, credentials, javascript:, data:, solana:, intent:, query amounts, fragments, percent escapes, dot segments, Unicode lookalikes, zero width and bidi characters, oversize, non strings; routing for signed in and signed out) and `tests/unit/qr-scanner-controller.test.ts` (fake media devices and tracks: no permission request before start, rear camera constraint and its fallback, an error code for each DOMException name, insecure context and missing API, track stop on stop, destroy, complete, failed open and a stream that arrives after stop, single instance lock, duplicate result suppression with cooldown, camera switching and failure). `tests/unit/csp.test.ts` covers `media-src`.
+
+**NOT verified (needs people and devices):** real cameras on desktop and mobile; iOS Safari (including home screen web apps), Chrome Android, desktop Chrome, Firefox, Edge; the browser permission prompt and denial recovery text; rear camera selection on multi camera phones; the video element and canvas glue in `src/features/scanner/frame-source.ts` and the React component; native `BarcodeDetector` versus jsqr read rates on screens, prints, glare and low light; the deployed `Permissions-Policy` header reaching the browser.
+
+**Manual check:** on an HTTPS deployment open `/`, press Scan QR code, confirm the prompt appears only then; scan an invoice QR (`/app/invoices/<ref>`) and a receive QR (`/app/receive`) while signed in and signed out; scan a QR with an external URL and confirm the rejection message and no navigation; deny permission and confirm the paste fallback; close the panel and confirm the browser camera indicator turns off; open and close twice quickly; switch cameras on a phone; repeat in Safari, Firefox and Chrome Android.
+
+## Checkpoint 6 phase wide verification (2026-12-29)
+
+Results of the final run on this branch (local, no credentials): `npm run typecheck` pass; `npm run lint` pass; `npm test` 69 files passed and 2 skipped, 1120 tests passed and 34 skipped; `npm run build` pass; `npm run pg:test` 44 passed on real Postgres; `npm run config:check` static checks pass, live checks BLOCKED because required variables are unset (exit 1).
+
+Added: `tests/unit/env-boundary.test.ts` (public variable allowlist, client components never read server names, `settle_payment` reachable only from the server store, built bundle scan, cron routes) and anon denial tests in `tests/integration/rls.test.ts`. Settlement, verification, duplicate signature, Requires Review, expiry after submission, refund capability and admin review behaviour were already covered (see `phase6-settlement`, `payments-db`, `admin-review`, `refund-capability`).
+
+| Category | Items |
+|---|---|
+| Verified locally | everything above |
+| Verified against test or staging | none |
+| Verified live | none |
+| Not verified due to environment | Phantom and Solflare (desktop and mobile), CoinGecko, Jupiter, Solana RPC, hosted Supabase, real cameras |
+
+## Approved decisions phase (2026-12-30)
+Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupiter, CoinGecko, RPC or a wallet.
+- Preferred currency: `tests/integration/preferred-currency.test.ts` (column, default USD, check, functions, grants), `tests/unit/preferences-route.test.ts`, `tests/unit/currency-display.test.ts`; the SQL list equals `FIAT`.
+- Direct USDC for signed in payers, SOL fee check, transfer fee tokens and worst case sizing: `tests/integration/direct-usdc-and-fee-tokens.test.ts`, `tests/integration/invoice-input-calc.test.ts`, `tests/unit/invoice-calc.test.ts`, `tests/unit/transfer-fee.test.ts`, `tests/unit/eligibility-route-usdc.test.ts` (the eligibility route itself is not unit tested beyond this).
+- Portfolio batching, top 50 and the 300 mint ceiling: `tests/unit/portfolio.test.ts`, `tests/unit/market-client-service.test.ts`, `tests/unit/token-list-visible.test.ts`, `tests/unit/rpc-token-accounts.test.ts`.
+- Public order rate limit (abuser does not drain the invoice bucket, no wallet lockout): `tests/unit/public-order-limit.test.ts`, `tests/integration/guest-invoice.test.ts`. Legacy guest quote replay (`order_outdated`): `tests/integration/guest-invoice.test.ts`. Removal migration keeps in-flight and signed payments: `tests/integration/payment-requests-removal.test.ts`. Swap order without `worstCaseUsdcBaseUnits`: `tests/integration/direct-usdc-and-fee-tokens.test.ts`.
+- Execute 401 without credentials and the `guestWallet` proof: `tests/integration/guest-invoice.test.ts`, `tests/unit/execute-failure.test.ts`; replace wallet stash binding: `tests/unit/wallet-deeplink-return.test.ts`, `tests/unit/wallet-deeplink-payment.test.ts`.
+- Landing scanner removal: `tests/unit/landing-no-scanner.test.ts` (reads source files, deterministic).
+- Payment Request removal migration, duplicate stop and delete rules: `tests/integration/payment-requests-removal.test.ts`.
+- Results on branch `product-model-consolidation`: `npm run typecheck` exit 0, `npm run lint` exit 0, `npm test` 79 files passed and 2 skipped (81), 1232 tests passed and 34 skipped (1266), `npm run build` exit 0, `npm run pg:test` 3 files and 44 tests passed, `npm run config:check` exit 1 (expected without credentials; the new variables show as not set and optional).
+- NOT verified: all external behavior (fee token quotes, `otherAmountThreshold` on live orders, CoinGecko multi address responses and credits, rate limit behavior behind a real proxy, hosted Supabase migration run). See MAINNET_ACCEPTANCE.md M to Q.

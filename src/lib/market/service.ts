@@ -1,34 +1,24 @@
-import { CoinGeckoClient, CoinGeckoError } from "./coingecko-client";
-import { evaluateEligibility, type EligibilityResult, type RouteCheck } from "./eligibility";
+import { CoinGeckoClient, CoinGeckoError, PRICE_BATCH_MAX, TOKENS_MULTI_BATCH_MAX } from "./coingecko-client";
+import { evaluateEligibility, type EligibilityInput, type RouteCheck } from "./eligibility";
 import { FxUnavailableError, usdRatesFrom, type UsdRates } from "./fx";
 import { TtlCache, USABLE_MAX_MS, FRESH_MAX_MS } from "./freshness";
-import { buildSnapshot, snapshotsFromPools, type MarketSnapshot } from "./snapshot";
-import { inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
+import { safeTokenImageUrl } from "./token-image";
+import { parseDecimal } from "./decimal";
+import { buildSnapshot, SOLANA_NETWORK, type MarketSnapshot } from "./snapshot";
+import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
 
 export const MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export interface MarketServiceDeps {
-  client: Pick<CoinGeckoClient, "tokenPools" | "topSolanaPools" | "exchangeRates">;
+  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti">>;
   fetchMints: (mints: string[]) => Promise<(ParsedAccountInfo | null)[]>;
   now?: () => number;
+  /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: tokens with a transfer fee are rejected as unsupported. */
+  transferFeeSupport?: boolean;
 }
 
-export interface TokenView {
-  mint: string;
-  symbol: string | null;
-  name: string | null;
-  decimals: number | null;
-  priceUsd: string | null;
-  eligibility: EligibilityResult;
-  /** Seconds since CoinGecko data was fetched. */
-  marketAgeSeconds: number | null;
-}
-
-export interface TokenListResult {
-  tokens: TokenView[];
-  freshness: { fetchedAt: string | null; ageSeconds: number | null; source: "coingecko"; endpoint: string };
-  unavailable: boolean;
-}
+/** Payment specific inputs to the eligibility rules. */
+export type PaymentContext = Pick<EligibilityInput, "spendableBaseUnits" | "frozenBaseUnits" | "minimumUsdcBaseUnits">;
 
 /**
  * Orchestrates CoinGecko (market data), Solana RPC (mint inspection only) and the pure rules.
@@ -39,20 +29,18 @@ export interface TokenListResult {
 export class MarketService {
   private now: () => number;
   private markets: TtlCache<MarketSnapshot>;
-  private discovery: TtlCache<MarketSnapshot[]>;
   private rates: TtlCache<UsdRates>;
   private mints: TtlCache<MintInspection>;
 
   constructor(private deps: MarketServiceDeps) {
     this.now = deps.now ?? (() => Date.now());
     this.markets = new TtlCache(this.now);
-    this.discovery = new TtlCache(this.now, 10);
     this.rates = new TtlCache(this.now, 2);
     this.mints = new TtlCache(this.now);
   }
 
   /** Returns a snapshot no older than maxAgeMs, refreshing if needed (negative maxAgeMs always refetches). Falls back to cache only while usable. */
-  private async marketFor(mint: string, maxAgeMs: number): Promise<MarketSnapshot | null> {
+  private async marketFor(mint: string, maxAgeMs: number, fallbackMaxAgeMs = USABLE_MAX_MS): Promise<MarketSnapshot | null> {
     const hit = this.markets.get(mint);
     if (hit && maxAgeMs >= 0 && hit.ageMs <= maxAgeMs) return hit.value;
     try {
@@ -62,8 +50,83 @@ export class MarketService {
       return snap;
     } catch (e) {
       if (!(e instanceof CoinGeckoError)) throw e;
-      return hit && hit.ageMs <= USABLE_MAX_MS ? hit.value : null;
+      return hit && hit.ageMs <= fallbackMaxAgeMs ? hit.value : null;
     }
+  }
+
+  /** CoinGecko snapshot no older than maxAgeMs. Null when CoinGecko is unreachable and no cache within the usable window exists. */
+  snapshot(mint: string, maxAgeMs: number): Promise<MarketSnapshot | null> {
+    return this.marketFor(mint, maxAgeMs);
+  }
+
+  /**
+   * Portfolio pricing in batches (no cache, so every load is fresh). Prices come from the multi
+   * address price endpoint (100 mints per call). Identity is fetched only for mints that have a
+   * positive price (50 per call), so spam tokens cost nothing beyond the price call. A null entry means
+   * a CoinGecko call that covered that mint failed. A mint CoinGecko does not know gets a snapshot with
+   * hasPool false (not indexed), which is not a failure.
+   */
+  async batchSnapshots(mints: string[]): Promise<Map<string, MarketSnapshot | null>> {
+    const out = new Map<string, MarketSnapshot | null>();
+    const unique = [...new Set(mints)];
+    const { tokenPrices, tokensMulti } = this.deps.client;
+    if (!tokenPrices || !tokensMulti) throw new Error("batch_pricing_not_configured");
+    const prices = new Map<string, { price: string; reserve: string | null }>();
+    for (let i = 0; i < unique.length; i += PRICE_BATCH_MAX) {
+      const chunk = unique.slice(i, i + PRICE_BATCH_MAX);
+      try {
+        const res = await tokenPrices.call(this.deps.client, chunk);
+        for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null });
+      } catch (e) {
+        if (!(e instanceof CoinGeckoError)) throw e;
+        for (const m of chunk) out.set(m, null);
+      }
+    }
+    const priced = unique.filter((m) => {
+      const p = prices.get(m);
+      return p && (parseDecimal(p.price) ?? 0n) > 0n;
+    });
+    const meta = new Map<string, Awaited<ReturnType<CoinGeckoClient["tokensMulti"]>>[number]>();
+    for (let i = 0; i < priced.length; i += TOKENS_MULTI_BATCH_MAX) {
+      const chunk = priced.slice(i, i + TOKENS_MULTI_BATCH_MAX);
+      try {
+        for (const t of await tokensMulti.call(this.deps.client, chunk)) meta.set(t.address, t);
+      } catch (e) {
+        if (!(e instanceof CoinGeckoError)) throw e;
+        for (const m of chunk) out.set(m, null);
+      }
+    }
+    const fetchedAt = this.now();
+    for (const m of unique) {
+      if (out.has(m)) continue;
+      const p = prices.get(m);
+      const t = meta.get(m);
+      const price = p ? parseDecimal(p.price) : null;
+      const reserve = p?.reserve ? parseDecimal(p.reserve) : null;
+      out.set(m, {
+        mint: m,
+        coingeckoId: t?.coingecko_coin_id || null,
+        mappingAmbiguous: false,
+        symbol: t?.symbol ?? null,
+        name: t?.name ?? null,
+        decimals: t?.decimals ?? null,
+        imageUrl: safeTokenImageUrl(t?.image_url),
+        priceUsd: price,
+        poolAddress: null,
+        liquidityUsd: reserve,
+        volume24hUsd: null,
+        hasPool: p !== undefined && reserve !== null && reserve > 0n,
+        malformed: p !== undefined && price === null,
+        fetchedAt,
+        endpoint: `/onchain/simple/networks/${SOLANA_NETWORK}/token_price/{addresses}`,
+      });
+    }
+    return out;
+  }
+
+  /** RPC mint inspection (program, decimals, extensions). A null entry means the RPC read failed. */
+  inspectMints(mints: string[], forceFresh = false): Promise<Map<string, MintInspection | null>> {
+    return this.inspect(mints, forceFresh);
   }
 
   private async inspect(mints: string[], forceFresh: boolean): Promise<Map<string, MintInspection | null>> {
@@ -79,7 +142,7 @@ export class MarketService {
       try {
         const accounts = await this.deps.fetchMints(chunk);
         chunk.forEach((m, idx) => {
-          const r = inspectMint(accounts[idx]);
+          const r = applyTransferFeePolicy(inspectMint(accounts[idx]), this.deps.transferFeeSupport === true);
           this.mints.set(m, r);
           out.set(m, r);
         });
@@ -90,48 +153,13 @@ export class MarketService {
     return out;
   }
 
-  async listTokens(): Promise<TokenListResult> {
-    const endpoint = "/onchain/networks/solana/pools";
-    let snaps: MarketSnapshot[] | null = null;
-    const hit = this.discovery.get("top");
-    if (hit && hit.ageMs <= FRESH_MAX_MS) snaps = hit.value;
-    else {
-      try {
-        const res = await this.deps.client.topSolanaPools(1);
-        snaps = snapshotsFromPools(res, this.now(), endpoint);
-        this.discovery.set("top", snaps);
-      } catch (e) {
-        if (!(e instanceof CoinGeckoError)) throw e;
-        if (hit && hit.ageMs <= USABLE_MAX_MS) snaps = hit.value;
-      }
-    }
-    if (!snaps) return { tokens: [], freshness: { fetchedAt: null, ageSeconds: null, source: "coingecko", endpoint }, unavailable: true };
-
-    const inspections = await this.inspect(snaps.map((s) => s.mint), false);
-    const now = this.now();
-    const tokens = snaps.map((s) => ({
-      mint: s.mint,
-      symbol: s.symbol,
-      name: s.name,
-      decimals: s.decimals,
-      priceUsd: s.priceUsd === null ? null : toPlain(s.priceUsd),
-      eligibility: evaluateEligibility({ market: s, mint: inspections.get(s.mint) ?? null, now }),
-      marketAgeSeconds: Math.floor((now - s.fetchedAt) / 1000),
-    }));
-    const fetchedAt = Math.min(...snaps.map((s) => s.fetchedAt));
-    return {
-      tokens,
-      freshness: { fetchedAt: new Date(fetchedAt).toISOString(), ageSeconds: Math.floor((now - fetchedAt) / 1000), source: "coingecko", endpoint },
-      unavailable: false,
-    };
-  }
-
   /** Payment size aware check. Always refetches market data and mint state (recheck at payment time). */
-  async checkEligibility(mint: string, amountBaseUnits: bigint, route?: RouteCheck) {
+  async checkEligibility(mint: string, amountBaseUnits: bigint, route?: RouteCheck, payment: PaymentContext = {}) {
     if (!MINT_PATTERN.test(mint)) throw new RangeError("invalid_mint");
-    const market = await this.marketFor(mint, -1);
+    // Refresh before payment. If CoinGecko cannot be reached, only data that is still fresh (<= 2 min) may stand in.
+    const market = await this.marketFor(mint, -1, FRESH_MAX_MS);
     const inspection = (await this.inspect([mint], true)).get(mint) ?? null;
-    const result = evaluateEligibility({ market, mint: inspection, now: this.now(), amountBaseUnits, route });
+    const result = evaluateEligibility({ market, mint: inspection, now: this.now(), amountBaseUnits, route, ...payment });
     return { mint, market, inspection, result };
   }
 
@@ -150,11 +178,4 @@ export class MarketService {
       throw new FxUnavailableError("stale");
     }
   }
-}
-
-function toPlain(d: bigint): string {
-  const s = d.toString().padStart(19, "0");
-  const whole = s.slice(0, -18);
-  const frac = s.slice(-18).replace(/0+$/, "");
-  return frac ? `${whole}.${frac}` : whole;
 }

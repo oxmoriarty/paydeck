@@ -8,7 +8,8 @@ import { evaluateEligibility, REASON_TEXT } from "@/lib/market/eligibility";
 import { formatDecimal } from "@/lib/market/decimal";
 import { MINT_PATTERN } from "@/lib/market/service";
 import { adminClient } from "@/lib/supabase/admin";
-import { marketService } from "@/server/market";
+import { marketService, portfolioService } from "@/server/market";
+import { onboardingState } from "@/server/services/onboarding";
 import { marketFailure } from "@/server/market/http";
 import { jupiterClient, usdcMint } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
@@ -18,6 +19,8 @@ import { logError } from "@/lib/log";
 const bodySchema = z.object({
   mint: z.string().regex(MINT_PATTERN),
   amountBaseUnits: z.string().regex(/^[1-9]\d{0,38}$/),
+  /** USDC base units the payment must settle (advisory here, enforced again when the order is created). */
+  minimumUsdcBaseUnits: z.string().regex(/^[1-9]\d{0,38}$/).optional(),
 });
 
 /**
@@ -38,14 +41,35 @@ export async function POST(request: Request) {
 
   try {
     const amountBaseUnits = BigInt(parsed.data.amountBaseUnits);
-    const { market, inspection, result: gate } = await marketService().checkEligibility(parsed.data.mint, amountBaseUnits);
+    const state = await onboardingState(user);
+    if (state.stage !== "complete") return errors.forbidden();
+    const balance = await portfolioService().balanceOf(state.walletAddress, parsed.data.mint);
+    // USDC is paid by direct transfer: no market, route, liquidity or price impact rules apply. Only the balance does.
+    if (parsed.data.mint === usdcMint()) {
+      const enough = balance.spendable >= amountBaseUnits;
+      return json({
+        mint: parsed.data.mint,
+        status: enough ? "eligible" : "rejected",
+        reasons: enough ? [] : [{ code: "INSUFFICIENT_BALANCE", message: REASON_TEXT.INSUFFICIENT_BALANCE }],
+        warnings: [],
+        freshness: "fresh",
+        notionalUsd: null,
+        marketFetchedAt: null,
+      });
+    }
+    const payment = {
+      spendableBaseUnits: balance.spendable,
+      frozenBaseUnits: balance.frozen,
+      minimumUsdcBaseUnits: parsed.data.minimumUsdcBaseUnits === undefined ? undefined : BigInt(parsed.data.minimumUsdcBaseUnits),
+    };
+    const { market, inspection, result: gate } = await marketService().checkEligibility(parsed.data.mint, amountBaseUnits, undefined, payment);
     let result = gate;
     if (gate.status !== "rejected") {
       const outputMint = usdcMint();
       if (!outputMint) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
       try {
         const route = await checkRoute(jupiterClient(), { inputMint: parsed.data.mint, outputMint, amountBaseUnits });
-        result = evaluateEligibility({ market, mint: inspection, now: Date.now(), amountBaseUnits, route });
+        result = evaluateEligibility({ market, mint: inspection, now: Date.now(), amountBaseUnits, route, ...payment });
       } catch (e) {
         if (!(e instanceof JupiterError)) throw e;
         logError("route_check_failure", { code: e.code });

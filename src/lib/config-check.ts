@@ -130,7 +130,11 @@ export function checkPayments(env: Env): GroupResult {
     make(env, "INVOICE_SETTLEMENT_TOLERANCE_BPS", false, (v) =>
       /^\d{1,3}$/.test(v) && Number(v) <= MAX_TOLERANCE_BPS ? null : `must be an integer from 0 to ${MAX_TOLERANCE_BPS}`,
     ),
-  ], ["INVOICE_SETTLEMENT_TOLERANCE_BPS defaults to 50 when unset. An invalid value is rejected, never defaulted."]);
+    make(env, "TOKEN_2022_TRANSFER_FEE_SUPPORT", false, (v) => (/^(true|false)$/i.test(v) ? null : "must be true or false")),
+  ], [
+    "INVOICE_SETTLEMENT_TOLERANCE_BPS defaults to 50 when unset. An invalid value is rejected, never defaulted.",
+    "TOKEN_2022_TRANSFER_FEE_SUPPORT defaults to off: tokens that charge a Token-2022 transfer fee are rejected as unsupported. Turn it on only after the live fee behavior has been verified.",
+  ]);
 }
 
 export function checkReconcile(env: Env): GroupResult {
@@ -150,10 +154,12 @@ export function checkAdminRateLimits(env: Env): GroupResult {
       make(env, "ADMIN_RATE_LIMIT_MODIFY_PER_MIN", false, limit),
       make(env, "ADMIN_RATE_LIMIT_RELEASE_PER_MIN", false, limit),
       make(env, "ADMIN_RATE_LIMIT_PREAUTH_IP_PER_MIN", false, limit),
+      make(env, "PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN", false, limit),
+      make(env, "PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN", false, limit),
       // Production off Vercel without a hop count puts every caller in one shared "unknown" IP bucket.
       make(env, "ADMIN_TRUSTED_PROXY_HOPS", env.NODE_ENV === "production" && !val(env, "VERCEL"), (v) => (/^\d{1,2}$/.test(v) ? null : "must be a small integer")),
     ],
-    ["Defaults: reads 60, evidence reads 30, modifications 5, failed invoice release 3, pre auth IP 120 per minute. An invalid value falls back to the default, never to unlimited.", "Outside Vercel in production, ADMIN_TRUSTED_PROXY_HOPS is required: without it all callers share one IP bucket."],
+    ["Defaults: reads 60, evidence reads 30, modifications 5, failed invoice release 3, pre auth IP 120 per minute. Public invoice payment orders: 10 per caller (IP and wallet) and 120 per invoice per minute. An invalid value falls back to the default, never to unlimited.", "Outside Vercel in production, ADMIN_TRUSTED_PROXY_HOPS is required: without it all callers share one IP bucket."],
   );
 }
 

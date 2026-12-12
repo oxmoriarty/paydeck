@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isProtectedPath, loginUrlFor, parseReturnTo } from "@/lib/auth/return-to";
 import { buildCsp, newNonce } from "@/lib/security/csp";
 
 // Refreshes the Supabase session cookie and gates the signed in application area.
@@ -9,6 +10,10 @@ export async function proxy(request: NextRequest) {
   const csp = buildCsp({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, isDev: process.env.NODE_ENV !== "production" });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // Validated destination for server components that must send a person to login or signup and back.
+  requestHeaders.delete("x-return-to");
+  const returnTo = parseReturnTo(`${request.nextUrl.pathname}${request.nextUrl.search}`);
+  if (returnTo) requestHeaders.set("x-return-to", returnTo);
   requestHeaders.set("content-security-policy", csp);
   const next = () => {
     const res = NextResponse.next({ request: { headers: requestHeaders } });
@@ -33,10 +38,9 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data } = await supabase.auth.getUser();
-  if (!data.user && request.nextUrl.pathname.startsWith("/app")) {
-    const login = request.nextUrl.clone();
-    login.pathname = "/login";
-    login.search = "";
+  if (!data.user && isProtectedPath(request.nextUrl.pathname)) {
+    // The destination is validated against an allowlist and returned after login. Nothing else is carried.
+    const login = new URL(loginUrlFor(request.nextUrl.pathname, request.nextUrl.search), request.url);
     const redirect = NextResponse.redirect(login);
     redirect.headers.set("Content-Security-Policy", csp);
     return redirect;

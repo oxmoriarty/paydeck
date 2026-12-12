@@ -40,11 +40,14 @@ Response returns safe display information and a server-issued recipient referenc
 
 ## Token discovery and eligibility
 
-### `GET /api/tokens`
-Returns token list sourced exclusively from CoinGecko, with eligibility state and concise rejection reason. Response must include data freshness metadata.
+### `GET /api/tokens?currency=NGN|USD|EUR`
+The signed in user's wallet portfolio (the verified wallet only). `currency` is optional (NGN, USD or EUR): when it is absent the account's preferred currency is used. Returns `{ currency, tokens, truncated, partial }`. A token appears only when its aggregated spendable balance (initialized accounts, Token and Token-2022, summed per mint, mint decimals) is above zero AND CoinGecko gives a positive, unambiguous, non-stale valuation converted to `currency`. Each row has `mint, symbol, name, imageUrl, decimals, spendableBaseUnits, spendableText ("1.55"), frozenBaseUnits, frozenText, fiatValue, fiatText ("$1.55 USD"), priceUsd, marketFetchedAt, unsupported[]`. Frozen balances are reported but never counted as spendable. `unsupported` lists why a token can never be paid with (for example a transfer hook); such a token stays visible. 400 for an unknown currency, 403 before onboarding is complete, 503 `market_unavailable` when RPC or CoinGecko cannot answer (never a guessed list). Pricing is batched (100 addresses per price call, 50 per identity call) for at most 300 mints per request (`truncated`); the client shows the top 50 by value and the rest behind "show more". Mints CoinGecko could not price are omitted and set `partial`. No cache.
+
+### `POST /api/tokens/search`
+Body `{ mint, currency }`. Same origin, authenticated, rate limited (`token-search`). Steps: validate the address (base58, 32 bytes, no provider call when invalid), inspect the mint through RPC (exists, is a mint, program, extensions), resolve identity and market through CoinGecko only, read the wallet's accounts for that mint, compute spendable and frozen balance, check valuation reliability. `outcome` is one of `invalid_address`, `mint_not_found`, `not_a_mint`, `unsupported`, `not_indexed`, `not_held`, `frozen_only`, `valuation_unavailable`, `held`. Only `held` has `selectable: true` and a `token` row (same shape as the portfolio) and `inPortfolio: true`, so clients must merge by mint and never list it twice. 503 `market_unavailable` when a provider is down.
 
 ### `POST /api/tokens/eligibility`
-Request includes mint and intended amount. Server rechecks CoinGecko thresholds, extension compatibility, and Jupiter route feasibility. Jupiter is used only to establish an executable route.
+Request: `mint`, `amountBaseUnits`, optional `minimumUsdcBaseUnits`. Evaluates one specific payment for the signed in user's wallet and returns `status`, per token `reasons` and `warnings`. Rules: insufficient spendable balance (`INSUFFICIENT_BALANCE`, plus `ACCOUNT_FROZEN` when frozen funds exist), no executable Jupiter route to USDC, route output below `minimumUsdcBaseUnits` after any Token-2022 transfer fee (`SETTLEMENT_NOT_MET`), liquidity below USD 50,000, 24h volume below USD 10,000, price impact above 1% (reject) or above 0.5% (warning), stale market data, unsupported Token-2022 or account state. The same checks run again server side when `POST /api/payments/order` creates the order (balance, market refresh, mint state, route and settlement), so the client check is advisory. Jupiter is used only to establish an executable route.
 
 ## Payment order
 
@@ -54,7 +57,6 @@ Request:
 {
   "recipientReference": "server-issued-reference",
   "invoiceReference": null,
-  "paymentRequestReference": null,
   "inputMint": "mint-address",
   "inputAmountBaseUnits": "integer-string",
   "currency": "NGN",
@@ -62,7 +64,7 @@ Request:
 }
 ```
 Server:
-- authenticates payer unless guest invoice checkout,
+- authenticates the payer (always: a request without a session gets 401; guests use `POST /api/public/invoices/:reference/payment-order` below),
 - resolves recipient from trusted server data,
 - validates invoice/request state,
 - checks token eligibility at payment size,
@@ -86,7 +88,10 @@ Phase 6 (retries): the call goes through the same atomic claim and persisted bac
 ### `GET|POST /api/internal/payments/reconcile`
 Scheduled backup. Requires `Authorization: Bearer <RECONCILE_SECRET>` (or `CRON_SECRET`), compared in constant time on SHA-256 digests, secrets under 24 characters are never accepted. Unauthorized: 403 with no work done. Any body or client supplied status is ignored. Processes at most 25 due payments (`submitted` or `confirming`, `reconcile_state = pending`, `next_retry_at` due, no live lease) plus expired unsigned orders, then refunds. Response: `{ payments: { found, ran, skipped, resolved, retry, review, expiredUnsigned }, refunds }`. Safe to call repeatedly and concurrently.
 
-Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices and requests. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`. A payment request settled below its minimum has request status `underpaid`.
+Phase 6: the response is unchanged. Internally, `receivedUsdcBaseUnits` is the USDC measured on chain and decides Paid or Underpaid for invoices. A payment whose transaction lacks the evidence to prove the payer side (or whose input exceeds the order's authorized amount) stays in `requires_review` with a generic failure text, and is never `confirmed`.
+
+### Invoice orders calculate the input (checkpoint 4)
+For `invoiceReference`, `inputAmountBaseUnits` is optional and ignored; the server returns the calculated `payment.inputAmountBaseUnits`, `quote.invoice` (`targetUsdcBaseUnits`, `minimumUsdcBaseUnits`, `netExpectedUsdcBaseUnits`, `spendableBaseUnits`, `inputDecimals`, `estimateInputBaseUnits`, `quotesUsed`) and `requirement`. For `recipientReference` the amount is required (`422 amount_required`). Error bodies may carry `detail` (base unit strings). Extra fields (a client tolerance or minimum) are rejected with 400. `POST /api/payments/execute` returns `409 order_insufficient` when the stored quote no longer covers the minimum.
 
 ## Invoices
 
@@ -99,26 +104,25 @@ Phase 6: optional body field `draft: boolean`. With `draft: true` the invoice is
 Merchant owner only, same origin. No body. Moves a `draft` to `open` (Awaiting Payment): recomputes the settlement target and minimum from fresh rates, starts the expiry window now using the draft's chosen length, and returns `{ invoice, link }` like creation. Errors: `404 not_found` (unknown or not yours), `409 not_draft`, `422 description_required | wallet_required | invalid_amount | invalid_invoice`, `503 rates_unavailable`, `401`, `403`.
 
 ### `GET /api/public/invoices/:reference`
-Returns safe checkout projection only: merchant display name/logo as approved, description, fiat amount/currency, expiry, status, and safe payment instructions. Does not expose private merchant data. A `draft` invoice returns `404 not_found`, the same as an unknown reference. `payment-order` also returns `404 invoice_not_found` for a draft.
+Returns the safe checkout projection of a payable invoice only: merchant display name, description, fiat amount/currency, expiry, status, USDC amount due and minimum, and safe payment instructions. No wallet, no account identity, no internal ids. Unknown, malformed, draft, expired, cancelled, paid, underpaid and processing invoices all return the identical `404 { error: "invoice_unavailable", message: "This invoice is not available." }`. Rate limited per network address.
 
 ### `POST /api/public/invoices/:reference/payment-order`
-Guest-capable invoice order endpoint. Server resolves merchant recipient wallet and invoice state. Guest wallet is the payer identity for this transaction only.
+Guest invoice order. No session needed. Same-origin only. Request (strict, any other field is a 400):
+```json
+{ "payerWallet": "<guest wallet>", "inputMint": "<optional, must be the USDC mint>", "inputAmountBaseUnits": "<optional, ignored>", "idempotencyKey": "..." }
+```
+The server resolves the invoice, takes the recipient from the invoice's immutable wallet snapshot and the amount from the invoice's USDC target, ignores any amount sent, and refuses any `inputMint` other than USDC (`422 guest_usdc_only`). It checks the guest's USDC token account over RPC (initialized, owned by the guest wallet, balance at least the amount; otherwise `422 insufficient_usdc`), builds a direct USDC `TransferChecked` (plus an idempotent recipient account creation when the merchant USDC account is missing) with the guest wallet as fee payer and signer, and stores a payment with router `direct_usdc`. Jupiter and token eligibility are not used. Response: `{ payment, replayed, transaction, requestId, payerWallet, recipient: { merchantName, wallet }, amountUsdcBaseUnits, minimumUsdcBaseUnits }`. The recipient wallet is returned so the guest can see it before signing. Rate limited per caller (trusted IP hash only, no wallet keyed bucket) and per invoice (charged only for callers within their own limit) in 60 second fixed windows (defaults 10 and 120, env `PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN` and `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN`): denied with `429` and `Retry-After`. Only requests that pass the pre-checks count; unknown, expired, cancelled and paid invoices and bad bodies use a separate flood bucket of 60 per IP per minute. Also `422 insufficient_sol` when the guest wallet cannot pay the network fee and rent. Errors: `404 invoice_unavailable` (identical for every invoice that cannot be paid), `400`, `403` (cross site), `409 order_outdated` (replay of an order stored before the current quote shape; start again), `422 self_payment | idempotency_conflict`, `429`, `503 chain_unavailable | not_configured`. Rate limits: per network address and per invoice reference.
+
+`POST /api/payments/execute` authorization: no session and no `guestWallet` body field gives `401` before any lookup, for every reference. `guestWallet` (a wallet address string) is the guest proof; it is the only guest credential accepted and the payment decides whether it matches. Credentials that do not match the payment (wrong account, wrong wallet, unknown reference) give the same uniform `404`. Rate limited per account or per network address.
+
+`POST /api/payments/execute` for a `direct_usdc` payment validates that the signed message equals the ordered message and is signed by the guest wallet, records the submission (duplicate signature protection, one in-flight payment per invoice), broadcasts through Solana RPC `sendTransaction` instead of Jupiter, and then verifies the finalized transaction independently like any payment. A failed broadcast is treated as ambiguous (the chain decides), never as failed or paid. Guest execute, reconcile and `GET /api/payments/:reference` are authorized by the unguessable payment reference; unauthenticated status reads are rate limited.
+
+## Authentication return destination
+
+`/login?next=<path>` and `/signup?next=<path>` accept a destination validated by `src/lib/auth/return-to.ts`: `/app`, `/app/<segments>`, `/app/pay?to=<username>`, `/i/<invoice reference>`, `/u/<username>`, `/receipt/<payment reference>`. Only allowlisted query keys survive. Anything else is replaced by `/app` (or a bare `/login`). `/auth/callback?next=` sends a valid destination through `/signup?next=`, which continues once the account is complete.
 
 ### `POST /api/invoices/:reference/cancel`
 Merchant owner only. Cannot cancel a payment already submitted without reconciliation. A `draft` can be cancelled.
-
-## Payment requests
-
-### `POST /api/payment-requests`
-Authenticated account creates request with amount, denomination, description, optional payer username, and expiry. Strict body (unknown keys rejected):
-- Fiat (default): `{ amountMode: "fiat", currency: "NGN"|"USD"|"EUR", amount }`.
-- Token: `{ amountMode: "token", tokenMint, amount }`. `amount` is in major units of the token and may not have more fractional digits than the token has decimals. The server reads decimals from the chain (RPC inspection), the symbol, eligibility and price from CoinGecko, and stores the quantity as exact integer base units. The client never supplies a symbol, price or decimals. The legacy USDC request `{ amountMode: "token", currency: "USDC", amount }` (or `tokenMint` equal to the USDC mint) needs no price.
-- Token requests require an eligible token and a fresh CoinGecko price (not the cached `usable` window). Errors: `503 market_unavailable` (CoinGecko or mint inspection unavailable, fails closed), `422 token_ineligible` with `reasons[]` (for example `LIQUIDITY_BELOW_MIN`, `PRICE_STALE`), `422 invalid_amount`.
-- Response `201`: `{ request, link, pricing? }`. `request` includes `tokenMint`, `tokenDecimals` and `tokenAmountBaseUnits` (string) for token requests. `pricing` (`targetUsdcBaseUnits`, `priceUsd` scaled by 1e18, `fetchedAt`) is indicative only. The price is not stored on the request.
-- When a payer starts a payment (`POST /api/payments/order` with `paymentRequestReference`) eligibility and the CoinGecko price are checked again and the USDC owed is recomputed. A price rise that leaves the quote below the new minimum returns `422 amount_below_requirement`; a price drop lowers what is owed. The same `token_ineligible` and `market_unavailable` errors apply.
-
-### `GET /api/payment-requests/:reference`
-Returns request details to requester and intended payer according to access rules.
 
 ## Refunds
 
@@ -166,3 +170,14 @@ Admin only (modify limits, same origin). Body `{ decision: "approved"|"rejected"
 There is no HTTP endpoint for configuration status. The check is the local operator command `npm run config:check` (`scripts/check-config.mjs`). It reads `.env.local` and the process environment, prints `ok`, `missing`, `invalid` or `optional_absent` per variable with the failed rule, never prints values, makes no network call, and exits 1 when any required variable is not ok. A web route was avoided on purpose so that configuration state is never exposed over HTTP.
 
 `POST|GET /api/internal/payments/reconcile` (unchanged): `Authorization: Bearer <RECONCILE_SECRET>` or `CRON_SECRET`, at least 24 characters. 403 for a missing or wrong secret, 503 `not_configured` when payments are not configured, 200 `{ payments, refunds }` otherwise.
+
+## Account preferences
+
+### `GET /api/account/preferences`
+Signed in, onboarding complete (`401`, `403`). Returns `{ currency }` with `NGN`, `USD` or `EUR` (default `USD`).
+
+### `PATCH /api/account/preferences`
+Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" | "EUR" }`. Validated on the server and again in the database function. Returns `{ currency }`. `400` for an invalid body or code, `401`, `403`.
+
+## Order errors added by the approved decisions
+`POST /api/payments/order` (and the guest order) can also return: `422 insufficient_usdc` (USDC payer without enough USDC), `422 insufficient_sol` (not enough SOL for network fee and rent), `422 quote_unprotected` (the quote has no worst case figure), `422 token_ineligible` with `EXT_TRANSFER_FEE` for a fee token while `TOKEN_2022_TRANSFER_FEE_SUPPORT` is off, `503 chain_unavailable`. A signed in USDC order returns a direct transfer (router `direct_usdc`) with no Jupiter fields.

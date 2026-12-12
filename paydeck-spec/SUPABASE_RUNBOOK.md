@@ -33,20 +33,71 @@ Apply every file in `supabase/migrations/`, oldest first, through the SQL editor
 | 15 | `20261225000000_final_hardening_admin_rate_limit.sql` |
 | 16 | `20261226000000_final_hardening_concurrency_fixes.sql` |
 | 17 | `20261227000000_final_hardening_review_fixes.sql` |
-| 18 | `20261228000000_admin_recovery_history.sql` (latest) |
+| 18 | `20261228000000_admin_recovery_history.sql` |
+| 19 | `20261229000000_remove_payment_requests.sql` |
+| 20 | `20261230000000_preferred_currency.sql` (latest) |
+
+**Migration 19 deletes data. Read this before applying it.** `20261229000000_remove_payment_requests.sql` permanently deletes every Payment Request: the whole `payment_requests` table is dropped, with its policies, indexes and triggers, and so are the request functions. It also deletes the payment attempts that were linked to a request and never reached the chain, with their `payment_events` rows. Exactly:
+
+- **Deleted:** all rows of `payment_requests`; only payments with a request reference whose status is `initiated`, `awaiting_signature`, `failed` or `expired`, that have no transaction signature, no refund and no admin review decision, together with their events. The append-only guard on `payment_events` is lifted and restored inside one `DO` block, which is a single statement: if the delete fails, the block rolls back with the trigger change, so the guard is never left disabled.
+- **Kept:** every other payment that had a request reference: `submitted`, `confirming`, `requires_review`, `confirmed`, anything with a transaction signature, refunded or admin reviewed. In-flight payments may still finalize on chain and stay available to reconcile, review and refund. It only loses the reference, because the column `payments.payment_request_id` is dropped. It stays as an ordinary payment with no invoice.
+- **Not touched:** invoices, refunds, review decisions, profiles, wallets and every payment that was not linked to a request.
+
+Back up first. For example `create table backup_payment_requests as select * from public.payment_requests;` and `create table backup_payments_request_link as select id, payment_request_id, payment_status from public.payments where payment_request_id is not null;`, or take a Supabase database backup or `pg_dump`. Keep the backup until the new flows are verified, then drop the backup tables.
+
+**Orders open at deploy time.** Guest direct USDC orders created before this release hold an older quote shape: replaying one returns `409 order_outdated` (start again). Swap invoice orders created before this release have no `worstCaseUsdcBaseUnits`: execute refuses them with `409 order_insufficient` and marks them failed, nothing is sent, and the payer starts again for a fresh quote. This only affects orders still inside their short expiry window. To avoid it, deploy when few payers are mid checkout.
+
+**Safety stop for duplicate confirmed payments.** The migration starts with a check, before it changes anything, that no invoice has more than one confirmed payment (the new unique index `payments_one_confirmed_per_invoice` cannot exist otherwise). If one does, it stops with SQLSTATE `23505` and this message:
+
+`cannot enforce one confirmed payment per invoice: invoices with more than one confirmed payment: <references>. No changes were made. Review these payments, then re-apply.`
+
+Nothing has been changed when this happens. Paydeck never deletes or rewrites payment records to resolve a duplicate. Find them with:
+
+```sql
+select i.reference, p.id, p.reference as payment_reference, p.transaction_signature, p.confirmed_at
+  from public.payments p join public.invoices i on i.id = p.invoice_id
+ where p.payment_status = 'confirmed'
+   and i.id in (select invoice_id from public.payments where payment_status = 'confirmed' and invoice_id is not null group by invoice_id having count(*) > 1)
+ order by i.reference, p.confirmed_at;
+```
+
+A person decides what happened (for example a double payment that needs a refund through the normal refund flow), then applies the file again. A stopped run left no change, so applying it again is correct in this case only.
+
+**This file was edited in place.** The duplicate stop and the delete of unconfirmed request attempts were added to the same file, before it was applied anywhere (D-32). If your database already ran the earlier version, do NOT run the file again: it would fail or repeat work. The earlier version dropped the table and column and added the new objects, but did not delete request-linked unconfirmed payments (they remain as ordinary payments with no invoice) and had no duplicate stop (if duplicates existed, the unique index step failed). Verify what state you are in:
+
+```sql
+-- Already applied if this returns null (the table is gone):
+select to_regclass('public.payment_requests');
+-- Already applied if this returns 0 rows (the column is gone):
+select column_name from information_schema.columns where table_schema = 'public' and table_name = 'payments' and column_name = 'payment_request_id';
+-- Fully applied if this returns one row (the unique index exists):
+select indexname from pg_indexes where schemaname = 'public' and indexname = 'payments_one_confirmed_per_invoice';
+-- Invoice transition guard present (expect one row):
+select tgname from pg_trigger where tgname = 'invoices_transition_guard' and not tgisinternal;
+-- The append only guard must be enabled, 'O' means enabled (expect 'O'):
+select tgenabled from pg_trigger where tgname = 'payment_events_append_only';
+-- No invoice has two confirmed payments (expect 0 rows):
+select invoice_id from public.payments where payment_status = 'confirmed' and invoice_id is not null group by invoice_id having count(*) > 1;
+```
+
+If the table is already gone, the request-linked payments that were not deleted can no longer be told apart from other payments. Use your backup table `backup_payments_request_link` (if you took one) to identify them. If the index is missing and the table is gone, the earlier run stopped at the index step: fix the duplicates with the query above, then create only that index by hand with the statement from the file, and do not re-run the whole file.
+
+**Then apply migration 20 (`20261230000000_preferred_currency.sql`).** It adds `profiles.preferred_currency` (text, not null, default `USD`, check NGN, USD or EUR) and the service role only functions `get_preferred_currency` and `set_preferred_currency`. Every existing account gets USD. It is safe to run once, after migration 19. Check: `select column_name, column_default from information_schema.columns where table_name = 'profiles' and column_name = 'preferred_currency';` returns one row with default `'USD'::text`, and `select proname from pg_proc where proname in ('get_preferred_currency','set_preferred_currency');` returns two rows.
+
+Order: `20261229000000_remove_payment_requests.sql` first, then `20261230000000_preferred_currency.sql`.
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 
 Check after applying: `select proname from pg_proc where proname in ('settle_payment','claim_payment_reconcile','replace_wallet','publish_invoice','admin_reopen_for_verification');` returns five rows. Every table in `public` shows `rowsecurity = true` in `pg_tables`.
 
-Identifiers were audited (unique, strictly ascending, CLI compatible, no correction needed); see DATABASE.md, Migration audit. New migrations must be hand named with a version above `20261228000000`, because `supabase migration new` would stamp an earlier real date and `db push` rejects that without `--include-all`.
+Identifiers were audited (unique, strictly ascending, CLI compatible, no correction needed); see DATABASE.md, Migration audit. New migrations must be hand named with a version above `20261230000000`, because `supabase migration new` would stamp an earlier real date and `db push` rejects that without `--include-all`.
 
 Caveat: the migrations were run only on PGlite (embedded Postgres), never on hosted Supabase. A syntax or extension difference may appear. Report any error verbatim in HANDOFF.md.
 
 ## 3. RLS checks (hosted)
 
 1. Create two test users. Sign in as each through the app.
-2. Confirm each user sees only its own rows in `payments`, `invoices`, `payment_requests`, `refunds`.
+2. Confirm each user sees only its own rows in `payments`, `invoices`, `refunds`.
 3. As an authenticated client, an insert into `invoices` or `refunds` is denied, and `select public.create_refund(...)` fails.
 4. `payment_reconcile_attempts` and `payment_review_decisions` are not readable by `anon` or `authenticated`.
 

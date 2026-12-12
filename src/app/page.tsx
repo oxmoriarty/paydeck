@@ -6,7 +6,7 @@ const primaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg 
 const secondaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-surface px-5 text-sm font-semibold hover:bg-[#222226]";
 
 const STEPS = [
-  { title: "Choose who to pay", text: "Enter a Paydeck username, scan a QR code, or open an invoice link." },
+  { title: "Choose who to pay", text: "Enter a Paydeck username, scan a QR code in the app, or open an invoice link." },
   { title: "Choose a token", text: "Pick from the eligible tokens in your wallet. Paydeck shows the estimate and the fees before you sign." },
   { title: "Review and pay", text: "Approve in your own wallet. The recipient gets USDC once Solana finalizes the payment." },
 ];
@@ -53,7 +53,7 @@ export default function Home() {
               </a>
             </div>
             <p className="text-sm text-muted">
-              Paying an invoice? Open the link you were sent. You do not need an account.
+              Paying an invoice? Scan its QR code with your phone camera or open the link you were sent. You can pay as a guest or log in.
             </p>
           </div>
           <PaymentReviewMockup />

@@ -18,7 +18,7 @@ export interface Applied {
   applied: boolean;
   payment: PaymentRow;
   /** Set by record_submission when an invoice or request no longer accepts this payment. */
-  blocked?: "invoice_unavailable" | "request_unavailable";
+  blocked?: "invoice_unavailable";
 }
 
 export interface SettleResult {
@@ -38,7 +38,6 @@ export interface NewPayment {
   recipient_user_id: string | null;
   recipient_wallet_address: string;
   invoice_id?: string | null;
-  payment_request_id?: string | null;
   input_mint: string;
   input_token_program: string;
   input_amount_base_units: string;

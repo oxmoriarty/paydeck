@@ -4,6 +4,13 @@ import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { UpgradeForm } from "@/features/account/upgrade-form";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { QrScanner } from "@/features/scanner/qr-scanner";
+import { sumUsdcUnits, usdcToPreferred } from "@/lib/account/currency-display";
+import { nowMs } from "@/lib/format/now";
+import { usdc } from "@/lib/format/usdc";
+import { preferredCurrency } from "@/server/account";
+import { invoiceStore } from "@/server/invoices";
+import { usdRatesOrNull } from "@/server/market/rates";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
 
@@ -15,6 +22,9 @@ export default async function AppHome() {
   if (!user) redirect("/login");
   const state = await onboardingState(user);
   if (state.stage !== "complete") redirect("/signup");
+  const [currency, activity, rates] = await Promise.all([preferredCurrency(user.id), invoiceStore().activity(user.id, 100), usdRatesOrNull()]);
+  const received = sumUsdcUnits(activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => a.received_usdc_base_units));
+  const receivedValue = usdcToPreferred(received, currency, rates, nowMs());
   const short = `${state.walletAddress.slice(0, 4)}...${state.walletAddress.slice(-4)}`;
 
   return (
@@ -26,12 +36,18 @@ export default async function AppHome() {
           <dd className="capitalize">{state.accountType}</dd>
           <dt className="text-muted">Verified wallet</dt>
           <dd className="tabular-nums">{short}</dd>
+          <dt className="text-muted">Preferred currency</dt>
+          <dd>{currency}</dd>
+          <dt className="text-muted">Received (last 100 payments)</dt>
+          <dd className="tabular-nums">
+            {usdc(received)}
+            {receivedValue && <span className="block text-muted">About {receivedValue} (estimate)</span>}
+          </dd>
         </dl>
         <nav aria-label="Account" className="grid gap-1 text-sm font-semibold text-primary">
           {[
             ["/app/pay", "Pay a username"],
             ["/app/receive", "Receive: your QR and link"],
-            ["/app/requests", "Request a payment"],
             ["/app/activity", "Activity"],
             ["/app/settings", "Settings and wallet"],
             ...(state.accountType === "merchant"
@@ -53,6 +69,7 @@ export default async function AppHome() {
             <UpgradeForm />
           </div>
         )}
+        <QrScanner authenticated />
         <LogoutButton />
       </Card>
     </PageShell>

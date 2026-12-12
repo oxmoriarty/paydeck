@@ -55,7 +55,7 @@ const directory = (): Directory => {
   return { byUsername: (n) => entry("username_normalized", n), byUserId: (id) => entry("id", id) };
 };
 
-const pay = (reference: string, userId: string | null = null) =>
+const pay = (reference: string, userId: string | null = IDS.payer) =>
   createTargetOrder(deps, {
     payer: { userId, wallet: userId ? PAYER : GUEST_WALLET },
     target: { kind: "invoice", reference },
@@ -77,7 +77,6 @@ beforeAll(async () => {
       market: new MarketService({
         client: {
           tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL })], [token(WSOL)]),
-          topSolanaPools: async () => poolsResponse([]),
           exchangeRates: async () => ({ data: { rates: {} } }) as never,
         },
         fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
@@ -118,10 +117,10 @@ describe("draft creation", () => {
 });
 
 describe("drafts are private and not payable", () => {
-  it("a guest and a signed in payer cannot create an order, and a draft looks like an unknown invoice", async () => {
+  it("a signed in payer cannot create an order, and a draft looks like an unknown invoice", async () => {
     const d = await draft();
     const unknown = await pay("inv_" + "z".repeat(24));
-    for (const userId of [null, IDS.payer]) {
+    for (const userId of [IDS.payer]) {
       const r = await pay(d.reference, userId);
       expect(r).toMatchObject({ ok: false, status: 404, error: "invoice_not_found" });
       expect(JSON.stringify(r)).toBe(JSON.stringify(unknown));

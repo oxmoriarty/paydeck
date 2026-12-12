@@ -4,7 +4,7 @@ import { FxUnavailableError, fiatToUsd, usdRatesFrom, usdToFiat } from "@/lib/ma
 import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
 import { MarketService } from "@/lib/market/service";
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@/lib/solana/mint-policy";
-import { MINT, OTHER_MINT, mintAccount, pool, poolsResponse } from "../fixtures/market";
+import { MINT, mintAccount, pool, poolsResponse } from "../fixtures/market";
 
 const res = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -83,10 +83,9 @@ describe("fiat conversion (D-07)", () => {
   });
 });
 
-function service(opts: { tokenPools?: () => Promise<unknown>; top?: () => Promise<unknown>; accounts?: (m: string[]) => Promise<unknown>; clock: { t: number }; rates?: () => Promise<unknown> }) {
+function service(opts: { tokenPools?: () => Promise<unknown>; accounts?: (m: string[]) => Promise<unknown>; clock: { t: number }; rates?: () => Promise<unknown> }) {
   const client = {
     tokenPools: vi.fn(opts.tokenPools ?? (async () => poolsResponse([pool({ address: "A" })]))),
-    topSolanaPools: vi.fn(opts.top ?? (async () => poolsResponse([pool({ address: "A" })]))),
     exchangeRates: vi.fn(opts.rates ?? (async () => ratesFixture)),
   };
   const fetchMints = vi.fn(opts.accounts ?? (async (m: string[]) => m.map(() => mintAccount(TOKEN_PROGRAM))));
@@ -95,39 +94,6 @@ function service(opts: { tokenPools?: () => Promise<unknown>; top?: () => Promis
 }
 
 describe("MarketService", () => {
-  it("lists CoinGecko tokens with eligibility and freshness, caching discovery", async () => {
-    const clock = { t: 1_800_000_000_000 };
-    const { svc, client } = service({ clock });
-    const a = await svc.listTokens();
-    clock.t += 30_000;
-    await svc.listTokens();
-    expect(client.topSolanaPools).toHaveBeenCalledTimes(1);
-    expect(a.tokens.map((t) => t.mint).sort()).toEqual([MINT, OTHER_MINT].sort());
-    expect(a.freshness.source).toBe("coingecko");
-    expect(a.unavailable).toBe(false);
-  });
-
-  it("serves a usable cache during an outage, then disables everything (no fallback provider)", async () => {
-    const clock = { t: 1_800_000_000_000 };
-    let down = false;
-    const { svc, fetchMints } = service({
-      clock,
-      top: async () => {
-        if (down) throw new CoinGeckoError("unavailable");
-        return poolsResponse([pool({ address: "A" })]);
-      },
-    });
-    await svc.listTokens();
-    down = true;
-    clock.t += 200_000;
-    expect((await svc.listTokens()).unavailable).toBe(false);
-    clock.t += 200_000;
-    const out = await svc.listTokens();
-    expect(out.unavailable).toBe(true);
-    expect(out.tokens).toEqual([]);
-    expect(fetchMints).toHaveBeenCalled();
-  });
-
   it("eligibility check always refetches market data and mint state at payment time", async () => {
     const clock = { t: 1_800_000_000_000 };
     const { svc, client, fetchMints } = service({ clock });

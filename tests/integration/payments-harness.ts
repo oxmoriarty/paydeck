@@ -1,7 +1,8 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { BLOCKHASH } from "../fixtures/solana";
 import { as } from "./db-harness";
-import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc } from "@/lib/solana/rpc";
+import bs58 from "bs58";
+import { RpcError, type ParsedTx, type SignatureStatus, type SolanaRpc, type TokenAccountInfo } from "@/lib/solana/rpc";
 import { StoreError, type DbRpc, type NewPayment } from "@/lib/payments/store";
 
 /** Calls SQL functions as service_role with named `p_*` arguments, mirroring Supabase `.rpc()`. */
@@ -109,10 +110,43 @@ export class FakeRpc implements SolanaRpc {
     this.check();
     return 2_039_280n;
   }
+  epoch = 700n;
+  solLamports = 1_000_000_000n;
+  feeLamports: bigint | null = 5_000n;
+  async getEpoch() {
+    this.check();
+    return this.epoch;
+  }
+  async getBalance(address?: string) {
+    void address;
+    this.check();
+    return this.solLamports;
+  }
+  async getFeeForMessage(message?: string) {
+    void message;
+    this.check();
+    return this.feeLamports;
+  }
   async getLatestBlockhash() {
     this.check();
     return { blockhash: BLOCKHASH, lastValidBlockHeight: 400_000_000n };
   }
+  /** Token accounts by address. Tests set entries for the payer USDC account. */
+  tokenAccounts = new Map<string, TokenAccountInfo>();
+  sent: string[] = [];
+  sendError: RpcError | null = null;
+  async getTokenAccount(address: string) {
+    this.check();
+    return this.tokenAccounts.get(address) ?? null;
+  }
+  async sendTransaction(signed: string) {
+    this.check();
+    if (this.sendError) throw this.sendError;
+    this.sent.push(signed);
+    return this.sendSignature(signed);
+  }
+  /** First signature of the transaction, as the real RPC would return. */
+  sendSignature = (signed: string) => bs58.encode(Buffer.from(signed, "base64").subarray(1, 65));
   finalize(sig: string, tx: ParsedTx) {
     this.statuses.set(sig, { confirmationStatus: "finalized", err: null });
     this.txs.set(sig, tx);

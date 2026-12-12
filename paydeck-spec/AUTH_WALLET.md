@@ -126,7 +126,7 @@ If a wallet does not redirect (for example the Phantom validation case) the user
 - No server side storage of flow state. Reason: the key must never leave the browser, and a server record would add a custody-like secret store and a new trust surface for no gain, since the same browser reads the state back. Cost: the flow only completes in the same browser profile, and clearing site data mid flow cancels it.
 - Address and challenge binding: the challenge is requested for the connected address, and the returned signature must verify locally against that address and the challenge message. The server then verifies the signature as before. The local check is an extra, not a replacement. Pay and refund rely on the server checks (payer equals the connected address, `assertRefundSigner`), not on a client comparison.
 - Network failures on the return page (offline, dropped connection) show an error with a link back instead of staying on the checking view. After a payment is submitted, a failed status check says the result could not be checked and points to the payment page.
-- Replace wallet: the first (old wallet) signature is held in `localStorage` key `pd_replace_old_proof` for at most 10 minutes, single use, and cleared on success, failure, Cancel, log out and expiry purge (return page load). It is a signature over a public challenge, not a secret key, and the server still requires both signatures, the fresh login rule and its own checks.
+- Replace wallet: the first (old wallet) signature is held in `localStorage` key `pd_replace_old_proof` for at most 10 minutes, single use, and cleared on success, failure, Cancel, log out and expiry purge (return page load). The stash also records the signed in user (`ownerId`); a stash for another user or for nobody is discarded when read. It is a signature over a public challenge, not a secret key, and the server still requires both signatures, the fresh login rule and its own checks.
 - Recover wallet relies on the server side email proof tied to the Supabase session cookie, which the same browser keeps.
 
 ### localStorage versus sessionStorage
@@ -178,7 +178,7 @@ Safeguards:
 - Audit events: `wallet_recovery_requested`, `wallet_recovery_cancelled`, `wallet_recovery_review_approved` or `_rejected` (admin), `wallet_recovery_approved`, `wallet_recovery_completed`, `wallet_recovery_rejected`.
 - Merchant accounts need an admin decision (`admin_users`, `review_wallet_recovery`, route `POST /api/admin/wallet-recovery/[id]/decision`, queue `GET /api/admin/wallet-recovery`). The explanation (10 to 2000 characters) and 1 to 10 evidence references are mandatory and stored in the append only `wallet_recovery_decisions`. There is no admin page for this yet, only the API.
 - No private keys or seed phrases are stored. The request stores the public ownership message and the signature of the new wallet.
-- The username, profile, history and merchant identity are never modified. Payments, refunds and in flight payment attempts keep their recipient snapshot and settle to the wallet they were created for. Existing invoices and payment requests have no recipient snapshot. They resolve the merchant wallet when a payer starts a payment, so an unpaid invoice with no payment started yet is paid to the new wallet after replacement. Historical records keep the original addresses, and `audit_events` keeps the old and new address.
+- The username, profile, history and merchant identity are never modified. Payments, refunds and in flight payment attempts keep their recipient snapshot and settle to the wallet they were created for. Invoices record a recipient snapshot (see below), so an unpaid invoice that was already published keeps paying the wallet it was published with. Historical records keep the original addresses, and `audit_events` keeps the old and new address.
 - Wallet addresses stay unique across accounts (`wallets.address` unique constraint, re-checked at request and completion).
 
 ### Email delivery for recovery notices
@@ -190,8 +190,17 @@ Existing limitations: payments already started to the old wallet settle to the o
 
 Configure Supabase custom SMTP with Gmail credentials stored in provider settings/secrets. Verify signup and password-reset flows. Gmail account sending limits are a constraint. SMTP credentials must never appear in client bundles, logs, repository files, or `.env.example` values.
 
-### Effect on invoices, requests and payments
-An invoice or payment request records its settlement wallet when it becomes payable and keeps it. After a replacement or recovery, pending invoices and requests still pay the original wallet and verification compares chain data with that recipient. New invoices, new requests and username payments resolve to the new verified wallet. Payments already started keep their recipient. The recipient of a pending document cannot be edited by users, admins or the service role.
+### Effect on invoices and payments
+An invoice records its settlement wallet when it becomes payable and keeps it. After a replacement or recovery, pending invoices still pay the original wallet and verification compares chain data with that recipient. New invoices and username payments resolve to the new verified wallet. Payments already started keep their recipient. The recipient of a pending document cannot be edited by users, admins or the service role.
 
 ## Reconciliation and wallet changes
 A wallet replacement or recovery never changes the recipient of a payment that already started, so the scheduled reconcile sweep (GitHub Actions every five minutes, Vercel daily) verifies against the stored recipient snapshot. The daily Vercel cron `30 4 * * *` completes recovery requests whose 48 hour cooldown has passed. Recovery notices need the SMTP configuration described in SUPABASE_RUNBOOK.md. SMTP delivery and the Supabase OTP email were never tested against a real mail account.
+
+## Return destinations and guest boundary (checkpoint 2)
+- One validator, `src/lib/auth/return-to.ts`, is used by `src/proxy.ts`, `/login`, `/signup`, `LoginForm`, onboarding, `/auth/callback` and `requireAccount`. The proxy forwards the validated destination in an `x-return-to` request header for server components.
+- Allowed: `/app`, `/app/<up to 4 plain segments>`, `/app/pay` with `to=<plain value>`, `/i/<inv_ref>`, `/u/<username>`, `/receipt/<pay_ref>`. Rejected: absolute and protocol-relative URLs, backslashes, control characters and whitespace, `#` fragments, any `%` in the path, `..` segments, `/login`, `/signup`, `/api`, `/admin`, unknown routes, paths over 512 characters. Query keys outside the allowlist are dropped; values must match `[A-Za-z0-9_.-]{1,64}`.
+- Email confirmation: `emailRedirectTo` is `/auth/callback?next=<destination>`; the callback redirects to `/signup?next=<destination>` and the signup page redirects onward when onboarding is complete.
+- A guest wallet is never linked, stored or used for login. Linking a wallet needs the normal verification flow while signed in.
+
+## Payment execute credentials
+`POST /api/payments/execute` needs a session or the guest proof, which is the `guestWallet` body field. With neither it returns `401` before any lookup. With credentials that do not match the payment it returns the uniform `404`.

@@ -100,6 +100,17 @@ describe("URL length guard", () => {
 });
 
 describe("pay by signTransaction deeplink", () => {
+  it("an invoice order from the app return flow carries no amount: the server calculates it", async () => {
+    const { inputAmountBaseUnits: omitted, ...invoiceContext } = payContext;
+    void omitted;
+    const s = setup("phantom", "pay", { ...invoiceContext, guest: false });
+    const { calls, post } = recorder(() => orderOk(s.w.address));
+    const prepared = await preparePayment({ outcome: s.connect(), store: s.store, post, origin: ORIGIN });
+    expect(prepared.kind).toBe("ready");
+    expect(calls[0].body).not.toHaveProperty("inputAmountBaseUnits");
+    expect(calls[0].body).toMatchObject({ inputMint: payContext.inputMint });
+  });
+
   for (const id of ["phantom", "solflare", "backpack"]) {
     it(`${id}: order, signTransaction payload, execute with base64`, async () => {
       const s = setup(id, "pay", payContext);

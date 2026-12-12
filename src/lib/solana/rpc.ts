@@ -62,9 +62,44 @@ export interface SolanaRpc {
   getRecentSignatures(address: string, limit: number): Promise<string[]>;
   accountExists(address: string): Promise<boolean>;
   getMinimumBalanceForRentExemption(dataSize: number): Promise<bigint>;
+  /** Current epoch (getEpochInfo, finalized). Used to resolve a Token-2022 transfer fee schedule. */
+  getEpoch(): Promise<bigint>;
+  /** SOL balance in lamports of a wallet (confirmed commitment). */
+  getBalance(address: string): Promise<bigint>;
+  /** Network fee in lamports the cluster would charge for a base64 encoded transaction message. Null when the blockhash is unknown. */
+  getFeeForMessage(messageBase64: string): Promise<bigint | null>;
   /** Finalized blockhash used to build refund transactions. */
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
+  /** SPL token account data (mint, owner, amount, state). Null when the account does not exist or is not a token account. */
+  getTokenAccount(address: string): Promise<TokenAccountInfo | null>;
+  /** Broadcasts a fully signed transaction (base64). Returns the first signature. Never treated as proof of payment. */
+  sendTransaction(signedTransactionBase64: string): Promise<string>;
 }
+
+export interface TokenAccountInfo {
+  mint: string;
+  owner: string;
+  amount: bigint;
+  state: "initialized" | "frozen" | "uninitialized";
+}
+
+const tokenAccountSchema = z.object({
+  value: z
+    .object({
+      data: z.object({
+        parsed: z.object({
+          type: z.string(),
+          info: z.object({
+            mint: z.string(),
+            owner: z.string(),
+            state: z.enum(["initialized", "frozen", "uninitialized"]),
+            tokenAmount: z.object({ amount: z.string().regex(/^\d{1,40}$/) }),
+          }),
+        }),
+      }),
+    })
+    .nullable(),
+});
 
 const envelope = z.object({ result: z.unknown().optional(), error: z.unknown().optional() });
 
@@ -163,11 +198,48 @@ export class HttpSolanaRpc implements SolanaRpc {
     return BigInt(r.data);
   }
 
+  async getEpoch(): Promise<bigint> {
+    const r = z.object({ epoch: z.number().int().nonnegative() }).safeParse(await this.call("getEpochInfo", [{ commitment: "finalized" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return BigInt(r.data.epoch);
+  }
+
+  async getBalance(address: string): Promise<bigint> {
+    const r = z.object({ value: z.number().int().nonnegative() }).safeParse(await this.call("getBalance", [address, { commitment: "confirmed" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return BigInt(r.data.value);
+  }
+
+  async getFeeForMessage(messageBase64: string): Promise<bigint | null> {
+    const r = z.object({ value: z.number().int().nonnegative().nullable() }).safeParse(await this.call("getFeeForMessage", [messageBase64, { commitment: "confirmed" }]));
+    if (!r.success) throw new RpcError("malformed");
+    return r.data.value === null ? null : BigInt(r.data.value);
+  }
+
   async getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }> {
     const r = z
       .object({ value: z.object({ blockhash: z.string().min(32).max(44), lastValidBlockHeight: z.number().int().nonnegative() }) })
       .safeParse(await this.call("getLatestBlockhash", [{ commitment: "finalized" }]));
     if (!r.success) throw new RpcError("malformed");
     return { blockhash: r.data.value.blockhash, lastValidBlockHeight: BigInt(r.data.value.lastValidBlockHeight) };
+  }
+
+  async getTokenAccount(address: string): Promise<TokenAccountInfo | null> {
+    const raw = await this.call("getAccountInfo", [address, { encoding: "jsonParsed", commitment: "confirmed" }]);
+    if (raw && typeof raw === "object" && (raw as { value?: unknown }).value === null) return null;
+    const r = tokenAccountSchema.safeParse(raw);
+    // An account that is not a parsed SPL token account is not a usable USDC balance.
+    if (!r.success || !r.data.value || r.data.value.data.parsed.type !== "account") return null;
+    const info = r.data.value.data.parsed.info;
+    return { mint: info.mint, owner: info.owner, amount: BigInt(info.tokenAmount.amount), state: info.state };
+  }
+
+  async sendTransaction(signedTransactionBase64: string): Promise<string> {
+    const r = z
+      .string()
+      .regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/)
+      .safeParse(await this.call("sendTransaction", [signedTransactionBase64, { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 3 }]));
+    if (!r.success) throw new RpcError("malformed");
+    return r.data;
   }
 }

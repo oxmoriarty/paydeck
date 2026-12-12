@@ -7,7 +7,7 @@ import { Checkout } from "./checkout";
 type Recipient = { reference: string; username: string; displayName: string | null; accountType: "personal" | "merchant"; businessName: string | null };
 
 /** Pay by username: look the recipient up (server issued reference), then check out. */
-export function PayForm({ initialUsername = "" }: { initialUsername?: string }) {
+export function PayForm({ initialUsername = "", defaultCurrency = "USD" }: { initialUsername?: string; defaultCurrency?: "NGN" | "USD" | "EUR" }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,6 +76,7 @@ export function PayForm({ initialUsername = "" }: { initialUsername?: string }) 
           target: { recipientReference: recipient.reference },
           guest: false,
           fiatEntry: true,
+          defaultCurrency,
           summary: "The recipient receives USDC in their own wallet.",
         }}
       />

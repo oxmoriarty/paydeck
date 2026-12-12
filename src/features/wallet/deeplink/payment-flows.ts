@@ -11,6 +11,7 @@
  * server. Implemented per the wallet docs, untested on a real device.
  */
 import bs58 from "bs58";
+import { executeFailure } from "@/lib/payments/execute-failure";
 import { SUPPORTED_WALLETS, type SupportedWallet } from "@/features/wallet/supported-wallets";
 import { assertRefundSigner, mapWalletError } from "@/lib/wallet/refund-capability";
 import { buildSignAndSendUrl, buildSignTransactionUrl, deriveSharedSecret } from "./protocol";
@@ -97,7 +98,8 @@ export interface PayContext {
   target: Record<string, string>;
   guest: boolean;
   inputMint: string;
-  inputAmountBaseUnits: string;
+  /** Absent for an invoice: the server calculates the input from the invoice. */
+  inputAmountBaseUnits?: string;
 }
 
 /** Context a caller stores when starting a refund flow. */
@@ -112,7 +114,8 @@ function payContext(ctx: Record<string, unknown>): PayContext | null {
   if (typeof orderUrl !== "string" || !orderUrl.startsWith("/api/") || !isSafeRelativePath(orderUrl)) return null;
   if (typeof target !== "object" || target === null || Array.isArray(target)) return null;
   if (!Object.values(target).every((v) => typeof v === "string")) return null;
-  if (typeof guest !== "boolean" || typeof inputMint !== "string" || typeof inputAmountBaseUnits !== "string") return null;
+  if (typeof guest !== "boolean" || typeof inputMint !== "string") return null;
+  if (inputAmountBaseUnits !== undefined && typeof inputAmountBaseUnits !== "string") return null;
   return { orderUrl, target: target as Record<string, string>, guest, inputMint, inputAmountBaseUnits };
 }
 
@@ -141,7 +144,7 @@ export async function preparePayment(input: {
     ...ctx.target,
     ...(ctx.guest ? { payerWallet: outcome.address } : {}),
     inputMint: ctx.inputMint,
-    inputAmountBaseUnits: ctx.inputAmountBaseUnits,
+    ...(ctx.inputAmountBaseUnits === undefined ? {} : { inputAmountBaseUnits: ctx.inputAmountBaseUnits }),
     idempotencyKey: uuid(),
   });
   if (!res.ok) {
@@ -173,7 +176,7 @@ export async function preparePayment(input: {
       walletEncryptionKey: outcome.walletEncryptionKey,
       walletPublicKey: outcome.address,
       session: outcome.session,
-      context: { reference, requestId, executeKey: uuid() },
+      context: { reference, requestId, executeKey: uuid(), ...(ctx.guest ? { guestWallet: outcome.address } : {}) },
     },
   );
   let url: string;
@@ -291,7 +294,7 @@ export async function completePayment(input: {
   const { flow, transaction } = input.outcome;
   const returnPath = isSafeRelativePath(flow.returnPath) ? flow.returnPath : "/";
   const fail = (message: string): CompleteTxResult => ({ kind: "error", message, returnPath });
-  const { reference, requestId, executeKey } = flow.context as Record<string, unknown>;
+  const { reference, requestId, executeKey, guestWallet } = flow.context as Record<string, unknown>;
   if (typeof reference !== "string" || !REFERENCE_RE.test(reference) || typeof requestId !== "string" || typeof executeKey !== "string") return fail(PAY_MESSAGES.badTransaction);
   let signedTransaction: string;
   try {
@@ -299,8 +302,14 @@ export async function completePayment(input: {
   } catch {
     return fail(PAY_MESSAGES.badTransaction);
   }
-  const res = await input.post("/api/payments/execute", { reference, requestId, signedTransaction, idempotencyKey: executeKey });
-  if (!res.ok) return fail(str(res.data.message) ?? PAY_MESSAGES.submitFailed);
+  const res = await input.post("/api/payments/execute", {
+    reference,
+    requestId,
+    signedTransaction,
+    idempotencyKey: executeKey,
+    ...(typeof guestWallet === "string" ? { guestWallet } : {}),
+  });
+  if (!res.ok) return fail(executeFailure({ data: res.data }, PAY_MESSAGES.submitFailed).message);
   return { kind: "done", returnPath, notice: "Payment submitted. Waiting for confirmation on Solana.", pollPath: `/api/payments/${reference}/reconcile` };
 }
 

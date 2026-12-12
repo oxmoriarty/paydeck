@@ -214,28 +214,9 @@ describe("payments and payment_events", () => {
   });
 });
 
-describe("payment_requests", () => {
-  let requestId: string;
-  beforeAll(async () => {
-    const r = await as<{ id: string }>(
-      db,
-      alice,
-      `insert into payment_requests (reference, requester_user_id, payer_username, amount_value, currency_code, amount_mode, expires_at)
-       values ('req_1', $1, 'bobby', 10, 'USD', 'fiat', now() + interval '1 day') returning id`,
-      [ALICE],
-    );
-    requestId = r[0].id;
-  });
-  it("is readable by the requester and the addressed payer only", async () => {
-    expect(await as(db, alice, "select * from payment_requests")).toHaveLength(1);
-    expect(await as(db, bob, "select * from payment_requests")).toHaveLength(1);
-    expect(await as(db, merch, "select * from payment_requests")).toHaveLength(0);
-    await expectDenied(as(db, guest, "select * from payment_requests"));
-  });
-  it("is writable by the requester only", async () => {
-    await expectDenied(as(db, bob, "insert into payment_requests (reference, requester_user_id, amount_value, currency_code, amount_mode, expires_at) values ('req_2', $1, 1, 'USD', 'fiat', now())", [ALICE]));
-    expect(await as(db, bob, "update payment_requests set description = 'x' where id = $1 returning id", [requestId])).toHaveLength(0);
-    await expectDenied(as(db, alice, "update payment_requests set status = 'paid' where id = $1", [requestId]));
+describe("removed payment_requests table", () => {
+  it("no longer exists", async () => {
+    await expect(as(db, alice, "select * from payment_requests")).rejects.toThrow(/does not exist/);
   });
 });
 
@@ -288,4 +269,12 @@ describe("server only tables", () => {
     await expectDenied(as(db, guest, "select consume_rate_limit('k', 60, 1)"));
     await expectDenied(as(db, alice, "select consume_wallet_challenge(gen_random_uuid(), 'h', 'w', 'login')"));
   });
+});
+
+describe("guests have no direct table access (guest invoice access goes through the server)", () => {
+  for (const t of ["invoices", "payments", "payment_events", "refunds", "wallets", "merchant_profiles"]) {
+    it(`${t} is denied to anon`, async () => {
+      await expectDenied(as(db, guest, `select * from ${t}`));
+    });
+  }
 });

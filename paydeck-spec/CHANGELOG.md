@@ -1,5 +1,50 @@
 # Changelog
 
+## 2026-12-30 - Review fixes for the approved decisions phase (D-33)
+- Removal migration deletes only never-submitted request attempts; submitted, confirming, requires_review and signed payments are kept. Trigger disable, delete and enable run in one `DO` block.
+- Public order limiter: invoice backstop charged only for callers within their own limit; wallet keyed bucket removed (lockout risk).
+- Replay of a pre-deploy guest order returns `409 order_outdated`. Pre-deploy swap orders without `worstCaseUsdcBaseUnits` are refused at execute (documented in the runbook).
+- SECURITY.md states `guestWallet` is not authentication. Batch pricing assumptions stay in MAINNET_ACCEPTANCE (not fixed).
+- Tests: `tests/unit/public-order-limit.test.ts`, `tests/integration/payment-requests-removal.test.ts`, `tests/integration/guest-invoice.test.ts`.
+
+## 2026-12-30 - Approved decisions phase (branch product-model-consolidation)
+- Preferred currency stored on the account: migration `20261230000000_preferred_currency.sql`, `GET` and `PATCH /api/account/preferences`, settings selector, used for the Pay amount, invoice default currency, portfolio, dashboard, sales and activity. Browser storage of the currency was removed (D-23).
+- Signed in USDC payers use a direct USDC transfer, no Jupiter (D-24). SOL network fee and rent check before a direct transfer (`insufficient_sol`, D-30).
+- Swap invoice sizing uses the worst case output after slippage; orders without `otherAmountThreshold` or `slippageBps` are refused with `quote_unprotected` (D-25).
+- Token-2022 transfer fee tokens are unsupported unless `TOKEN_2022_TRANSFER_FEE_SUPPORT=true` (default false); when on, the fee is added on top (D-26). Live behavior NOT VERIFIED; MAINNET_ACCEPTANCE.md step Q.
+- Portfolio pricing in batches: top 50 shown, 300 mint ceiling, no cache (D-27).
+- Public invoice payment-order rate limit per caller and per invoice with `PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN` and `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN` (D-28).
+- `POST /api/payments/execute` returns 401 without credentials; the guest proof is the `guestWallet` body field; mismatches return 404 (D-29). Replace wallet stash bound to the signed in user.
+- Landing page scanner removed (D-31).
+- Payment Request removal migration `20261229000000_remove_payment_requests.sql` edited in place: duplicate confirmed payment stop (`23505`), request data and only never-submitted request attempts deleted, in-flight and signed payments kept (D-32). Do not re-run it if the earlier version already ran.
+- Docs updated: DECISIONS D-23 to D-32, SUPABASE_RUNBOOK, MAINNET_ACCEPTANCE M to Q, and the specification files.
+- Checks: typecheck, lint, build exit 0; `npm test` 1232 passed, 34 skipped; `npm run pg:test` 44 passed; `config:check` exit 1 (expected, no credentials). Not verified: any live provider, Supabase project, wallet or device.
+
+## 2026-12-11 - Checkpoint 5: in-app camera QR scanner (branch product-model-consolidation)
+- New camera scanner opened from the landing page, the account home and the Pay page (`src/features/scanner/qr-scanner.tsx`). The camera is requested only after the person presses Scan, rear camera preferred, camera switching, stopped on close, accepted code and unmount. Manual paste fallback is always shown.
+- `src/lib/qr/parse.ts` (pure) accepts only own-origin `/i/<reference>` and `/u/<username>` payloads and returns a reference only. `src/lib/qr/scanner-controller.ts` is the framework-free lifecycle controller (injected media devices, frame source, clock, timer).
+- Decoder: native `BarcodeDetector` where it reports `qr_code`, else `jsqr` 1.4.0 (new dependency). See D-22.
+- `Permissions-Policy` now `camera=(self)`; CSP gained `media-src 'self' blob:`.
+- `src/server/qr.ts` now refuses to encode anything the scanner would not accept. Invoice and receive QR generation unchanged. No payment request QR exists.
+- Tests: `tests/unit/qr-parse.test.ts`, `tests/unit/qr-scanner-controller.test.ts`, CSP and header tests.
+- Not verified: real cameras (desktop and mobile), iOS Safari, Firefox, Chrome Android, torch or focus behaviour, jsqr read rates on real screens and prints.
+
+## 2026-12-29 - Checkpoint 2: auth return destinations and guest invoice checkout (branch product-model-consolidation)
+- Added `src/lib/auth/return-to.ts` and used it in the proxy, login, signup, login form, onboarding, `/auth/callback` and `requireAccount`. Login and signup from an invoice return to that invoice. Query strings are preserved only for allowlisted keys. Stored wallet flow records are cleared at login and onboarding completion.
+- `/i/<reference>`: signed out visitors get Pay as guest and Login / Sign up; signed in payers get the full multi-token checkout; every non-payable or unknown invoice shows one identical state.
+- Guest checkout is now USDC only: a server-built direct transfer (`src/lib/payments/guest-invoice.ts`), spendable USDC check over RPC, merchant and recipient wallet shown before signing, broadcast through RPC (`direct_usdc` router), finalized verification as before. No Jupiter for guests. `createTargetOrder` and `createOrder` now require an account.
+- `GET` and `POST` public invoice routes answer uniformly for unavailable invoices; new per-reference order rate limit; unauthenticated payment status reads rate limited.
+- `SolanaRpc` gained `getTokenAccount` and `sendTransaction`.
+- Tests: `tests/unit/return-to.test.ts`, `tests/integration/guest-invoice.test.ts`; swap tests moved from guest payers to account payers.
+- Not verified: wallets, devices, live RPC, browser rendering.
+
+## 2026-12-29 - Checkpoint 1: Payment Requests removed, invoice and payment model consolidated (branch product-model-consolidation)
+- Removed standalone Payment Requests: pages, routes (`/app/requests`, `/api/payment-requests`), the request form and checkout, `src/lib/invoices/token-request.ts`, request branches in the invoice and payment services, `paymentRequestReference` in the order schema, receipt and pay page branches, and the request tests and docs. There is no compatibility layer and no data preservation.
+- Migration `supabase/migrations/20261229000000_remove_payment_requests.sql` (new, forward only): drops `payment_requests`, `payments.payment_request_id` and the request functions, and redefines `guard_payment_update`, `enforce_payment_recipient_snapshot`, `sync_after_payment_update`, `create_payment`, `record_submission`, `settle_payment`, `payment_receipt`, `admin_review_queue`, `admin_review_detail` without request branches.
+- Invoice status transitions are now enforced in the database (`invoice_transition_allowed`, `invoices_transition_guard`) and mirrored by `INVOICE_TRANSITIONS`. Added the unique index `payments_one_confirmed_per_invoice`. The Awaiting Payment label is now title case. The public invoice projection exposes `minimumAcceptableUsdcBaseUnits` next to the nominal target and `/i/<reference>` shows both.
+- Tests: removed the request tests, converted the settlement and snapshot tests to invoices, added `tests/unit/payment-requests-removed.test.ts` and `tests/integration/payment-requests-removal.test.ts`.
+- Not verified: real Postgres run is `npm run pg:test`; no live Supabase, Jupiter, CoinGecko or wallet was used. See D-18.
+
 ## 2026-12-10 - Mobile return to browser wallet flow (review fixes)
 - Return page now shows an error with a link back when a network call fails, including during payment status polling.
 - Flow records and the replace proof are purged on return page load, cleared on Cancel and on log out. Docs now list the session token and wallet key as stored secrets and no longer present a client address comparison as a binding.
@@ -227,5 +272,11 @@ Addresses `2026-12-10-150000-review.md`.
 - Added agent responsibilities and phase-based workflow.
 - Added approved visual system and public landing page requirements.
 - Recorded unresolved provider and implementation verification gates.
+
+### 2026-12-29 checkpoint 3
+- Added wallet portfolio, mint address search, per payment eligibility rules (balance, frozen, settlement, Token-2022 fee), shared threshold config and server side balance recheck at order creation. Removed the top pools token list. See API_CONTRACTS, PAYMENT_FLOWS, TOKEN_2022_POLICY, D-20.
+
+### 2026-12-29 checkpoint 4
+- Added automatic invoice input calculation: bounded ExactIn requote (`invoice-calc.ts`), invoice checkout without an amount field, a separate row review breakdown, execute time revalidation (`order_insufficient`), optional ignored `inputAmountBaseUnits` for invoices, `detail` on order failures. Normal Pay and guest USDC checkout unchanged. Docs: JUPITER_INTEGRATION, PAYMENT_FLOWS, API_CONTRACTS, UI_UX_SPECIFICATION, TESTING, TASKS, HANDOFF, DECISIONS (D-21).
 
 Implementation changes should be added above this entry using date, summary, and relevant commit references.

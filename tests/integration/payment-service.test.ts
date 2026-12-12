@@ -30,7 +30,6 @@ function market(over: { liquidity?: string } = {}) {
   return new MarketService({
     client: {
       tokenPools: async () => poolsResponse([pool({ address: "PoolA", mint: WSOL, reserve: over.liquidity })], [token(WSOL)]),
-      topSolanaPools: async () => poolsResponse([]),
       exchangeRates: async () => ({ data: { rates: {} } }) as never,
     },
     fetchMints: async (mints) => mints.map(() => mintAccount(TOKEN_PROGRAM)),
@@ -125,10 +124,9 @@ describe("createOrder", () => {
     expect(r).toMatchObject({ ok: false, status: 422, error: "idempotency_conflict" });
   });
 
-  it("rejects self payment and USDC input before any provider call", async () => {
+  it("rejects self payment before any provider call", async () => {
     fresh();
     expect(await createOrder(deps, orderInput({ recipient: { userId: IDS.payer, wallet: PAYER } }))).toMatchObject({ ok: false, error: "self_payment" });
-    expect(await createOrder(deps, orderInput({ inputMint: USDC }))).toMatchObject({ ok: false, error: "unsupported_token" });
     expect(order).not.toHaveBeenCalled();
   });
 
@@ -137,6 +135,17 @@ describe("createOrder", () => {
     const r = await createOrder(deps, orderInput());
     expect(r).toMatchObject({ ok: false, status: 422, error: "token_ineligible" });
     expect(order).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the payer's spendable balance server side before asking Jupiter for an order", async () => {
+    fresh();
+    deps.balanceOf = async () => ({ spendable: 99_999_999n, frozen: 0n });
+    const short = await createOrder(deps, orderInput());
+    expect(short).toMatchObject({ ok: false, status: 422, error: "token_ineligible" });
+    expect(JSON.stringify(short)).toContain("INSUFFICIENT_BALANCE");
+    expect(order).not.toHaveBeenCalled();
+    deps.balanceOf = async () => ({ spendable: 100_000_000n, frozen: 0n });
+    ok(await createOrder(deps, orderInput()));
   });
 
   it("releases the key when Jupiter fails so the client can retry with it", async () => {
