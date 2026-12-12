@@ -25,7 +25,7 @@ export default async function SettingsPage() {
         <p className="text-sm text-muted">
           Connected wallet: <span className="tabular-nums">{short}</span>
         </p>
-        <ReplaceWallet />
+        <ReplaceWallet userId={user.id} />
         <RecoverWallet recovery={recovery} />
       </Card>
     </PageShell>

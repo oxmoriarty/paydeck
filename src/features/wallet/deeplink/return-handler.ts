@@ -216,14 +216,23 @@ const STASH_KEY = "pd_replace_old_proof";
  */
 export function createProofStash(storage: StorageLike, now: () => number = Date.now) {
   return {
-    put(proof: Proof): void {
-      storage.setItem(STASH_KEY, JSON.stringify({ proof, expiresAt: now() + FLOW_TTL_MS }));
+    /** `ownerId` is the signed in user the proof was collected for. */
+    put(proof: Proof, ownerId?: string): void {
+      storage.setItem(STASH_KEY, JSON.stringify({ proof, expiresAt: now() + FLOW_TTL_MS, ...(ownerId ? { ownerId } : {}) }));
     },
-    peek(): Proof | null {
+    /**
+     * When `ownerId` is given, a stash that belongs to a different user (or to nobody) is discarded and
+     * reads as empty, so a proof collected under one account is never offered to another.
+     */
+    peek(ownerId?: string): Proof | null {
       const raw = storage.getItem(STASH_KEY);
       if (!raw) return null;
       try {
-        const v = JSON.parse(raw) as { proof?: Proof; expiresAt?: number };
+        const v = JSON.parse(raw) as { proof?: Proof; expiresAt?: number; ownerId?: unknown };
+        if (ownerId !== undefined && v.ownerId !== ownerId) {
+          storage.removeItem(STASH_KEY);
+          return null;
+        }
         if (!v.proof || typeof v.expiresAt !== "number" || now() >= v.expiresAt) {
           storage.removeItem(STASH_KEY);
           return null;
@@ -239,8 +248,8 @@ export function createProofStash(storage: StorageLike, now: () => number = Date.
         return null;
       }
     },
-    take(): Proof | null {
-      const p = this.peek();
+    take(ownerId?: string): Proof | null {
+      const p = this.peek(ownerId);
       storage.removeItem(STASH_KEY);
       return p;
     },
@@ -258,6 +267,11 @@ export type ProofStash = ReturnType<typeof createProofStash>;
 export type CompleteResult =
   | { kind: "done"; returnPath: string; notice?: string }
   | { kind: "error"; message: string; returnPath: string };
+
+/** The signed in user the flow was started for (set by the replace wallet screen). */
+function ownerOf(context: Record<string, unknown>): string | undefined {
+  return typeof context.ownerId === "string" && context.ownerId.length > 0 ? context.ownerId : undefined;
+}
 
 /** After sign: call the same endpoint, with the same body, as the Wallet Standard path. */
 export async function completeSign(input: {
@@ -285,10 +299,10 @@ export async function completeSign(input: {
       return r.ok ? { kind: "done", returnPath } : fail(r.data.message ?? "Wallet verification failed.");
     }
     case "replace-old":
-      stash.put(proof);
+      stash.put(proof, ownerOf(flow.context));
       return { kind: "done", returnPath, notice: "Step 1 of 2 done. Now connect the NEW wallet." };
     case "replace-new": {
-      const old = stash.take();
+      const old = stash.take(ownerOf(flow.context));
       if (!old) return fail("The first signature expired. Start the replacement again.");
       const r = await post("/api/wallet/replace", { newWalletAddress: address, old, new: proof, ...(walletName ? { walletName } : {}) });
       return r.ok ? { kind: "done", returnPath, notice: "Your wallet was replaced." } : fail(r.data.message ?? "Wallet verification failed.");

@@ -87,6 +87,27 @@ export function includedTokens(res: PoolsResponse): Map<string, z.infer<typeof t
   return out;
 }
 
+/** Documented per-request address limits (Analyst plan or above), https://docs.coingecko.com/reference/onchain-simple-price and /tokens-data-contract-addresses. */
+export const PRICE_BATCH_MAX = 100;
+export const TOKENS_MULTI_BATCH_MAX = 50;
+
+const stringMap = z.record(z.string(), z.string());
+const simplePriceSchema = z.object({
+  data: z.object({
+    attributes: z.object({ token_prices: stringMap, total_reserve_in_usd: stringMap.optional() }),
+  }),
+});
+export interface TokenPrices {
+  /** USD price keyed by mint. Addresses CoinGecko does not know are absent. */
+  prices: Record<string, string>;
+  reserves: Record<string, string>;
+}
+
+const tokensMultiSchema = z.object({
+  data: z.array(z.object({ id: z.string(), type: z.string().optional(), attributes: z.record(z.string(), z.unknown()) })),
+});
+export type TokenMeta = z.infer<typeof tokenAttributes>;
+
 const exchangeRatesSchema = z.object({
   rates: z.record(z.string(), z.object({ value: z.number(), type: z.string().optional() })),
 });
@@ -161,6 +182,34 @@ export class CoinGeckoClient {
       { include: "base_token,quote_token", sort: "h24_volume_usd_liquidity_desc" },
       poolsResponseSchema,
     );
+  }
+
+  /**
+   * GET /onchain/simple/networks/solana/token_price/{addresses}: USD prices for up to PRICE_BATCH_MAX
+   * mints in one call. One credit-counted request per call regardless of address count is NOT verified.
+   */
+  async tokenPrices(mints: string[]): Promise<TokenPrices> {
+    if (mints.length === 0) return { prices: {}, reserves: {} };
+    if (mints.length > PRICE_BATCH_MAX) throw new RangeError("batch_too_large");
+    const res = await this.get(
+      `/onchain/simple/networks/solana/token_price/${mints.map(encodeURIComponent).join(",")}`,
+      { include_total_reserve_in_usd: "true" },
+      simplePriceSchema,
+    );
+    return { prices: res.data.attributes.token_prices, reserves: res.data.attributes.total_reserve_in_usd ?? {} };
+  }
+
+  /** GET /onchain/networks/solana/tokens/multi/{addresses}: identity for up to TOKENS_MULTI_BATCH_MAX mints. */
+  async tokensMulti(mints: string[]): Promise<TokenMeta[]> {
+    if (mints.length === 0) return [];
+    if (mints.length > TOKENS_MULTI_BATCH_MAX) throw new RangeError("batch_too_large");
+    const res = await this.get(`/onchain/networks/solana/tokens/multi/${mints.map(encodeURIComponent).join(",")}`, {}, tokensMultiSchema);
+    const out: TokenMeta[] = [];
+    for (const item of res.data) {
+      const parsed = tokenAttributes.safeParse(item.attributes);
+      if (parsed.success) out.push(parsed.data);
+    }
+    return out;
   }
 
   /** GET /exchange_rates (BTC-to-currency). Values are BTC-denominated. */

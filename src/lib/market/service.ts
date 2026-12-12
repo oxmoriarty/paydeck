@@ -1,14 +1,16 @@
-import { CoinGeckoClient, CoinGeckoError } from "./coingecko-client";
+import { CoinGeckoClient, CoinGeckoError, PRICE_BATCH_MAX, TOKENS_MULTI_BATCH_MAX } from "./coingecko-client";
 import { evaluateEligibility, type EligibilityInput, type RouteCheck } from "./eligibility";
 import { FxUnavailableError, usdRatesFrom, type UsdRates } from "./fx";
 import { TtlCache, USABLE_MAX_MS, FRESH_MAX_MS } from "./freshness";
-import { buildSnapshot, type MarketSnapshot } from "./snapshot";
+import { safeTokenImageUrl } from "./token-image";
+import { parseDecimal } from "./decimal";
+import { buildSnapshot, SOLANA_NETWORK, type MarketSnapshot } from "./snapshot";
 import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
 
 export const MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export interface MarketServiceDeps {
-  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates">;
+  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti">>;
   fetchMints: (mints: string[]) => Promise<(ParsedAccountInfo | null)[]>;
   now?: () => number;
   /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: tokens with a transfer fee are rejected as unsupported. */
@@ -55,6 +57,71 @@ export class MarketService {
   /** CoinGecko snapshot no older than maxAgeMs. Null when CoinGecko is unreachable and no cache within the usable window exists. */
   snapshot(mint: string, maxAgeMs: number): Promise<MarketSnapshot | null> {
     return this.marketFor(mint, maxAgeMs);
+  }
+
+  /**
+   * Portfolio pricing in batches (no cache, so every load is fresh). Prices come from the multi
+   * address price endpoint (100 mints per call). Identity is fetched only for mints that have a
+   * positive price (50 per call), so spam tokens cost nothing beyond the price call. A null entry means
+   * a CoinGecko call that covered that mint failed. A mint CoinGecko does not know gets a snapshot with
+   * hasPool false (not indexed), which is not a failure.
+   */
+  async batchSnapshots(mints: string[]): Promise<Map<string, MarketSnapshot | null>> {
+    const out = new Map<string, MarketSnapshot | null>();
+    const unique = [...new Set(mints)];
+    const { tokenPrices, tokensMulti } = this.deps.client;
+    if (!tokenPrices || !tokensMulti) throw new Error("batch_pricing_not_configured");
+    const prices = new Map<string, { price: string; reserve: string | null }>();
+    for (let i = 0; i < unique.length; i += PRICE_BATCH_MAX) {
+      const chunk = unique.slice(i, i + PRICE_BATCH_MAX);
+      try {
+        const res = await tokenPrices.call(this.deps.client, chunk);
+        for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null });
+      } catch (e) {
+        if (!(e instanceof CoinGeckoError)) throw e;
+        for (const m of chunk) out.set(m, null);
+      }
+    }
+    const priced = unique.filter((m) => {
+      const p = prices.get(m);
+      return p && (parseDecimal(p.price) ?? 0n) > 0n;
+    });
+    const meta = new Map<string, Awaited<ReturnType<CoinGeckoClient["tokensMulti"]>>[number]>();
+    for (let i = 0; i < priced.length; i += TOKENS_MULTI_BATCH_MAX) {
+      const chunk = priced.slice(i, i + TOKENS_MULTI_BATCH_MAX);
+      try {
+        for (const t of await tokensMulti.call(this.deps.client, chunk)) meta.set(t.address, t);
+      } catch (e) {
+        if (!(e instanceof CoinGeckoError)) throw e;
+        for (const m of chunk) out.set(m, null);
+      }
+    }
+    const fetchedAt = this.now();
+    for (const m of unique) {
+      if (out.has(m)) continue;
+      const p = prices.get(m);
+      const t = meta.get(m);
+      const price = p ? parseDecimal(p.price) : null;
+      const reserve = p?.reserve ? parseDecimal(p.reserve) : null;
+      out.set(m, {
+        mint: m,
+        coingeckoId: t?.coingecko_coin_id || null,
+        mappingAmbiguous: false,
+        symbol: t?.symbol ?? null,
+        name: t?.name ?? null,
+        decimals: t?.decimals ?? null,
+        imageUrl: safeTokenImageUrl(t?.image_url),
+        priceUsd: price,
+        poolAddress: null,
+        liquidityUsd: reserve,
+        volume24hUsd: null,
+        hasPool: p !== undefined && reserve !== null && reserve > 0n,
+        malformed: p !== undefined && price === null,
+        fetchedAt,
+        endpoint: `/onchain/simple/networks/${SOLANA_NETWORK}/token_price/{addresses}`,
+      });
+    }
+    return out;
   }
 
   /** RPC mint inspection (program, decimals, extensions). A null entry means the RPC read failed. */

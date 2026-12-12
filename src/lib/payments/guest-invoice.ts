@@ -45,7 +45,7 @@ export const INVOICE_UNAVAILABLE = () => fail(404, "invoice_unavailable", "This 
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-function payable(inv: InvoiceRow | null, now: number): inv is InvoiceRow & { merchant_wallet: string } {
+export function payable(inv: InvoiceRow | null, now: number): inv is InvoiceRow & { merchant_wallet: string } {
   return !!inv && !!inv.merchant_wallet && inv.status === "open" && Date.parse(inv.expires_at) > now;
 }
 

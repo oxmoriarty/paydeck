@@ -102,3 +102,12 @@ Verify exact endpoints, parameters, plan availability, and terms against current
 - Thresholds live in `src/lib/market/config.ts` only: liquidity 50,000 USD, 24h volume 10,000 USD, impact warn 0.5%, reject above 1%, fresh 2 min, usable 5 min.
 - Freshness at payment time: age <= 2 min use; 2 to 5 min refresh before payment; above 5 min refresh and disable if reliable data cannot be obtained. `checkEligibility` always refetches; if CoinGecko is unreachable only data still within 2 min may stand in, otherwise the token is `MARKET_UNAVAILABLE`.
 - Not verified live: the `image_url` field on included token objects of the pools response (taken from the documented response shape; absent values simply show no logo). No CoinGecko key was available.
+
+## Portfolio batch pricing (decision 5)
+
+The wallet portfolio prices tokens in batches, not one request per mint:
+
+- `GET /onchain/simple/networks/solana/token_price/{addresses}` with `include_total_reserve_in_usd=true`: up to 100 addresses per call ([docs](https://docs.coingecko.com/reference/onchain-simple-price), Analyst plan or above).
+- `GET /onchain/networks/solana/tokens/multi/{addresses}`: identity (symbol, name, decimals, image, `coingecko_coin_id`) for up to 50 addresses per call ([docs](https://docs.coingecko.com/reference/tokens-data-contract-addresses)). Called only for mints that have a positive price.
+- At most 300 mints are priced per load (3 price calls plus up to 6 identity calls). Tokens are ranked by fiat value, the top 50 are shown and the rest sit behind "show more". Mint address search is per mint and still finds any token. There is no shared price cache. Eligibility is still checked per payment with the pools endpoint.
+- Not verified without a key: response shapes against live data, and how CoinGecko counts credits for a multi address call.

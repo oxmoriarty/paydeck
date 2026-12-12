@@ -154,10 +154,12 @@ export function checkAdminRateLimits(env: Env): GroupResult {
       make(env, "ADMIN_RATE_LIMIT_MODIFY_PER_MIN", false, limit),
       make(env, "ADMIN_RATE_LIMIT_RELEASE_PER_MIN", false, limit),
       make(env, "ADMIN_RATE_LIMIT_PREAUTH_IP_PER_MIN", false, limit),
+      make(env, "PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN", false, limit),
+      make(env, "PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN", false, limit),
       // Production off Vercel without a hop count puts every caller in one shared "unknown" IP bucket.
       make(env, "ADMIN_TRUSTED_PROXY_HOPS", env.NODE_ENV === "production" && !val(env, "VERCEL"), (v) => (/^\d{1,2}$/.test(v) ? null : "must be a small integer")),
     ],
-    ["Defaults: reads 60, evidence reads 30, modifications 5, failed invoice release 3, pre auth IP 120 per minute. An invalid value falls back to the default, never to unlimited.", "Outside Vercel in production, ADMIN_TRUSTED_PROXY_HOPS is required: without it all callers share one IP bucket."],
+    ["Defaults: reads 60, evidence reads 30, modifications 5, failed invoice release 3, pre auth IP 120 per minute. Public invoice payment orders: 10 per caller (IP and wallet) and 120 per invoice per minute. An invalid value falls back to the default, never to unlimited.", "Outside Vercel in production, ADMIN_TRUSTED_PROXY_HOPS is required: without it all callers share one IP bucket."],
   );
 }
 

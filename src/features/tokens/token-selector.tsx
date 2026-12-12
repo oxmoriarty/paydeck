@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { tokenAmountForUsdc } from "@/lib/payments/estimate";
+import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 
 type Fiat = "NGN" | "USD" | "EUR";
 const CURRENCIES: Fiat[] = ["NGN", "USD", "EUR"];
@@ -67,6 +68,7 @@ export function TokenSelector({
   const [search, setSearch] = useState<SearchResult | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
   const [checkNote, setCheckNote] = useState("");
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     // The account's preferred currency is the source of truth (stored in the database, not the browser).
@@ -109,6 +111,7 @@ export function TokenSelector({
     setFailed(false);
     setSearch(null);
     setSelected(null);
+    setShowAll(false);
     setCurrency(value as Fiat);
   };
 
@@ -159,8 +162,13 @@ export function TokenSelector({
   }
 
   // Dedupe: a searched token already in the portfolio is not listed twice.
-  const rows: Row[] = [...(data?.tokens ?? [])];
-  if (search?.selectable && search.token && !rows.some((r) => r.mint === search.token!.mint)) rows.push(search.token);
+  const all = data?.tokens ?? [];
+  const shown = visibleTokenCount(all.length, showAll);
+  const rows: Row[] = all.slice(0, shown);
+  // A searched token is always shown, even when it ranks below the visible rows.
+  const found = search?.selectable && search.token ? search.token : null;
+  if (found && !rows.some((r) => r.mint === found.mint)) rows.push(found);
+  const hidden = all.length - shown;
 
   const picker = (
     <div className="space-y-1.5">
@@ -187,7 +195,7 @@ export function TokenSelector({
       {picker}
       <p className="text-xs text-muted">
         Balances from your wallet. Values from CoinGecko. Only tokens you can spend and that have a current value are listed.
-        {data.truncated ? " Some tokens were not checked because the wallet holds a very large number." : ""}
+        {data.truncated ? ` ${TOKENS_NOT_SHOWN_NOTE}` : ""}
         {data.partial ? " Some tokens could not be valued right now and are not listed." : ""}
       </p>
       {rows.length === 0 ? (
@@ -236,6 +244,11 @@ export function TokenSelector({
           })}
         </ul>
       )}
+      {hidden > 0 && (
+        <Button type="button" variant="secondary" onClick={() => setShowAll(true)}>
+          Show {hidden} more
+        </Button>
+      )}
       {checkNote && <Notice tone="error">{checkNote}</Notice>}
 
       <form
@@ -269,7 +282,7 @@ export function TokenSelector({
           {OUTCOME_TEXT[search.outcome] ?? search.reasons[0]?.message ?? "This token cannot be used."}
         </Notice>
       )}
-      {search?.selectable && search.inPortfolio && <p className="text-sm text-muted">This token is in your list above.</p>}
+      {search?.selectable && search.inPortfolio && <p className="text-sm text-muted">This token is in your list.</p>}
     </div>
   );
 }

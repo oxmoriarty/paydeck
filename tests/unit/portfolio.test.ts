@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { CoinGeckoError } from "@/lib/market/coingecko-client";
+import { CoinGeckoError, includedTokens } from "@/lib/market/coingecko-client";
 import { aggregateHoldings, formatFiat, formatTokenAmount, isValidAddress, PortfolioService, ProviderUnavailableError, valueHolding } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
-import { parseDecimal } from "@/lib/market/decimal";
+import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
 import { usdRatesFrom } from "@/lib/market/fx";
 import { buildSnapshot } from "@/lib/market/snapshot";
 import { inspectMint, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@/lib/solana/mint-policy";
@@ -27,6 +27,26 @@ function setup(opts: {
       return m ?? marketFor(mint);
     }),
     exchangeRates: vi.fn(opts.rates ?? (async () => ratesFixture)),
+    // Batch endpoints are derived from the same per-mint fixtures.
+    tokenPrices: vi.fn(async (mints: string[]) => {
+      const prices: Record<string, string> = {};
+      const reserves: Record<string, string> = {};
+      for (const m of mints) {
+        if (opts.markets?.[m] === "throw") throw new CoinGeckoError("unavailable");
+        const snap = buildSnapshot(m, (opts.markets?.[m] as ReturnType<typeof marketFor> | undefined) ?? marketFor(m), NOW, "fixture");
+        if (snap.hasPool && snap.priceUsd !== null) {
+          prices[m] = formatDecimal(snap.priceUsd, 12);
+          reserves[m] = formatDecimal(snap.liquidityUsd ?? 0n, 6);
+        }
+      }
+      return { prices, reserves };
+    }),
+    tokensMulti: vi.fn(async (mints: string[]) =>
+      mints.map((m) => {
+        const t = includedTokens((opts.markets?.[m] as ReturnType<typeof marketFor> | undefined) ?? marketFor(m)).get(`solana_${m}`)![0];
+        return t;
+      }),
+    ),
   };
   const fetchMints = vi.fn(async (mints: string[]) =>
     mints.map((m) => (opts.mints && m in opts.mints ? opts.mints[m] : mintAccount(TOKEN_PROGRAM, undefined, m === WSOL ? 9 : 6))),
@@ -182,7 +202,7 @@ describe("PortfolioService.portfolio", () => {
   it("returns an empty list for an empty wallet without calling CoinGecko", async () => {
     const { svc, client } = setup({ accounts: [] });
     expect((await svc.portfolio(OWNER, "USD")).tokens).toEqual([]);
-    expect(client.tokenPools).not.toHaveBeenCalled();
+    expect(client.tokenPrices).not.toHaveBeenCalled();
   });
 
   it("fails visibly when RPC, CoinGecko prices or rates are unavailable", async () => {
@@ -191,19 +211,54 @@ describe("PortfolioService.portfolio", () => {
     await expect(setup({ accounts: [acct(USDC, 1n)], rates: async () => { throw new CoinGeckoError("unavailable"); } }).svc.portfolio(OWNER, "USD")).rejects.toBeInstanceOf(ProviderUnavailableError);
   });
 
-  it("is partial when only some mints could not be priced", async () => {
-    const { svc } = setup({ accounts: [acct(USDC, 1_000_000n), acct(USDT, 1_000_000n)], markets: { [USDT]: "throw" } });
+  const manyMints = (n: number) => Array.from({ length: n }, (_, i) => `Mint${String(i).padStart(4, "0")}`.padEnd(43, "1"));
+
+  it("prices in batches of 100: 250 mints cost 3 price calls and no per-token pool calls", async () => {
+    const mints = manyMints(250);
+    const { svc, client } = setup({ accounts: mints.map((m, i) => acct(m, 1_000_000n, { address: `a${i}` })) });
     const out = await svc.portfolio(OWNER, "USD");
-    expect(out.tokens.map((t) => t.mint)).toEqual([USDC]);
-    expect(out.partial).toBe(true);
+    expect(out.truncated).toBe(false);
+    expect(client.tokenPrices).toHaveBeenCalledTimes(3);
+    expect(client.tokenPrices.mock.calls.map((c) => c[0].length)).toEqual([100, 100, 50]);
+    expect(client.tokensMulti.mock.calls.map((c) => c[0].length)).toEqual([50, 50, 50, 50, 50]);
+    expect(client.tokenPools).not.toHaveBeenCalled();
+    expect(out.tokens).toHaveLength(250);
   });
 
-  it("caps the number of priced mints and says so", async () => {
-    const accounts = Array.from({ length: 101 }, (_, i) => acct(`Mint${String(i).padStart(3, "0")}`.padEnd(43, "1"), 1n, { address: `a${i}` }));
-    const { svc, client } = setup({ accounts, mints: {} });
+  it("only asks for identity of tokens that have a price, so spam costs one price call", async () => {
+    const mints = manyMints(100);
+    const markets = Object.fromEntries(mints.map((m) => [m, marketFor(m, { noPool: true })]));
+    const { svc, client } = setup({ accounts: mints.map((m, i) => acct(m, 1n, { address: `a${i}` })), markets });
+    expect((await svc.portfolio(OWNER, "USD")).tokens).toEqual([]);
+    expect(client.tokenPrices).toHaveBeenCalledTimes(1);
+    expect(client.tokensMulti).not.toHaveBeenCalled();
+  });
+
+  it("ranks by fiat value before cutting and caps at 300 priced mints, saying so", async () => {
+    const mints = manyMints(301);
+    const { svc, client } = setup({ accounts: mints.map((m, i) => acct(m, BigInt(i + 1) * 1_000_000n, { address: `a${i}` })) });
     const out = await svc.portfolio(OWNER, "USD");
     expect(out.truncated).toBe(true);
-    expect(client.tokenPools.mock.calls.length).toBeLessThanOrEqual(100);
+    expect(out.tokens).toHaveLength(300);
+    expect(client.tokenPrices.mock.calls.reduce((n, c) => n + c[0].length, 0)).toBe(300);
+    const values = out.tokens.map((t) => Number(t.fiatValue));
+    expect(values).toEqual([...values].sort((a, b) => b - a));
+  });
+
+  it("does not cache prices between loads", async () => {
+    const { svc, client } = setup({ accounts: [acct(USDC, 1_000_000n)] });
+    await svc.portfolio(OWNER, "USD");
+    await svc.portfolio(OWNER, "USD");
+    expect(client.tokenPrices).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed price batch makes only its mints missing and the result partial", async () => {
+    const mints = manyMints(150);
+    const { svc, client } = setup({ accounts: mints.map((m, i) => acct(m, 1_000_000n, { address: `a${i}` })) });
+    client.tokenPrices.mockRejectedValueOnce(new CoinGeckoError("unavailable"));
+    const out = await svc.portfolio(OWNER, "USD");
+    expect(out.partial).toBe(true);
+    expect(out.tokens).toHaveLength(50);
   });
 });
 

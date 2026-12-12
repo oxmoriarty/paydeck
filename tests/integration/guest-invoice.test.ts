@@ -20,6 +20,7 @@ vi.mock("@/server/payments", () => ({
 vi.mock("@/server/services/session", () => ({ currentUser: async () => h.user }));
 vi.mock("@/server/services/rate-limit-store", () => ({ rateLimitStore: () => h.limits }));
 
+import { POST as executeRoute } from "@/app/api/payments/execute/route";
 import { POST as guestOrder } from "@/app/api/public/invoices/[reference]/payment-order/route";
 import { GET as publicInvoice } from "@/app/api/public/invoices/[reference]/route";
 import { POST as accountOrder } from "@/app/api/payments/order/route";
@@ -34,6 +35,8 @@ import { guestInvoiceOrderSchema } from "@/lib/payments/schemas";
 import { PaymentStore } from "@/lib/payments/store";
 import type { Directory, TargetDeps } from "@/lib/payments/targets";
 import { MemoryRateLimitStore } from "@/lib/security/rate-limit";
+import { MemoryAdminLimitStore } from "@/lib/security/admin-rate-limit";
+import { setAdminLimitStoreForTests } from "@/server/admin/guard";
 import { deriveAta } from "@/lib/solana/ata";
 import { RpcError } from "@/lib/solana/rpc";
 import { parseTransaction } from "@/lib/solana/transaction";
@@ -108,6 +111,7 @@ beforeEach(async () => {
   h.deps = deps;
   h.user = null;
   h.limits = new MemoryRateLimitStore();
+  setAdminLimitStoreForTests(new MemoryAdminLimitStore());
   await funded();
 });
 
@@ -126,6 +130,7 @@ function sign(tx: string, sig = walletSig): string {
 const submit = (r: { payment: { reference: string }; transaction: string | null; requestId: string | null }, over: Record<string, unknown> = {}) =>
   executePayment(deps.payments, {
     userId: null,
+    guestWallet: GUEST,
     reference: r.payment.reference,
     requestId: r.requestId as string,
     signedTransaction: sign(r.transaction as string),
@@ -290,6 +295,101 @@ describe("guest enumeration protection", () => {
     for (let i = 0; i < 12; i++) statuses.push((await call()).status);
     expect(statuses).toContain(429);
     expect((await guestOrder(post("https://app.example/x", { payerWallet: GUEST, idempotencyKey: key() }, "https://evil.example"), ctxFor(inv.reference))).status).toBe(403);
+  });
+});
+
+describe("public payment-order limits (decision 6)", () => {
+  const call = (reference: string, wallet: string, headers: Record<string, string> = {}) =>
+    guestOrder(
+      new Request("https://app.example/x", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.example", ...headers }, body: JSON.stringify({ payerWallet: wallet, idempotencyKey: key() }) }),
+      ctxFor(reference),
+    );
+  const ipHeader = (a: string) => ({ "x-vercel-forwarded-for": a });
+
+  it("rejected invoices (unknown, cancelled) never use up a real payer's allowance", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const cancelled = await merchantInvoice();
+    await invoices.cancelInvoice(cancelled.reference, IDS.recipient);
+    const inv = await merchantInvoice();
+    for (let i = 0; i < 25; i++) {
+      expect((await call(i % 2 ? cancelled.reference : "inv_" + "z".repeat(24), GUEST, ipHeader("203.0.113.9"))).status).toBe(404);
+    }
+    expect((await call(inv.reference, GUEST, ipHeader("203.0.113.9"))).status).toBe(200);
+    vi.unstubAllEnvs();
+  });
+
+  it("limits per trusted IP across wallets, and a spoofed x-forwarded-for does not help", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const inv = await merchantInvoice();
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await call(inv.reference, addr(60 + i), { ...ipHeader("203.0.113.10"), "x-forwarded-for": `198.51.100.${i}` })).status);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(2);
+    // A different IP is unaffected.
+    expect((await call(inv.reference, addr(90), ipHeader("203.0.113.11"))).status).not.toBe(429);
+    vi.unstubAllEnvs();
+  });
+
+  it("limits per payer wallet across IPs", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const inv = await merchantInvoice();
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await call(inv.reference, GUEST, ipHeader(`203.0.113.${100 + i}`))).status);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(2);
+    vi.unstubAllEnvs();
+  });
+
+  it("per invoice backstop (120) applies across many callers and the limit is configurable", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN", "3");
+    const inv = await merchantInvoice();
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i++) statuses.push((await call(inv.reference, addr(120 + i), ipHeader(`203.0.114.${i}`))).status);
+    expect(statuses.slice(0, 3)).not.toContain(429);
+    expect(statuses.slice(3)).toEqual([429, 429]);
+    vi.unstubAllEnvs();
+  });
+
+  it("fails closed when the shared limiter is unavailable", async () => {
+    const inv = await merchantInvoice();
+    setAdminLimitStoreForTests({ consume: async () => { throw new Error("down"); } });
+    expect((await call(inv.reference, GUEST)).status).toBe(503);
+  });
+});
+
+describe("execute route credentials (decision 7)", () => {
+  const exec = (body: Record<string, unknown>) => executeRoute(post("https://app.example/api/payments/execute", { idempotencyKey: key(), ...body }));
+  const placed = async () => {
+    const inv = await merchantInvoice();
+    const o = ok(await order(inv.reference));
+    return { reference: o.payment.reference, requestId: o.requestId as string, signedTransaction: sign(o.transaction as string) };
+  };
+
+  it("no session and no guest proof is 401 for existing and non-existing references alike", async () => {
+    const p = await placed();
+    const real = await exec(p);
+    const fake = await exec({ ...p, reference: "pay_" + "z".repeat(24) });
+    expect(real.status).toBe(401);
+    expect(fake.status).toBe(401);
+    expect(await real.json()).toEqual(await fake.json());
+    expect((await exec({})).status).toBe(401);
+  });
+
+  it("credentials that do not match get the uniform 404, existing or not", async () => {
+    const p = await placed();
+    const wrongWallet = await exec({ ...p, guestWallet: addr(77) });
+    const missing = await exec({ ...p, reference: "pay_" + "z".repeat(24), guestWallet: GUEST });
+    expect(wrongWallet.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await wrongWallet.json()).toEqual(await missing.json());
+    h.user = { id: IDS.payer };
+    expect((await exec(p)).status).toBe(404); // signed in as someone who is not the payer of a guest order
+  });
+
+  it("valid guest proof proceeds", async () => {
+    const p = await placed();
+    const res = await exec({ ...p, guestWallet: GUEST });
+    expect(res.status).toBe(200);
+    expect((await res.json()).payment.reference).toBe(p.reference);
   });
 });
 

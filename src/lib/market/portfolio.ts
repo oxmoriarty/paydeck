@@ -10,9 +10,8 @@ import { FxUnavailableError, usdToFiat, type Fiat, type UsdRates } from "./fx";
 import type { MarketService } from "./service";
 import type { MarketSnapshot } from "./snapshot";
 
-/** Largest number of distinct mints priced per request. Wallets can hold unbounded airdropped spam. */
-export const MAX_PRICED_MINTS = 100;
-const PRICE_CONCURRENCY = 5;
+/** Ceiling of distinct mints priced per load (bounded provider cost). Wallets can hold unbounded airdropped spam. */
+export const MAX_PRICED_MINTS = 300;
 
 /** All of a wallet's accounts for one mint, merged. */
 export interface Holding {
@@ -165,7 +164,7 @@ export class ProviderUnavailableError extends Error {
 }
 
 export interface PortfolioDeps {
-  market: Pick<MarketService, "snapshot" | "inspectMints" | "usdRates">;
+  market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates">;
   fetchTokenAccounts: (owner: string) => Promise<WalletTokenAccount[]>;
   now?: () => number;
 }
@@ -173,7 +172,7 @@ export interface PortfolioDeps {
 export interface PortfolioResult {
   currency: Fiat;
   tokens: TokenRow[];
-  /** More mints than MAX_PRICED_MINTS were held. The rest were not priced. */
+  /** More mints than MAX_PRICED_MINTS were held. The rest were not priced (mint search still finds them). */
   truncated: boolean;
   /** Some mints could not be valued because CoinGecko failed, so they are absent rather than guessed. */
   partial: boolean;
@@ -263,38 +262,34 @@ export class PortfolioService {
     const truncated = holdings.length > MAX_PRICED_MINTS;
     const batch = holdings.slice(0, MAX_PRICED_MINTS);
 
-    const inspections = await this.deps.market.inspectMints(batch.map((h) => h.mint));
-    if (batch.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc");
+    // Price first (batched, no RPC), then inspect only mints CoinGecko prices. Cutting happens after ranking.
     const rates = await this.ratesOrNull();
     if (!rates) throw new ProviderUnavailableError("coingecko");
+    const snapshots = await this.deps.market.batchSnapshots(batch.map((h) => h.mint));
+    const failures = batch.filter((h) => !snapshots.get(h.mint)).length;
+    if (failures === batch.length) throw new ProviderUnavailableError("coingecko");
+    let partial = failures > 0;
+
+    const candidates = batch.filter((h) => {
+      const m = snapshots.get(h.mint);
+      return m && m.hasPool && m.priceUsd !== null && m.priceUsd > 0n;
+    });
+    const inspections = await this.deps.market.inspectMints(candidates.map((h) => h.mint));
+    if (candidates.length > 0 && candidates.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc");
 
     const valued: { row: TokenRow; fiat: Decimal }[] = [];
-    let partial = false;
-    let priced = 0;
-    let failures = 0;
-    let next = 0;
-    const work = async () => {
-      while (next < batch.length) {
-        const h = batch[next++];
-        const info = inspections.get(h.mint) ?? null;
-        // A mint that is not a mint on chain cannot hold a real balance.
-        if (!info || info.decimals === null) {
-          partial = partial || info === null;
-          continue;
-        }
-        const market = await this.deps.market.snapshot(h.mint, FRESH_MAX_MS);
-        priced += 1;
-        if (!market) {
-          failures += 1;
-          partial = true;
-          continue;
-        }
-        const v = valueHolding(h, info, market, rates, currency, this.now());
-        if (v.ok) valued.push({ row: this.row(h, info, market, v, currency), fiat: v.fiat });
+    for (const h of candidates) {
+      const info = inspections.get(h.mint) ?? null;
+      if (!info) {
+        partial = true;
+        continue;
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(PRICE_CONCURRENCY, batch.length) }, work));
-    if (priced > 0 && failures === priced) throw new ProviderUnavailableError("coingecko");
+      // A mint that is not a mint on chain cannot hold a real balance.
+      if (info.decimals === null) continue;
+      const market = snapshots.get(h.mint)!;
+      const v = valueHolding(h, info, market, rates, currency, this.now());
+      if (v.ok) valued.push({ row: this.row(h, info, market, v, currency), fiat: v.fiat });
+    }
 
     valued.sort((a, b) => (a.fiat === b.fiat ? (a.row.mint < b.row.mint ? -1 : 1) : a.fiat > b.fiat ? -1 : 1));
     const tokens = valued.map((v) => v.row);

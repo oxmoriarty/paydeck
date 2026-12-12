@@ -1,6 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { parseTransferFeeSupport } from "./solana/transfer-fee";
+import { PUBLIC_ORDER_DEFAULTS } from "./security/public-order-limit";
+import { parseAdminLimit } from "./security/admin-rate-limit";
 import { DEFAULT_TOLERANCE_BPS, parseToleranceBps } from "./invoices/settlement";
 
 const serverSchema = z.object({
@@ -23,6 +25,15 @@ const serverSchema = z.object({
         return DEFAULT_TOLERANCE_BPS;
       }
     }),
+  /** Public invoice payment-order limits per minute (integer 1 to 10000). Invalid or unset values use the default. */
+  PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN: z
+    .string()
+    .optional()
+    .transform((raw) => parseAdminLimit(raw, PUBLIC_ORDER_DEFAULTS.perCaller)),
+  PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN: z
+    .string()
+    .optional()
+    .transform((raw) => parseAdminLimit(raw, PUBLIC_ORDER_DEFAULTS.perInvoice)),
   /** Single setting for Token-2022 transfer fee tokens. Unset or empty means off (fee tokens rejected). Only true or false are valid. */
   TOKEN_2022_TRANSFER_FEE_SUPPORT: z
     .string()

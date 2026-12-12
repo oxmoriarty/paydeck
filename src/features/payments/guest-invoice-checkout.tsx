@@ -129,6 +129,7 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
         requestId: order.requestId,
         signedTransaction: signed,
         idempotencyKey: executeKey.current,
+        guestWallet: order.payerWallet,
       });
       if (!res.ok) throw new Error(res.data.message ?? "The payment could not be submitted.");
       setPayment(res.data.payment);

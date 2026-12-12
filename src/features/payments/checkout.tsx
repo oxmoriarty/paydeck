@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
+import { executeFailure } from "@/lib/payments/execute-failure";
+import { loginUrlFor } from "@/lib/auth/return-to";
 import { TokenSelector } from "@/features/tokens/token-selector";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
@@ -47,7 +49,7 @@ type Connected = { wallet: SolanaWallet; account: Parameters<typeof signOrderTra
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, data };
+  return { ok: res.ok, status: res.status, data };
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -71,6 +73,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
   const [error, setError] = useState("");
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [order, setOrder] = useState<OrderPayload | null>(null);
   const [payment, setPayment] = useState<PaymentView | null>(null);
   const connected = useRef<Connected | null>(null);
@@ -204,8 +207,21 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         requestId: order.requestId,
         signedTransaction: signed,
         idempotencyKey: executeKey.current,
+        ...(config.guest ? { guestWallet: order.payerWallet } : {}),
       });
-      if (!res.ok) throw new Error(res.data.message ?? "The payment could not be submitted.");
+      if (!res.ok) {
+        const failure = executeFailure(res, "The payment could not be submitted.");
+        if (failure.sessionEnded) {
+          // Drop the old order and quote entirely. Nothing is resubmitted. After sign in the flow restarts with a new quote.
+          executeKey.current = "";
+          connected.current = null;
+          setOrder(null);
+          setSessionEnded(true);
+          setError(failure.message);
+          return;
+        }
+        throw new Error(failure.message);
+      }
       setPayment(res.data.payment);
       setOrder({ ...order, transaction: null });
       void poll(order.payment.reference);
@@ -399,6 +415,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         </div>
       )}
       {error && <Notice tone="error">{error}</Notice>}
+      {sessionEnded && here && (
+        <a href={loginUrlFor(here, "")} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+          Sign in
+        </a>
+      )}
     </div>
   );
 }

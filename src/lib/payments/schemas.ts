@@ -47,6 +47,8 @@ export const executeRequestSchema = z.object({
   requestId: z.string().min(1).max(200),
   signedTransaction: z.string().min(1).max(6000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
   idempotencyKey: idempotencyKeySchema,
+  /** Guest proof: the payer wallet of a guest order. Only guest checkouts send it. A signed in payer does not. */
+  guestWallet: walletAddressSchema.optional(),
 });
 
 export const createInvoiceSchema = z

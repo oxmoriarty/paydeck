@@ -532,12 +532,21 @@ export interface ExecuteInput {
   /** Base64 signed transaction. Used for validation and forwarding only, never stored. */
   signedTransaction: string;
   idempotencyKey: string;
+  /** Guest proof for a guest (userId null): the payer wallet the order was bound to. */
+  guestWallet?: string;
 }
 
 export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Promise<{ ok: true; payment: PaymentView } | Failure> {
   const { store, jupiter } = deps;
   const payment = await store.get(input.reference);
-  if (!payment || (payment.payer_user_id !== null && payment.payer_user_id !== input.userId)) return fail(404, "not_found", "Payment not found.");
+  // Credentials must match the payment: the payer account, or for a guest payment the guest proof (payer wallet).
+  // Anything else gets the same 404 as a payment that does not exist.
+  const matches =
+    !!payment &&
+    (input.userId !== null
+      ? payment.payer_user_id === input.userId
+      : payment.payer_user_id === null && input.guestWallet !== undefined && input.guestWallet === payment.payer_wallet_address);
+  if (!payment || !matches) return fail(404, "not_found", "Payment not found.");
 
   const scope = `payment-execute:${input.reference}`;
   const hash = sha256(JSON.stringify([input.requestId, sha256(input.signedTransaction)]));
