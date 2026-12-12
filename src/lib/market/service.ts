@@ -10,7 +10,7 @@ import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAc
 export const MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export interface MarketServiceDeps {
-  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti">>;
+  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti" | "searchPools">>;
   fetchMints: (mints: string[]) => Promise<(ParsedAccountInfo | null)[]>;
   now?: () => number;
   /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: tokens with a transfer fee are rejected as unsupported. */
@@ -122,6 +122,13 @@ export class MarketService {
       });
     }
     return out;
+  }
+
+  /** CoinGecko name or symbol search (Solana pools). Throws CoinGeckoError on provider failure. */
+  async searchPools(query: string) {
+    const { searchPools } = this.deps.client;
+    if (!searchPools) throw new Error("search_not_configured");
+    return searchPools.call(this.deps.client, query);
   }
 
   /** RPC mint inspection (program, decimals, extensions). A null entry means the RPC read failed. */

@@ -265,3 +265,10 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Orders open at deploy:** a legacy guest order replay returns `409 order_outdated`. A swap order without `worstCaseUsdcBaseUnits` is refused at execute with `order_insufficient` (nothing sent), accepted for the short in flight window and documented in the runbook.
 - **Guest proof:** `guestWallet` is not authentication, see SECURITY.md.
 - **Batch pricing assumptions (not fixed):** the 100 and 50 address caps and one credit per call cannot be verified without the live plan, and no cache or cooldown was added (YAGNI until credits are measured). Verification stays in MAINNET_ACCEPTANCE.md; the per user `tokenList` rate limit bounds the cost.
+
+## D-34: Token search by name and symbol, inactive rows (2027-01-05)
+- **Endpoint:** CoinGecko `/onchain/search/pools` for Solana discovery. It returns mints, names, symbols, logos, liquidity and volume in one call. `/search` and `/coins/list` were rejected because they identify coins rather than Solana pools with liquidity. Details and unverified items are in COINGECKO_INTEGRATION.md.
+- **Provider split unchanged:** CoinGecko for discovery, identity, logos and prices, RPC for balances, decimals and mint state, Jupiter never for search or metadata.
+- **Inactive rows:** tokens not held, held below the amount owed, or with a known server reason are listed but not selectable. Search results are display data. Route executability and the full eligibility check still run when a row is chosen and again at order creation.
+- **Rate limits:** per user (existing) plus per client address (`token-search-ip`), skipped for an unknown address as in D-33.
+- **Unverified:** live CoinGecko behavior, credit cost and plan rate limits (no credentials in the sandbox). The UI was not tested in a browser.

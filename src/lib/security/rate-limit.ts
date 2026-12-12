@@ -33,6 +33,8 @@ export const POLICIES = {
   usernameAvailability: { name: "username-availability", windowSeconds: 60, max: 30 },
   tokenList: { name: "token-list", windowSeconds: 60, max: 30 },
   tokenSearch: { name: "token-search", windowSeconds: 60, max: 20 },
+  /** Per client address backstop for name and symbol search, which costs a CoinGecko call. */
+  tokenSearchIp: { name: "token-search-ip", windowSeconds: 600, max: 120 },
   tokenEligibility: { name: "token-eligibility", windowSeconds: 60, max: 20 },
   paymentOrder: { name: "payment-order", windowSeconds: 60, max: 10 },
   paymentExecute: { name: "payment-execute", windowSeconds: 60, max: 10 },

@@ -121,6 +121,10 @@ Observations (not defects, no code change): the manual reconcile route calls `se
 **Threat:** UI misrepresents amount or transaction intent.  
 **Mitigation:** server-authoritative quote, clear transaction summary, wallet confirmation, independently verified result, safe API contracts.
 
+### Token search rate limiting (2027-01-05)
+**Threat:** name and symbol search triggers CoinGecko and RPC calls, so a script could burn the CoinGecko quota or flood RPC.
+**Mitigation:** `POST /api/tokens/search` requires same origin and a completed account, validates input (2 to 64 characters, restricted character set, strict body), and is limited per user (20 per minute) and per client address (`token-search-ip`, 120 per 10 minutes, `trustedClientIp`, skipped when the address is unknown so a proxy misconfiguration cannot lock everyone out). Both use the shared Postgres rate limit store. Results are display data only and never bypass the per payment server checks.
+
 ## Security controls
 
 - Supabase RLS and least privilege.

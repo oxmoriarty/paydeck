@@ -2,12 +2,14 @@ import bs58 from "bs58";
 import { CURRENCY_EXPONENT } from "../invoices/currency";
 import type { MintInspection, MintRejection } from "../solana/mint-policy";
 import type { WalletTokenAccount } from "../solana/rpc-token-accounts";
+import { CoinGeckoError } from "./coingecko-client";
 import { FRESH_MAX_MS } from "./config";
 import { formatDecimal, fromBaseUnits, mul, type Decimal } from "./decimal";
 import { REASON_TEXT } from "./eligibility";
 import { classifyAge } from "./freshness";
 import { FxUnavailableError, usdToFiat, type Fiat, type UsdRates } from "./fx";
 import type { MarketService } from "./service";
+import { candidatesFromPools, marketIneligibility, normalizeSearchQuery, rankResults, SEARCH_RESULT_CAP, type SearchCandidate } from "./token-search";
 import type { MarketSnapshot } from "./snapshot";
 
 /** Ceiling of distinct mints priced per load (bounded provider cost). Wallets can hold unbounded airdropped spam. */
@@ -164,7 +166,7 @@ export class ProviderUnavailableError extends Error {
 }
 
 export interface PortfolioDeps {
-  market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates">;
+  market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates"> & Partial<Pick<MarketService, "searchPools">>;
   fetchTokenAccounts: (owner: string) => Promise<WalletTokenAccount[]>;
   now?: () => number;
 }
@@ -202,6 +204,38 @@ export interface MintSearchResult {
   /** Identity from CoinGecko, available even when the wallet holds none. */
   identity: { symbol: string | null; name: string | null; imageUrl: string | null; decimals: number | null } | null;
   frozenText: string | null;
+}
+
+/** One name, symbol or address search result. Always carries the full mint. Chosen only when the client's row state says so. */
+export interface SearchRow {
+  mint: string;
+  program: "token" | "token-2022";
+  symbol: string | null;
+  name: string | null;
+  imageUrl: string | null;
+  decimals: number;
+  /** True when the wallet has a spendable balance. */
+  held: boolean;
+  spendableBaseUnits: string;
+  spendableText: string;
+  frozenText: string | null;
+  currency: Fiat;
+  /** Value of the spendable balance in the preferred currency ("\u20a60.00" when none is held). */
+  fiatText: string;
+  priceUsd: string;
+  /** Price of one token in the preferred currency. */
+  priceText: string;
+  /** Known without a payment: Token-2022 extension, frozen, liquidity, volume. Null means none. */
+  serverReason: string | null;
+  serverReasonCode: string | null;
+}
+
+export interface TokenSearchResult {
+  currency: Fiat;
+  kind: "address" | "text";
+  results: SearchRow[];
+  /** Why there are no results (invalid input, unknown mint, no market data). Null when results exist or the search simply found nothing. */
+  notice: string | null;
 }
 
 export class PortfolioService {
@@ -347,5 +381,103 @@ export class PortfolioService {
       return { ...common, outcome: "valuation_unavailable", frozenText, reasons: [{ code: v.reason.toUpperCase(), message: "No reliable value is available for this token right now." }] };
     }
     return { ...common, outcome: "held", selectable: true, inPortfolio: true, frozenText, token: this.row(holding, info, market, v, currency) };
+  }
+
+  /**
+   * Name, symbol or address search. CoinGecko finds and prices tokens, RPC supplies the wallet balance
+   * and mint state. Jupiter is never used. Rows for tokens the wallet does not hold are returned too
+   * (balance zero) so the client can show them inactive. Nothing here is a payment eligibility decision.
+   */
+  async searchTokens(owner: string, input: string, currency: Fiat): Promise<TokenSearchResult> {
+    const trimmed = input.trim();
+    const kind: "address" | "text" = isValidAddress(trimmed) ? "address" : "text";
+    const empty = (notice: string | null): TokenSearchResult => ({ currency, kind, results: [], notice });
+    let candidates: SearchCandidate[];
+    if (kind === "address") {
+      candidates = [{ mint: trimmed, symbol: null, name: null, imageUrl: null, coingeckoId: null, liquidityUsd: null, volume24hUsd: null }];
+    } else {
+      const q = normalizeSearchQuery(trimmed);
+      if (!q.ok) return empty("Enter 2 to 64 letters or numbers, or a full token address.");
+      if (!this.deps.market.searchPools) throw new Error("search_not_configured");
+      try {
+        candidates = candidatesFromPools(await this.deps.market.searchPools(q.query), q.query);
+      } catch (e) {
+        if (e instanceof CoinGeckoError) throw new ProviderUnavailableError("coingecko");
+        throw e;
+      }
+      if (candidates.length === 0) return empty(null);
+    }
+
+    const rates = await this.ratesOrNull();
+    if (!rates) throw new ProviderUnavailableError("coingecko");
+    const mints = candidates.map((c) => c.mint);
+    const holdings = new Map(aggregateHoldings(await this.accounts(owner)).map((h) => [h.mint, h]));
+    const inspections = await this.deps.market.inspectMints(mints, kind === "address");
+    if (mints.every((m) => !inspections.get(m))) throw new ProviderUnavailableError("rpc");
+
+    // Address search reads the full pool data (liquidity and volume). Text search prices in one batch.
+    const snaps = new Map<string, MarketSnapshot | null>();
+    if (kind === "address") snaps.set(trimmed, await this.deps.market.snapshot(trimmed, FRESH_MAX_MS));
+    else for (const [m, v] of await this.deps.market.batchSnapshots(mints)) snaps.set(m, v);
+    if (mints.every((m) => !snaps.get(m))) throw new ProviderUnavailableError("coingecko");
+
+    let notice: string | null = null;
+    const rows: SearchRow[] = [];
+    for (const c of candidates) {
+      const info = inspections.get(c.mint);
+      const snap = snaps.get(c.mint);
+      if (!info || !snap) continue;
+      if (info.rejections.includes("MINT_NOT_FOUND")) {
+        notice = "No token exists at this address.";
+        continue;
+      }
+      if (info.rejections.includes("MINT_NOT_A_MINT")) {
+        notice = "This address is not a token.";
+        continue;
+      }
+      if (info.decimals === null || !snap.hasPool || !snap.coingeckoId || snap.mappingAmbiguous || snap.malformed || snap.priceUsd === null || snap.priceUsd === 0n) {
+        notice = "CoinGecko has no market data for this token, so it cannot be used.";
+        continue;
+      }
+      if (snap.decimals !== null && snap.decimals !== info.decimals) continue;
+      const holding = holdings.get(c.mint);
+      const decimals = info.decimals;
+      const spendable = holding && holding.decimals === decimals ? holding.spendable : 0n;
+      const frozen = holding && holding.decimals === decimals ? holding.frozen : 0n;
+      let serverReasonCode: string | null = null;
+      if (!info.ok) serverReasonCode = info.rejections[0];
+      else if (frozen > 0n && spendable === 0n) serverReasonCode = "ACCOUNT_FROZEN";
+      let serverReason = serverReasonCode ? REASON_TEXT[serverReasonCode as keyof typeof REASON_TEXT] : null;
+      if (!serverReason) {
+        const m = marketIneligibility(snap.liquidityUsd ?? c.liquidityUsd, kind === "address" ? snap.volume24hUsd : c.volume24hUsd);
+        if (m) {
+          serverReasonCode = m.code;
+          serverReason = m.message;
+        }
+      }
+      const now = this.now();
+      const priceFiat = usdToFiat(snap.priceUsd, currency, rates, now);
+      const valueFiat = usdToFiat(mul(fromBaseUnits(spendable, decimals), snap.priceUsd), currency, rates, now);
+      rows.push({
+        mint: c.mint,
+        program: info.program === "token-2022" ? "token-2022" : "token",
+        symbol: snap.symbol ?? c.symbol,
+        name: snap.name ?? c.name,
+        imageUrl: snap.imageUrl ?? c.imageUrl,
+        decimals,
+        held: spendable > 0n,
+        spendableBaseUnits: spendable.toString(),
+        spendableText: formatTokenAmount(spendable, decimals),
+        frozenText: frozen > 0n ? formatTokenAmount(frozen, decimals) : null,
+        currency,
+        fiatText: formatFiat(valueFiat, currency),
+        priceUsd: formatDecimal(snap.priceUsd, 12),
+        priceText: formatFiat(priceFiat, currency),
+        serverReason,
+        serverReasonCode,
+      });
+    }
+    const results = rankResults(rows, SEARCH_RESULT_CAP);
+    return { currency, kind, results, notice: results.length > 0 ? null : notice };
   }
 }

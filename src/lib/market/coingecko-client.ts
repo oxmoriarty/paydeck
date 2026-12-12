@@ -212,6 +212,15 @@ export class CoinGeckoClient {
     return out;
   }
 
+  /**
+   * GET /onchain/search/pools (Search Pools & Tokens): pools whose token name, symbol, token address
+   * or pool address matches `query`, restricted to Solana. Up to 20 pools per page, page 1 only.
+   * Credit cost per call is NOT verified. Docs: https://docs.coingecko.com/reference/search-pools
+   */
+  searchPools(query: string): Promise<PoolsResponse> {
+    return this.get("/onchain/search/pools", { query, network: "solana", include: "base_token,quote_token", page: "1" }, poolsResponseSchema);
+  }
+
   /** GET /exchange_rates (BTC-to-currency). Values are BTC-denominated. */
   exchangeRates(): Promise<ExchangeRates> {
     return this.get("/exchange_rates", {}, exchangeRatesSchema);

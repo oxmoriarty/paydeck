@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-05 - Token search by name and symbol, inactive rows
+- `POST /api/tokens/search` accepts `{ query }` (name, symbol or full mint address) and returns up to 10 rows, held tokens first, then by CoinGecko liquidity and volume. Discovery uses CoinGecko `/onchain/search/pools` (Solana); RPC supplies balances; Jupiter is not used. `{ mint }` bodies still work. New per address limit `token-search-ip`.
+- Token selector: search as you type with debounce and abort, shortened copyable mint on every result, "Price" line. Tokens not held show inactive with quantity 0 and a zero value (for example "₦0.00"). Held tokens worth less than the amount owed show inactive with the real balance and "Balance is not enough for this payment." The old not held message is gone. The main list is unchanged.
+- Unchanged: payment verification, settlement, Jupiter logic, order APIs. Order creation still rechecks everything.
+- Tests: `tests/unit/token-search.test.ts`. Not exercised in a browser, and not run against live CoinGecko (no credentials).
+- Docs: API_CONTRACTS.md, COINGECKO_INTEGRATION.md, UI_UX_SPECIFICATION.md, SECURITY.md, DECISIONS.md D-34.
+
 ## 2027-01-04 - Token rows: grouped quantities, fiat without currency code
 - `formatTokenAmount` groups the whole part with commas ("546,000 BONK"), still exact with trailing zeros removed. `formatFiat` returns symbol plus number only ("₦1,415.11", "<₦0.01"), no trailing currency code. Affects the portfolio rows, the token detail frozen note and `usdcToPreferred` / `invoiceEstimate` estimates.
 - Unchanged: very small positive values show "<" form, frozen balances keep the "frozen, not spendable" note, tokens with no current value are not listed. Invoice amounts (`formatMinor`) keep their currency code. The "Use suggested amount" input uses `fromBaseUnitsString`, an ungrouped form, so it is unaffected.

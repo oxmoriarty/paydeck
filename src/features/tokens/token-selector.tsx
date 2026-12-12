@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Notice } from "@/components/ui";
 import { tokenAmountForUsdc } from "@/lib/payments/estimate";
+import { rowState } from "@/lib/payments/token-row-state";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 
 type Fiat = "NGN" | "USD" | "EUR";
@@ -23,32 +24,35 @@ type Row = {
   unsupported: Reason[];
 };
 type Portfolio = { tokens: Row[]; truncated: boolean; partial: boolean };
-type SearchResult = {
-  outcome: string;
-  selectable: boolean;
-  inPortfolio: boolean;
-  reasons: Reason[];
-  token: Row | null;
-  identity: { symbol: string | null; name: string | null } | null;
+type SearchRow = {
+  mint: string;
+  symbol: string | null;
+  name: string | null;
+  imageUrl: string | null;
+  decimals: number;
+  held: boolean;
+  spendableBaseUnits: string;
+  spendableText: string;
   frozenText: string | null;
+  fiatText: string;
+  priceUsd: string;
+  priceText: string;
+  serverReason: string | null;
 };
-export type SelectedToken = { mint: string; symbol: string | null; decimals: number | null; priceUsd: string | null };
+type SearchResponse = { results: SearchRow[]; notice: string | null };
+const SEARCH_DEBOUNCE_MS = 350;
 
-const OUTCOME_TEXT: Record<string, string> = {
-  invalid_address: "That is not a valid Solana address.",
-  mint_not_found: "No token exists at this address.",
-  not_a_mint: "This address is not a token.",
-  unsupported: "This token is not supported for payments.",
-  not_indexed: "CoinGecko has no market data for this token, so it cannot be used.",
-  not_held: "Your wallet does not hold this token, so you cannot pay with it.",
-  frozen_only: "Your balance of this token is frozen and cannot be spent.",
-  valuation_unavailable: "A reliable value for this token is not available right now.",
-};
+/** "AbCd...wXyZ" for display. The full address stays in the title and is what gets copied. */
+function shortMint(mint: string): string {
+  return mint.length > 12 ? `${mint.slice(0, 4)}...${mint.slice(-4)}` : mint;
+}
+export type SelectedToken = { mint: string; symbol: string | null; decimals: number | null; priceUsd: string | null };
 
 /**
  * The signed in user's spendable tokens (balance above zero and a reliable CoinGecko value in the
- * chosen currency), plus a mint address search. Tokens that can never be paid with are shown disabled
- * with a reason. A token the wallet does not hold is never selectable. The full payment check
+ * chosen currency), plus a search by token name, symbol or address. Tokens that cannot be paid with are
+ * shown inactive (aria-disabled, not clickable) with a reason. A token the wallet does not hold, or holds
+ * too little of for this payment, is listed with its real balance and value but is never selectable. The full payment check
  * (liquidity, volume, route, price impact, settlement) runs server side when the order is created.
  */
 export function TokenSelector({
@@ -67,7 +71,9 @@ export function TokenSelector({
   const [selected, setSelected] = useState<string | null>(null);
   const [mintInput, setMintInput] = useState("");
   const [searching, setSearching] = useState(false);
-  const [search, setSearch] = useState<SearchResult | null>(null);
+  const [search, setSearch] = useState<SearchResponse | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
   const [checkNote, setCheckNote] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -88,30 +94,57 @@ export function TokenSelector({
   }, [currency]);
 
   const needed = useCallback(
-    (t: Row): bigint | null => (owedUsdcBaseUnits ? tokenAmountForUsdc(BigInt(owedUsdcBaseUnits), t.priceUsd, t.decimals) : null),
+    (t: Pick<Row, "decimals" | "priceUsd">): bigint | null => (owedUsdcBaseUnits ? tokenAmountForUsdc(BigInt(owedUsdcBaseUnits), t.priceUsd, t.decimals) : null),
     [owedUsdcBaseUnits],
   );
 
-  async function runSearch() {
-    setSearching(true);
-    setSearch(null);
-    setSearchFailed(false);
+  // Debounced search with the previous request aborted, so a slow old answer never replaces a new one.
+  useEffect(() => {
+    const q = mintInput.trim();
+    abortRef.current?.abort();
+    if (q.length < 2) return;
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch("/api/tokens/search", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ query: q, currency }),
+          signal: ctl.signal,
+        });
+        if (!res.ok) throw new Error("failed");
+        const body = (await res.json()) as SearchResponse;
+        if (ctl.signal.aborted) return;
+        setSearchFailed(false);
+        setSearch(body);
+        setSearching(false);
+      } catch {
+        if (ctl.signal.aborted) return;
+        setSearch(null);
+        setSearchFailed(true);
+        setSearching(false);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [mintInput, currency]);
+
+  const searchActive = mintInput.trim().length >= 2;
+
+  async function copyMint(mint: string) {
     try {
-      const res = await fetch("/api/tokens/search", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mint: mintInput.trim(), currency }),
-      });
-      if (!res.ok) throw new Error("failed");
-      setSearch((await res.json()) as SearchResult);
+      await navigator.clipboard.writeText(mint);
+      setCopied(mint);
     } catch {
-      setSearchFailed(true);
-    } finally {
-      setSearching(false);
+      setCopied(null);
     }
   }
 
-  async function choose(t: Row) {
+  async function choose(t: Pick<Row, "mint" | "symbol" | "decimals" | "priceUsd">) {
     setCheckNote("");
     const amount = needed(t);
     if (amount !== null) {
@@ -132,13 +165,9 @@ export function TokenSelector({
     onSelect?.({ mint: t.mint, symbol: t.symbol, decimals: t.decimals, priceUsd: t.priceUsd });
   }
 
-  // Dedupe: a searched token already in the portfolio is not listed twice.
   const all = data?.tokens ?? [];
   const shown = visibleTokenCount(all.length, showAll);
   const rows: Row[] = all.slice(0, shown);
-  // A searched token is always shown, even when it ranks below the visible rows.
-  const found = search?.selectable && search.token ? search.token : null;
-  if (found && !rows.some((r) => r.mint === found.mint)) rows.push(found);
   const hidden = all.length - shown;
 
   const picker = (
@@ -211,38 +240,74 @@ export function TokenSelector({
       )}
       {checkNote && <Notice tone="error">{checkNote}</Notice>}
 
-      <form
-        className="space-y-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void runSearch();
-        }}
-      >
-        <label htmlFor="mint-search" className="text-sm font-medium">
-          Search by token address
+      <div className="space-y-2">
+        <label htmlFor="token-search" className="text-sm font-medium">
+          Search by token name, symbol or address
         </label>
-        <div className="flex gap-2">
-          <input
-            id="mint-search"
-            value={mintInput}
-            onChange={(e) => setMintInput(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            className="min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm"
-          />
-          <Button type="submit" loading={searching} disabled={mintInput.trim() === ""}>
-            Search
-          </Button>
-        </div>
-      </form>
-      {searchFailed && <Notice tone="error">The search is unavailable right now. Try again shortly.</Notice>}
-      {search && !search.selectable && (
-        <Notice tone="info">
-          {search.identity?.symbol ? `${search.identity.symbol}: ` : ""}
-          {OUTCOME_TEXT[search.outcome] ?? search.reasons[0]?.message ?? "This token cannot be used."}
-        </Notice>
+        <input
+          id="token-search"
+          value={mintInput}
+          onChange={(e) => setMintInput(e.target.value)}
+          placeholder="Name, symbol or token address"
+          maxLength={64}
+          autoComplete="off"
+          spellCheck={false}
+          className="min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm"
+        />
+      </div>
+      {searchActive && searching && <p className="text-sm text-muted">Searching...</p>}
+      {searchActive && searchFailed && <Notice tone="error">The search is unavailable right now. Try again shortly.</Notice>}
+      {searchActive && search && !searching && search.results.length === 0 && (
+        <Notice tone="info">{search.notice ?? "No matching tokens were found."}</Notice>
       )}
-      {search?.selectable && search.inPortfolio && <p className="text-sm text-muted">This token is in your list.</p>}
+      {searchActive && search && search.results.length > 0 && (
+        <ul role="listbox" aria-label="Search results" className="divide-y divide-border rounded-lg border border-border">
+          {search.results.map((t) => {
+            const state = rowState(t, owedUsdcBaseUnits);
+            const active = state.selectable;
+            const reason = state.reason;
+            return (
+              <li key={t.mint} role="option" aria-selected={selected === t.mint} aria-disabled={!active} className="px-3 py-2 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={!active}
+                    aria-disabled={!active}
+                    onClick={active ? () => void choose(t) : undefined}
+                    aria-pressed={selected === t.mint}
+                    className={`flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left ${active ? "aria-pressed:bg-surface" : "cursor-default opacity-60"}`}
+                  >
+                    {t.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={t.imageUrl} alt="" width={28} height={28} className="size-7 shrink-0 rounded-full" />
+                    ) : (
+                      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-xs">
+                        {(t.symbol ?? "?").slice(0, 1)}
+                      </span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="font-semibold">{t.symbol ?? "Unknown"}</span>
+                      <span className="ml-2 break-words text-muted">{t.name ?? ""}</span>
+                      <span className="block text-xs text-muted">Price {t.priceText}</span>
+                      {reason && <span className="block text-xs text-danger">{reason}</span>}
+                      {t.frozenText && <span className="block text-xs text-muted">{t.frozenText} frozen, not spendable</span>}
+                    </span>
+                  </button>
+                  <span className={`shrink-0 text-right tabular-nums ${active ? "" : "opacity-60"}`}>
+                    <span className="block">
+                      {t.spendableText} {t.symbol ?? ""}
+                    </span>
+                    <span className="block text-muted">{t.fiatText}</span>
+                  </span>
+                </div>
+                <button type="button" onClick={() => void copyMint(t.mint)} title={t.mint} aria-label={`Copy token address ${t.mint}`} className="mt-1 min-h-8 font-mono text-xs text-muted underline">
+                  {shortMint(t.mint)} {copied === t.mint ? "(copied)" : "(copy)"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
