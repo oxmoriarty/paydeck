@@ -21,6 +21,7 @@ export function AccountInvoiceCheckout({
         orderUrl: "/api/payments/order",
         target: { invoiceReference: reference },
         guest: false,
+        backHref: `/i/${reference}`,
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
         summary: "Choose an eligible token you hold. Paydeck calculates how much to send, and you review it before signing. The merchant receives USDC. Use the wallet linked to your account.",

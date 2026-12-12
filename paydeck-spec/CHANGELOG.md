@@ -1,6 +1,14 @@
 # Changelog
 
-## 2027-01-02 - Single "Review payment" button
+## 2027-01-03 - Review payment, Back, Send
+- Checkout has one "Review payment" button. There is no wallet dropdown, no per-wallet button and no wallet detection UI. The review screen has exactly two actions: "Back" (`/app/pay` for pay a user, `/i/<reference>` for invoices) and "Send".
+- Signed in: Review payment builds the order from the account's verified wallet, which the server knows, without touching a wallet. "Send" finds the wallet through Wallet Standard (`src/features/wallet/find-signer.ts`): an already authorized matching account, then a silent probe, then the first wallet's own connect prompt. The signing account must equal the verified wallet. No other wallet is substituted.
+- Guest invoice checkout: Review payment connects the first compliant wallet through the wallet's own prompt and uses its account as the payer. `guest-invoice-checkout.tsx` follows the same Review payment, Back, Send layout.
+- The wallet picker (open in app, install links, mobile return flow) shows only when no wallet can be found at the moment it is needed.
+- Unchanged: 401 handling, SOL fee check, review breakdown, no auto-resubmission, worst-case sizing and Underpaid warnings, payment verification, settlement, Jupiter and CoinGecko logic.
+- Tested: source assertions and unit tests of the signer lookup (`tests/unit/review-payment-button.test.ts`). Not exercised in a browser or with a real wallet.
+
+## 2027-01-02 - Single "Review payment" button (wallet select superseded by 2027-01-03)
 - `src/features/payments/checkout.tsx` shows one "Review payment" button instead of "Get quote with <wallet>" / "Calculate amount with <wallet>" per wallet. Invoice mode still calculates the amount automatically.
 - One detected wallet is used automatically. Several detected wallets show one "Wallet" select (44px minimum height) and the choice is kept in state; the button stays disabled until a wallet is chosen. No wallet shows the existing wallet picker.
 - Wallet match, 401 handling, SOL fee check, review breakdown and no auto-resubmission are unchanged. Not exercised in a browser (no DOM test environment).

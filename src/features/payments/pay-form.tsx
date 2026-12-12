@@ -75,6 +75,7 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD" }: { ini
           orderUrl: "/api/payments/order",
           target: { recipientReference: recipient.reference },
           guest: false,
+          backHref: "/app/pay",
           fiatEntry: true,
           defaultCurrency,
           summary: "The recipient receives USDC in their own wallet.",

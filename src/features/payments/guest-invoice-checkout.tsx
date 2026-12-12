@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
-import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectFirstWallet } from "@/features/wallet/find-signer";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import type { QuoteBreakdown } from "@/lib/payments/quote";
@@ -44,6 +45,7 @@ async function postJson(url: string, body: unknown) {
 export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }: { reference: string; usdcMint: string; owedUsdcBaseUnits: string }) {
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<"order" | "sign" | null>(null);
+  const [needWallet, setNeedWallet] = useState(false);
   const [error, setError] = useState("");
   const [order, setOrder] = useState<GuestOrder | null>(null);
   const [payment, setPayment] = useState<PaymentView | null>(null);
@@ -70,14 +72,20 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
     ? { purpose: "pay" as const, returnPath: here, context: { orderUrl, target: {}, guest: true, inputMint: usdcMint, inputAmountBaseUnits: owedUsdcBaseUnits } }
     : undefined;
 
-  async function createOrder(wallet: SolanaWallet) {
+  async function createOrder() {
     setError("");
+    setNeedWallet(false);
     setOrder(null);
     setPayment(null);
     setBusy("order");
     try {
-      const { account } = await connectWallet(wallet);
-      connected.current = { wallet, account };
+      const signer = await connectFirstWallet(listPayingWallets());
+      if (!signer) {
+        setNeedWallet(true);
+        return;
+      }
+      const { account } = signer;
+      connected.current = signer;
       const res = await postJson(orderUrl, { payerWallet: account.address, idempotencyKey: crypto.randomUUID() });
       if (!res.ok) throw new Error(res.data.message ?? "Could not prepare the payment.");
       const data = res.data as GuestOrder;
@@ -90,14 +98,6 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
     } finally {
       setBusy(null);
     }
-  }
-
-  function cancel() {
-    // Nothing unsigned is kept: the order is dropped and a new one is requested from fresh server data.
-    connected.current = null;
-    setOrder(null);
-    setPayment(null);
-    setError("");
   }
 
   const poll = useCallback(async (paymentReference: string) => {
@@ -152,18 +152,13 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
       {!order && !payment && (
         <>
           <p className="text-sm text-muted">Pay with USDC from your own Solana wallet. No account is created and your wallet is not saved.</p>
-          {wallets.length > 0 && (
-            <ul className="space-y-2">
-              {wallets.map((w) => (
-                <li key={w.name}>
-                  <Button variant="secondary" className="w-full justify-start" loading={busy === "order"} disabled={busy !== null} onClick={() => createOrder(w)}>
-                    Connect {w.name}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+          {needWallet ? (
+            <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
+          ) : (
+            <Button className="w-full" loading={busy === "order"} disabled={busy !== null} onClick={() => void createOrder()}>
+              Review payment
+            </Button>
           )}
-          <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
         </>
       )}
 
@@ -189,11 +184,11 @@ export function GuestInvoiceCheckout({ reference, usdcMint, owedUsdcBaseUnits }:
           </dl>
           <p className="text-sm text-muted">A direct USDC transfer. There is no swap. You also pay the small Solana network fee in SOL.</p>
           <div className="flex flex-wrap gap-3">
+            <a href={`/i/${reference}`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+              Back
+            </a>
             <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
-              Sign and pay
-            </Button>
-            <Button variant="secondary" disabled={busy !== null} onClick={cancel}>
-              Cancel
+              Send
             </Button>
           </div>
         </div>

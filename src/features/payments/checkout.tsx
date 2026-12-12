@@ -6,7 +6,8 @@ import { executeFailure } from "@/lib/payments/execute-failure";
 import { loginUrlFor } from "@/lib/auth/return-to";
 import { TokenSelector } from "@/features/tokens/token-selector";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
-import { connectWallet, listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString, toBaseUnits } from "@/lib/payments/amount";
 import { fiatToUsdcBaseUnits, tokenAmountForUsdc } from "@/lib/payments/estimate";
 import { invoiceReviewRows } from "@/lib/payments/invoice-review";
@@ -41,6 +42,8 @@ export type CheckoutConfig = {
   fiatEntry?: boolean;
   /** The account's saved preferred currency, the fixed currency of the amount field. */
   defaultCurrency?: "USD" | "NGN" | "EUR";
+  /** Where "Back" on the review screen goes: /app/pay for pay a user, /i/<reference> for an invoice. */
+  backHref: string;
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
 };
@@ -72,7 +75,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const currency = config.defaultCurrency ?? "USD";
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
-  const [walletName, setWalletName] = useState("");
+  const [needWallet, setNeedWallet] = useState(false);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
   const [error, setError] = useState("");
   const [sessionEnded, setSessionEnded] = useState(false);
@@ -82,8 +85,6 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const executeKey = useRef<string>("");
   const polling = useRef(false);
   const [here, setHere] = useState<string | null>(null);
-
-  const chosenWallet = wallets.length === 1 ? wallets[0] : (wallets.find((w) => w.name === walletName) ?? null);
 
   const refresh = useCallback(() => setWallets(listPayingWallets()), []);
   useEffect(() => {
@@ -139,8 +140,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         }
       : undefined;
 
-  async function getQuote(wallet: SolanaWallet) {
+  async function getQuote() {
     setError("");
+    setNeedWallet(false);
     setOrder(null);
     setPayment(null);
     if (!token || token.decimals === null) return setError("Choose a token first.");
@@ -149,11 +151,22 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     if (!invoiceMode && base === null) return setError(`Enter an amount with at most ${token.decimals} decimal places.`);
     setBusy("quote");
     try {
-      const { account } = await connectWallet(wallet);
-      connected.current = { wallet, account };
+      // Signed in: the server knows the verified wallet, so nothing is asked of the wallet yet.
+      // Guest: the payer is whatever wallet connects, through the wallet's own prompt.
+      let guestPayer: string | null = null;
+      connected.current = null;
+      if (config.guest) {
+        const signer = await connectFirstWallet(listPayingWallets());
+        if (!signer) {
+          setNeedWallet(true);
+          return;
+        }
+        connected.current = signer;
+        guestPayer = signer.account.address;
+      }
       const res = await postJson(config.orderUrl, {
         ...config.target,
-        ...(config.guest ? { payerWallet: account.address } : {}),
+        ...(guestPayer ? { payerWallet: guestPayer } : {}),
         inputMint: token.mint,
         ...(base === null ? {} : { inputAmountBaseUnits: base.toString() }),
         idempotencyKey: crypto.randomUUID(),
@@ -169,9 +182,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         throw new Error(`${reason ?? res.data.message ?? "Could not get a quote."}${extra}`);
       }
       const data = res.data as OrderPayload;
-      if (!config.guest && account.address !== data.payerWallet) {
-        throw new Error("Connect the wallet linked to your Paydeck account to pay.");
-      }
+      if (guestPayer && guestPayer !== data.payerWallet) throw new Error("The wallet did not match. Try again.");
       executeKey.current = crypto.randomUUID();
       setOrder(data);
       setPayment(data.payment);
@@ -201,10 +212,23 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   }, []);
 
   async function signAndPay() {
-    if (!order?.transaction || !order.requestId || !connected.current) return;
+    if (!order?.transaction || !order.requestId) return;
     setError("");
+    setNeedWallet(false);
     setBusy("sign");
     try {
+      if (!connected.current) {
+        // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
+        connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
+        if (!connected.current) {
+          setNeedWallet(true);
+          return;
+        }
+      }
+      if (connected.current.account.address !== order.payerWallet) {
+        connected.current = null;
+        throw new Error(WRONG_WALLET_MESSAGE);
+      }
       const signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       const res = await postJson("/api/payments/execute", {
         reference: order.payment.reference,
@@ -280,31 +304,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               Use suggested amount: {suggestedText} {token?.symbol ?? ""}
             </Button>
           )}
-          {wallets.length === 0 ? (
+          {needWallet ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
-            <div className="space-y-3">
-              {wallets.length > 1 && (
-                <div>
-                  <label htmlFor="pay-wallet" className="block text-sm font-medium">Wallet</label>
-                  <select
-                    id="pay-wallet"
-                    className="mt-1 min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm"
-                    value={chosenWallet?.name ?? ""}
-                    disabled={busy !== null}
-                    onChange={(e) => setWalletName(e.target.value)}
-                  >
-                    <option value="" disabled>Choose a wallet</option>
-                    {wallets.map((w) => (
-                      <option key={w.name} value={w.name}>{w.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <Button className="w-full" loading={busy === "quote"} disabled={busy !== null || !chosenWallet} onClick={() => chosenWallet && getQuote(chosenWallet)}>
-                Review payment
-              </Button>
-            </div>
+            <Button className="w-full" loading={busy === "quote"} disabled={busy !== null} onClick={() => void getQuote()}>
+              Review payment
+            </Button>
           )}
         </>
       )}
@@ -385,9 +390,18 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             )}
           </details>
           )}
-          <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
-            Sign and pay
-          </Button>
+          {needWallet ? (
+            <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              <a href={config.backHref} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+                Back
+              </a>
+              <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
+                Send
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

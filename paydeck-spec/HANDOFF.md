@@ -113,9 +113,9 @@ For each handoff, record:
 4. Run the Mainnet test procedure below and record it under "Mainnet evidence record".
 
 **Mainnet test procedure (pending user action, run once per wallet type, desktop first)**
-1. Sign in as the payer, open `/app/pay`, select SOL (or an eligible token), enter an amount worth under 1 USD, enter the recipient username, connect the payer's verified wallet, press "Review payment".
+1. Sign in as the payer, open `/app/pay`, select SOL (or an eligible token), enter an amount worth under 1 USD, enter the recipient username, press "Review payment" (no wallet is asked for yet).
 2. Before signing, record: expected USDC, minimum after slippage, price impact, fee, route, whether the recipient USDC account exists, and the SOL cost shown. Check the recipient ATA on a block explorer first so the "exists" or "new, rent" label can be compared.
-3. Press "Sign and pay" and approve in the wallet. Record whether the wallet accepted the transaction unchanged (the server refuses it with `order_binding` if the wallet rewrote the message).
+3. Press "Send" and approve in the wallet (it must be the payer's verified wallet). Record whether the wallet accepted the transaction unchanged (the server refuses it with `order_binding` if the wallet rewrote the message).
 4. Watch the status move to `confirming` and then `confirmed`. The UI must show "confirmed" only after finalization.
 5. Independently on a block explorer, confirm: signature, finalized, USDC received by the recipient's ATA, amount, payer SOL and token change, and whether an ATA was created and who paid its rent. Compare with the Paydeck-reported received amount (it must equal the on-chain post minus pre balance).
 6. Repeat once with a recipient who has no USDC ATA (ATA creation and rent behavior), once for an RFQ route if the router is `jupiterz` (co-signed transaction, signature recovery), and once where you let the quote expire before signing (expect `order_expired`).
