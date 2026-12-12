@@ -213,6 +213,8 @@ export interface SearchRow {
   symbol: string | null;
   name: string | null;
   imageUrl: string | null;
+  /** CoinGecko coin id, used only to link to the coin page. Null when unknown. */
+  coingeckoId: string | null;
   decimals: number;
   /** True when the wallet has a spendable balance. */
   held: boolean;
@@ -464,6 +466,7 @@ export class PortfolioService {
         symbol: snap.symbol ?? c.symbol,
         name: snap.name ?? c.name,
         imageUrl: snap.imageUrl ?? c.imageUrl,
+        coingeckoId: snap.coingeckoId ?? c.coingeckoId,
         decimals,
         held: spendable > 0n,
         spendableBaseUnits: spendable.toString(),

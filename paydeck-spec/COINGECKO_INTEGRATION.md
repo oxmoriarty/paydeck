@@ -111,6 +111,11 @@ Verify exact endpoints, parameters, plan availability, and terms against current
 - **Cost and limits:** one search call per request, plus the existing batch price calls (one price call, one identity call). Credit cost per call and the plan rate limit are NOT verified; the docs describe paid plan limits as plan dependent (https://docs.coingecko.com/docs/common-errors-rate-limit). Every request counts toward the limit, including errors. The app bounds use with a 350 ms debounce, a two character minimum, aborted stale requests, and per user and per address rate limits.
 - **Not verified live:** no CoinGecko credentials were available in the sandbox. The response shape follows the documented OpenAPI example, and behavior with a real Pro key (result quality, credit use, rate limit headers) is unverified.
 
+## Attribution and token page links (2027-01-09)
+- Search result rows (not the wallet holdings list) link to the token's page. With a valid CoinGecko coin id (`^[a-z0-9]+(-[a-z0-9]+)*$`) the link is `https://www.coingecko.com/en/coins/<id>`. Otherwise, for a valid base58 Solana mint, it is `https://www.geckoterminal.com/solana/tokens/<mint>`. Both carry `?utm_source=paydeck&utm_medium=referral`. Builder: `tokenPageLink` in `src/lib/market/token-links.ts`.
+- The GeckoTerminal URL pattern could not be confirmed from the site (403 from the sandbox). The Wayback Machine lists `geckoterminal.com/solana/tokens/<mint>` URLs and returned a redirect (307), not a 404, for the BONK mint. Re-check in a browser.
+- Logos are the unmodified official symbols from the CoinGecko brand kit (https://brand.coingecko.com/resources/brand-kit), served from `/brand/` (see `public/brand/README.md`). Attribution is kept minimal and implies no partnership or endorsement (https://brand.coingecko.com/resources/attribution-guide). Logos are never hotlinked.
+
 ## Portfolio batch pricing (decision 5)
 
 The wallet portfolio prices tokens in batches, not one request per mint:

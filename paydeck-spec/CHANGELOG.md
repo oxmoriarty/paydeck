@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-09 - CoinGecko / GeckoTerminal link on token search results
+- Each search result (not the wallet holdings list) shows a small official CoinGecko logo to the right of the copyable short mint, linking to `https://www.coingecko.com/en/coins/<coingeckoId>`. Without a valid coin id it shows the GeckoTerminal logo linking to `https://www.geckoterminal.com/solana/tokens/<mint>`. Ids and mints are validated and encoded; with neither valid, no logo is shown. Links carry `utm_source=paydeck&utm_medium=referral`, open in a new tab with `rel="noopener noreferrer"`, and have a 44px hit area.
+- The link and the copy button are outside the selectable row button, so clicking them never selects a token (also on inactive rows). The search row now carries `coingeckoId` (already known server side).
+- Official symbol SVGs from the CoinGecko brand kit added unmodified under `public/brand/` (source and date in `public/brand/README.md`). If an image fails to load, a text link is shown.
+- GeckoTerminal URL pattern not confirmed from the live site (see COINGECKO_INTEGRATION.md). Unchanged: search logic, eligibility, payment, Jupiter, CoinGecko API calls. Tests: `tests/unit/token-links.test.ts`. Not verified in a browser.
+
 ## 2027-01-08 - "Enter an amount first." hint on the token pill
 - Normal Pay: pressing the token pill while the amount is empty or not above zero shows "Enter an amount first." directly under the Amount box for 2.5 seconds, and focus moves to the amount input. Pressing again restarts the timer. The pill never opens the modal in that state.
 - The pill is now an enabled button with `aria-disabled="true"` (still dimmed) instead of a native disabled button, so it receives clicks and keyboard activation. The hint sits in an `aria-live="polite"` region. The timer is cleared on unmount.

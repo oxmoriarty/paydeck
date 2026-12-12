@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button, Notice } from "@/components/ui";
 import { requiredTokenUnits, type PillToken } from "@/lib/payments/amount-box";
 import { TokenLogo } from "@/features/tokens/token-logo";
+import { TokenPageLink } from "@/features/tokens/token-page-link";
 import { rowState } from "@/lib/payments/token-row-state";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 import { usePortfolio, type PortfolioState, type Row } from "@/features/tokens/use-portfolio";
@@ -16,6 +17,7 @@ type SearchRow = {
   symbol: string | null;
   name: string | null;
   imageUrl: string | null;
+  coingeckoId: string | null;
   decimals: number;
   held: boolean;
   spendableBaseUnits: string;
@@ -211,9 +213,12 @@ export function TokenSelector({
                     <span className="block text-muted">{t.fiatText}</span>
                   </span>
                 </div>
-                <button type="button" onClick={() => void copyMint(t.mint)} title={t.mint} aria-label={`Copy token address ${t.mint}`} className="mt-1 min-h-8 font-mono text-xs text-muted underline">
-                  {shortMint(t.mint)} {copied === t.mint ? "(copied)" : "(copy)"}
-                </button>
+                <div className="mt-1 flex items-center gap-1">
+                  <button type="button" onClick={() => void copyMint(t.mint)} title={t.mint} aria-label={`Copy token address ${t.mint}`} className="min-h-8 font-mono text-xs text-muted underline">
+                    {shortMint(t.mint)} {copied === t.mint ? "(copied)" : "(copy)"}
+                  </button>
+                  <TokenPageLink coingeckoId={t.coingeckoId} mint={t.mint} symbol={t.symbol} />
+                </div>
               </li>
             );
           })}
