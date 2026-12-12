@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Button, Notice } from "@/components/ui";
 import { tokenAmountForUsdc } from "@/lib/payments/estimate";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 
 type Fiat = "NGN" | "USD" | "EUR";
-const CURRENCIES: Fiat[] = ["NGN", "USD", "EUR"];
 
 type Reason = { code: string; message: string };
 type Row = {
@@ -52,14 +52,16 @@ const OUTCOME_TEXT: Record<string, string> = {
  * (liquidity, volume, route, price impact, settlement) runs server side when the order is created.
  */
 export function TokenSelector({
+  currency,
   onSelect,
   owedUsdcBaseUnits,
 }: {
+  /** The account's preferred currency, read on the server. It is changed only in Settings. */
+  currency: Fiat;
   onSelect?: (token: SelectedToken) => void;
   /** USDC base units owed. Used to disable tokens whose balance clearly cannot cover it (an estimate; the server decides). */
   owedUsdcBaseUnits?: string;
 }) {
-  const [currency, setCurrency] = useState<Fiat | "">("");
   const [data, setData] = useState<Portfolio | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -71,21 +73,6 @@ export function TokenSelector({
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
-    // The account's preferred currency is the source of truth (stored in the database, not the browser).
-    let live = true;
-    fetch("/api/account/preferences", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ currency?: string }>) : Promise.reject(new Error("failed"))))
-      .then((d) => {
-        if (live && d.currency && (CURRENCIES as string[]).includes(d.currency)) setCurrency(d.currency as Fiat);
-      })
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!currency) return;
     let live = true;
     fetch(`/api/tokens?currency=${currency}`, { cache: "no-store" })
       .then((r) => (r.ok ? (r.json() as Promise<Portfolio>) : Promise.reject(new Error("failed"))))
@@ -100,28 +87,12 @@ export function TokenSelector({
     };
   }, [currency]);
 
-  const chooseCurrency = (value: string) => {
-    if (!(CURRENCIES as string[]).includes(value)) return;
-    void fetch("/api/account/preferences", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ currency: value }),
-    }).catch(() => undefined);
-    setData(null);
-    setFailed(false);
-    setSearch(null);
-    setSelected(null);
-    setShowAll(false);
-    setCurrency(value as Fiat);
-  };
-
   const needed = useCallback(
     (t: Row): bigint | null => (owedUsdcBaseUnits ? tokenAmountForUsdc(BigInt(owedUsdcBaseUnits), t.priceUsd, t.decimals) : null),
     [owedUsdcBaseUnits],
   );
 
   async function runSearch() {
-    if (!currency) return;
     setSearching(true);
     setSearch(null);
     setSearchFailed(false);
@@ -171,22 +142,11 @@ export function TokenSelector({
   const hidden = all.length - shown;
 
   const picker = (
-    <div className="space-y-1.5">
-      <label htmlFor="pref-currency" className="text-sm font-medium">
-        Show values in
-      </label>
-      <select id="pref-currency" className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm" value={currency} onChange={(e) => chooseCurrency(e.target.value)}>
-        <option value="">Choose a currency</option>
-        {CURRENCIES.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
-    </div>
+    <p className="text-sm text-muted">
+      Values shown in {currency}. Change this in <Link href="/app/settings" className="underline">Settings</Link>.
+    </p>
   );
 
-  if (!currency) return <div className="space-y-3">{picker}</div>;
   if (failed) return <div className="space-y-3">{picker}<Notice tone="error">Your tokens are unavailable right now. Try again shortly.</Notice></div>;
   if (!data) return <div className="space-y-3">{picker}<p className="text-sm text-muted">Loading your tokens...</p></div>;
 

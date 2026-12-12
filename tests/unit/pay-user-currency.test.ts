@@ -20,6 +20,16 @@ describe("pay a user uses the saved preferred currency", () => {
   it("the order request body carries no currency from the client", () => {
     expect(read("src/features/payments/checkout.tsx")).not.toMatch(/currency\s*[:,]\s*currency|JSON\.stringify\(\{[^}]*currency/);
   });
+  it("the token selector has no currency selector and takes the currency from the server", () => {
+    const src = read("src/features/tokens/token-selector.tsx");
+    expect(src).not.toContain("<select");
+    expect(src).not.toContain("Show values in");
+    expect(src).not.toContain("Choose a currency");
+    expect(src).not.toMatch(/setCurrency|chooseCurrency|api\/account\/preferences/);
+    expect(src).toContain("/app/settings");
+    expect(read("src/app/app/tokens/page.tsx")).toContain("preferredCurrency(user.id)");
+    expect(read("src/features/payments/checkout.tsx")).toContain("<TokenSelector currency={currency}");
+  });
   it("the settings page keeps its selector", () => {
     expect(read("src/features/account/currency-preference.tsx")).toContain("select");
   });

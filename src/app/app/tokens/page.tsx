@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { TokenSelector } from "@/features/tokens/token-selector";
+import { preferredCurrency } from "@/server/account";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
 
@@ -17,7 +18,7 @@ export default async function TokensPage() {
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay with</h1>
-        <TokenSelector />
+        <TokenSelector currency={await preferredCurrency(user.id)} />
       </Card>
     </PageShell>
   );

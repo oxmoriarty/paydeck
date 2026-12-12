@@ -243,7 +243,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>
-          <TokenSelector onSelect={(t) => setToken(t)} owedUsdcBaseUnits={config.minimumUsdcBaseUnits ?? config.owedUsdcBaseUnits} />
+          <TokenSelector currency={currency} onSelect={(t) => setToken(t)} owedUsdcBaseUnits={config.minimumUsdcBaseUnits ?? config.owedUsdcBaseUnits} />
           {invoiceMode && config.owedUsdcBaseUnits && config.minimumUsdcBaseUnits && (
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <dt className="text-muted">Invoice amount</dt>

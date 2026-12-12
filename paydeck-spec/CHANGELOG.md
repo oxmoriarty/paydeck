@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 - Token selector no longer offers a currency choice
+- Removed the "Show values in" / "Choose a currency" selector from `src/features/tokens/token-selector.tsx`. It is still visible on the Pay page (inside the checkout) and on `/app/tokens`.
+- `TokenSelector` now takes a `currency` prop. Checkout passes the account's saved currency; `src/app/app/tokens/page.tsx` reads `preferredCurrency(user.id)` on the server. The component shows "Values shown in USD. Change this in Settings." with a link to `/app/settings`, and no longer reads or writes `/api/account/preferences`.
+- `/api/tokens` and `/api/tokens/search` still validate the currency. Settings selector and invoice creation currency are unchanged.
+- Tests: `tests/unit/pay-user-currency.test.ts`.
+
 ## 2026-12-31 - Pay a user uses the saved preferred currency
 - Removed the currency selector from the signed in pay-a-user page. The amount entry, fiat estimate and quote use the account's saved preferred currency (read server side in `src/app/app/pay/page.tsx`). It is changed only in settings.
 - The settings selector, invoice checkout and other pages are unchanged. The order API takes no currency from the client; the `currency` query and body fields on the token routes stay validated against NGN, USD and EUR.
