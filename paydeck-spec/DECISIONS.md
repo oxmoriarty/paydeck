@@ -196,7 +196,7 @@ Payment reconciliation and wallet recovery completion are separate jobs, routes 
 ## D-20: Portfolio from the wallet, valued by CoinGecko; visibility separate from eligibility (2026-12-29)
 - **Choice:** token choices come from the wallet's own accounts (RPC), then CoinGecko identifies and values each mint. No discovery or popular token list. Listed means spendable > 0 and a positive reliable value in the user's currency; paying is decided per payment.
 - **Why:** avoids showing tokens the user cannot pay with, avoids hardcoded lists, and keeps provider roles clean (CoinGecko market data, RPC chain data, Jupiter routing only).
-- **Currency:** no profile preference exists, so the caller passes `currency` (NGN, USD, EUR) and the UI asks. A stored preference would need a migration and is left for later.
+- **Currency:** the account's preferred currency is the default; the caller may pass `currency` (NGN, USD, EUR) to override. Superseded by D-23 (the original text said no stored preference existed).
 - **Transfer fee:** conditional acceptance with conservative net output scaling, documented as unverified live.
 
 ## D-21: Invoice input is calculated by a bounded ExactIn requote (2026-12-29)
@@ -209,3 +209,52 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Accepted payloads:** only `https://<app origin>/i/<invoice reference>` and `/u/<username>` (and, for manual entry only, a bare invoice reference or username). Query strings, fragments, credentials, other origins, other schemes, percent escapes, dot segments and non-ASCII are rejected. The payload yields a reference or username and nothing else. Nothing is auto-opened.
 - **Routing:** invoice goes to `/i/<reference>` (authenticated: full checkout, signed out: guest USDC or login/signup returning to the invoice). Personal goes to `/app/pay?to=<username>` when signed in, else `/login?next=...` through `return-to.ts`. A personal code is never treated as a guest invoice. Expired, cancelled, paid, unknown and duplicate invoices are decided by the backend on `/i/<reference>` (uniform unavailable page).
 - **Camera policy:** `Permissions-Policy: camera=(self)` (was `camera=()`), CSP `media-src 'self' blob:`. No worker or WASM directives.
+
+## D-23: Preferred currency is stored on the account (2026-12-30)
+- **Choice:** `profiles.preferred_currency` (NGN, USD or EUR, default USD for every account). It is read and written only through service role functions `get_preferred_currency` and `set_preferred_currency` (the column is not in the authenticated update grant), exposed as `GET` and `PATCH /api/account/preferences` and a selector in settings. The browser `localStorage` copy was removed.
+- **Where it applies:** the default invoice currency, the Normal Pay amount field, token portfolio and search values, the dashboard received total, sales totals and activity. USDC amounts stay exact and primary. Values in the preferred currency are labelled estimates, never settlement amounts.
+- **Why:** one value per person across devices, and the server can price and format without a client parameter. The allowed list mirrors `FIAT` in `src/lib/market/fx.ts`; a test keeps SQL and TypeScript in step. Migration `20261230000000_preferred_currency.sql`.
+- **Rejected:** keeping it in the browser (differs per device, unavailable to server rendered pages).
+
+## D-24: Signed in payers pay USDC directly, no swap (2026-12-30)
+- **Choice:** when a signed in payer picks USDC for a username payment or an invoice, Paydeck builds the same direct SPL `TransferChecked` that guests use (`src/lib/payments/direct-usdc.ts`, router `direct_usdc`). No Jupiter, no market, route, liquidity or price impact check. An invoice is paid in full (the invoice USDC amount, not the lower minimum).
+- **Why:** USDC to USDC needs no route, and a swap would add fee and risk for nothing. Verification, idempotency and finality are unchanged: the finalized transaction is still verified independently before anything is marked paid.
+- **Eligibility:** `/api/tokens/eligibility` answers USDC with a balance check only.
+
+## D-25: Swap underpayment protection by worst case sizing (2026-12-30)
+- **Choice:** an invoice swap is sized so that the worst case output after slippage still meets the invoice minimum, not the quoted `outAmount`. Worst case is the lower of Jupiter's `otherAmountThreshold` and `outAmount - ceil(outAmount * slippageBps / 10000)`. If neither is present the order is refused (`422 quote_unprotected`).
+- **Why:** D-21 judged sufficiency on the quote, so a fill at the slippage threshold could still be Underpaid. Sizing on the worst case closes that gap at the cost of a slightly larger input (the surplus is overpayment, which settles as Paid with the excess recorded).
+- **Unchanged:** at most 4 quotes and a 25 second budget; no ExactOut emulation.
+- **Not verified:** live Jupiter responses (field presence and values).
+
+## D-26: Token-2022 transfer fee tokens, flag `TOKEN_2022_TRANSFER_FEE_SUPPORT`, default OFF (2026-12-30)
+- **Choice:** one server setting, `TOKEN_2022_TRANSFER_FEE_SUPPORT` (`true` or `false`, unset or empty means off, anything else is a configuration error). Off: a token with a `transferFeeConfig` is rejected as unsupported everywhere (portfolio, search, eligibility, order creation). On: the fee is read from the mint and added on top of the amount sent so the intended amount reaches the swap. Plain pay uses the gross amount for the net; invoices size the gross amount in the quote loop with the output scaled by `(gross - fee) / gross`. The fee is shown as a separate row.
+- **Epoch handling:** the higher of the old and new schedule, with the maximum fee cap, when the schedule changes within one epoch.
+- **Why default off:** it is not known whether Jupiter's quote already includes the transfer fee. The add-on is conservative either way (the payer may overpay by the fee if the quote already includes it), but it must be confirmed live before it is offered.
+- **Required live step:** MAINNET_ACCEPTANCE.md, step on a real transfer fee token. Enable the flag only after it passes. If the quote already includes the fee, the add-on must be skipped for that token. A code follow-up is needed for that skip, because only the single flag exists and there is no per token switch.
+
+## D-27: Portfolio pricing in batches, top 50, 300 mint ceiling, no cache (2026-12-30)
+- **Choice:** the portfolio prices mints in batches: `token_price` up to 100 addresses per call, `tokens/multi` up to 50 per call (identity only for mints that need it). At most 300 mints are priced per load. Tokens are ranked by fiat value, the top 50 are shown and the rest sit behind "show more". Mint address search is per mint and still finds any token.
+- **No cache:** no new portfolio price cache was added. Payment checks fetch fresh data, so a cache would not shorten them.
+- **Why:** one request per mint does not scale to wallets with many token accounts and burns the CoinGecko quota. Limits are from the CoinGecko docs; credit accounting for multi address calls is not verified.
+
+## D-28: Public invoice payment-order rate limit (2026-12-30)
+- **Choice:** `POST /api/public/invoices/:reference/payment-order` is limited per caller (trusted IP hash, and the payer wallet when sent) and per invoice, in the shared Postgres store, in 60 second fixed windows. Defaults 10 per caller and 120 per invoice per minute; env `PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN` and `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN` (integer 1 to 10000, invalid values use the default, never unlimited). A denied request gets `429` with `Retry-After`.
+- **Only requests that pass the cheap pre-checks count.** Unknown, expired, cancelled and paid invoices and invalid bodies are rejected before counting and only touch a separate generous flood bucket (60 per IP per minute), so they cannot use up a real payer's allowance. The IP bucket is skipped when no trusted IP is known.
+- **Why:** the guest order path reads the chain over RPC. The limit protects the RPC quota and stops one invoice link from being used to hammer it.
+
+## D-29: Execute returns 401 when there are no credentials (2026-12-30)
+- **Choice:** `POST /api/payments/execute` answers `401` before any lookup when the request has no session and no guest proof. The guest proof is the `guestWallet` body field (wallet address string). Credentials that are present but do not match the payment get the uniform `404` from the service, so existence of a payment reference is never revealed to a caller who proved nothing.
+- **Also:** the replace wallet stash in the browser is bound to the signed in user (`ownerId`), so another account on the same browser cannot reuse it.
+
+## D-30: SOL network fee check before a direct USDC payment (2026-12-30)
+- **Choice:** before returning a direct USDC transaction, the server requires the payer SOL balance to cover the network fee (`getFeeForMessage`) plus the rent of any recipient token account that must be created (`getMinimumBalanceForRentExemption(165)`) plus a safety margin of 10,000 lamports. Short: `422 insufficient_sol` with the message "You need about X SOL for network fees. Add SOL to your wallet and try again." A swap order maps Jupiter's own insufficient SOL error code to the same `insufficient_sol`.
+- **Why:** a transaction that cannot pay its fee fails after signing and leaves the payer guessing. This is a quote time check, not a guarantee.
+
+## D-31: Landing page scanner removed (2026-12-30)
+- **Choice:** the public landing page has no scanner and requests no camera. Signed out visitors scan an invoice QR with the phone's own camera app, which opens `/i/<reference>`. The in-app scanner stays on the account home and `/app/pay`. A signed in visitor who opens the login page is forwarded to the app.
+- **Why:** the landing page should not carry camera code or ask for camera access, and an invoice scan always ends on the invoice page anyway. Amends D-22 (which mounted the scanner on `/`).
+
+## D-32: Payment Request removal migration: duplicate stop, unconfirmed attempts deleted, edited in place (2026-12-30)
+- **Choice:** `20261229000000_remove_payment_requests.sql` first checks that no invoice has more than one confirmed payment and stops with error `23505` listing the invoice references if one does, with nothing changed. It then deletes the removed requests and the unconfirmed, unrefunded, not admin reviewed payment attempts that belonged to them (with their events), and keeps every other payment (confirmed, refunded or reviewed ones only lose the request reference). Payment records are never deleted or rewritten to resolve a duplicate: a person reviews them.
+- **Edited in place, not a new migration.** The file had not been applied to any hosted environment, so the checks and the delete were added to the same file instead of adding a third file. Consequence: any database where the earlier version already ran must NOT re-run it (see SUPABASE_RUNBOOK.md for how to verify). Preferred currency is a separate new file, `20261230000000_preferred_currency.sql`, applied after it.

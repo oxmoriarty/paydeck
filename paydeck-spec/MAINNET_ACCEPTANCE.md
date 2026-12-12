@@ -108,6 +108,11 @@ Fill in with `Pass`, `Fail` or `Not tested`, the date, the wallet version and th
 | Scheduled reconciliation endpoint | Not tested |
 | Admin Review decision | Not tested |
 | Refund (full and partial) | Not tested |
+| M. USDC direct payment by a signed in user | Not tested |
+| N. SOL shortfall block | Not tested |
+| O. Preferred currency estimate | Not tested |
+| P. Public order rate limit | Not tested |
+| Q. Transfer fee token (flag stays OFF until this passes) | Not tested |
 
 ## Fixture capture for the run
 
@@ -117,7 +122,42 @@ Public historical Jupiter transactions in `tests/fixtures/jupiter-mainnet/public
 
 Record in HANDOFF.md: date, operator, app version (commit), each signature, and each result. A failure is a defect: open it, do not mark the item as passed, and do not hide it.
 
+## M. USDC direct payment by a signed in user
+
+1. Sign in as a payer whose wallet holds USDC and a little SOL. Pay a username with a small USDC amount, then pay a published invoice in USDC.
+2. Expected: no swap quote, no route or price impact rows, and the order is a direct USDC transfer to the recipient. For an invoice the amount is the full invoice USDC amount, not the lower minimum.
+3. Sign. Confirm the status moves Awaiting signature, Submitted, Confirming, Paid only after finalized verification. Compare the received USDC with the explorer. Record the signature.
+4. Expected: no Jupiter `/order` or `/execute` call is made for this payment (check the server logs for the absence of calls).
+
+## N. SOL shortfall block
+
+1. Use a payer wallet with USDC but with less SOL than a transfer needs (network fee plus any recipient token account rent plus the 10,000 lamport margin). Start a USDC payment.
+2. Expected: no transaction is returned and the payer sees "You need about X SOL for network fees. Add SOL to your wallet and try again." Nothing is sent. Add SOL and retry: the order is created.
+3. Do the same for a swap payment with a wallet short of SOL. Expected: a refusal with `insufficient_sol` ("Your wallet does not have enough SOL for network fees.").
+
+## O. Preferred currency estimate
+
+1. In settings, change the preferred currency to NGN, then EUR, then USD. Reload on a second device signed in to the same account.
+2. Expected: the choice persists across devices. The portfolio, Pay amount field, dashboard received total, sales totals and activity use that currency. USDC amounts stay exact and primary. Fiat values are labelled estimates. Compare one value with an independent rate source and record the difference.
+
+## P. Public order rate limit
+
+1. Against a published test invoice, request the guest payment order more than the per caller limit (default 10 per minute) from one network address using the app, not a load tool. Expected: `429` with a `Retry-After` header, and the page shows a try again message. Wait for the window and confirm a new order works.
+2. Request an unknown or cancelled invoice reference repeatedly. Expected: the same unavailable answer as before, and it does not use up the allowance of a real payer on the same address (see D-28).
+3. Do not use this step to stress the production RPC. Stop after the first `429`.
+
+## Q. Token-2022 transfer fee token (live, owner only)
+
+The setting `TOKEN_2022_TRANSFER_FEE_SUPPORT` is `false` by default and must stay `false` for every other step above. Whether Jupiter's quote already includes a Token-2022 transfer fee is not known (D-26).
+
+1. Pick a real Token-2022 token with a `transferFeeConfig` that you hold in the test wallet, with a visible market on CoinGecko and a Jupiter route. Confirm first with the flag OFF that the token is shown as unsupported and cannot be paid.
+2. Set `TOKEN_2022_TRANSFER_FEE_SUPPORT=true` on the test deployment only. Make one small payment (value about 1 USDC) with that token to a username or an invoice.
+3. From the explorer compare: the amount that left the payer, the fee withheld by the token program, the amount the swap received, and the USDC the recipient got. Compare with the Jupiter quote `inAmount` and `outAmount` for the order (server logs, no secrets).
+4. Decide: if the quote already accounts for the fee, Paydeck's added fee makes the payer pay the fee twice. In that case do NOT enable the flag for that token. A code follow-up is needed to skip the add-on for such tokens, because only the single flag exists and there is no per token switch. If the quote did not include the fee and the recipient got at least the expected USDC, the step passes.
+5. Enable the flag on production only after this step passes and is recorded in HANDOFF.md. Otherwise leave it `false`.
+
 ## L. QR scanner (device check, not part of the Mainnet proof)
 
 1. On an HTTPS deployment scan an invoice QR and a receive QR with the in-app scanner on a phone and a desktop with a webcam, signed in and signed out. Expected: invoice opens `/i/<reference>`; personal signed in opens Pay, signed out goes to login and then Pay.
-2. Scan an external URL QR. Expected: rejected, not opened. Deny the camera: paste fallback works. Close the panel: camera indicator off. Record browser, OS and result. Untested.
+2. The public landing page has no scanner and must not request the camera. Confirm no camera prompt appears on `/`. A signed in visitor who opens `/login` is forwarded to the app.
+3. Scan an external URL QR. Expected: rejected, not opened. Deny the camera: paste fallback works. Close the panel: camera indicator off. Record browser, OS and result. Untested.

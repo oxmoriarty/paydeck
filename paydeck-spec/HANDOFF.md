@@ -549,7 +549,7 @@ Also check on each device: the return page URL has no `data`, `nonce` or `pd_flo
 **Done in code (doubles only):** wallet portfolio (RPC accounts for both token programs, per mint aggregation, CoinGecko valuation in NGN, USD or EUR), mint address search with explicit outcomes, per payment eligibility with balance, frozen, settlement, liquidity, volume, impact, freshness and Token-2022 rules, server recheck at order creation, shared threshold config, logo allowlist (CSP updated).
 **Removed:** the CoinGecko "top pools" token list (`listTokens`, `topSolanaPools`, `snapshotsFromPools`). The selector no longer shows tokens the wallet does not hold.
 **Behavior changes to know:** `GET /api/tokens` now needs `?currency=`. Transfer fee tokens are no longer always rejected: they pass only with a readable fee config and a known settlement minimum, and username payments (no minimum) still reject them. Payment time market refresh now accepts a cached snapshot only within 2 min (was 5 min).
-**Gaps:** no stored currency preference (browser localStorage only); wallets with more than 100 mints are only partly priced; CoinGecko `image_url` on pools `included` tokens and live RPC response shapes are not verified; transfer fee routing is unverified on a live route.
+**Gaps (superseded by the approved decisions handoff below):** no stored currency preference; wallets with more than 100 mints are only partly priced; CoinGecko `image_url` on pools `included` tokens and live RPC response shapes are not verified; transfer fee routing is unverified on a live route.
 
 ## Checkpoint 4 handoff (automatic invoice input calculation)
 **Done in code (doubles only):** invoice orders for signed in payers calculate the input on the server: fresh CoinGecko estimate, ExactIn `/order`, compare expected USDC with the invoice minimum, requote from the shortfall ratio (max 4 quotes, 25 s budget), stop on insufficient balance, never return an insufficient order, revalidate at execute (`order_insufficient`). Review shows invoice amount, minimum, token, balance, calculated input, expected output, price impact, swap fee, platform fee and mint, slippage, network fee, ATA rent (RPC) and total cost as separate rows.
@@ -572,4 +572,16 @@ Code: `src/lib/qr/parse.ts`, `src/lib/qr/scanner-controller.ts`, `src/features/s
 | Phantom desktop and mobile, Solflare desktop and mobile | no | no | no | NOT VERIFIED (no wallets or devices) |
 | Env and bundle boundary | yes (`tests/unit/env-boundary.test.ts`) | no | no | deployed bundle |
 
-**Remaining issues:** invoice stored status code stays `open` and is shown as Awaiting Payment (D-18); no stored preferred currency (API takes a currency parameter, the UI remembers it in localStorage); wallets with more than 100 mints are partly priced; `config:check` live checks are blocked without credentials (exit 1 is expected here).
+**Remaining issues:** invoice stored status code stays `open` and is shown as Awaiting Payment (D-18); the preferred currency is now stored on the account (D-23, see the approved decisions handoff below); wallets with more than 300 mints are partly priced; `config:check` live checks are blocked without credentials (exit 1 is expected here).
+
+## Approved decisions phase handoff (2026-12-30, branch `product-model-consolidation`)
+Decisions D-23 to D-32 in DECISIONS.md. Done in code (doubles, PGlite and local PostgreSQL only):
+- Preferred currency on the account (`20261230000000_preferred_currency.sql`, `GET` and `PATCH /api/account/preferences`, settings selector) and its use across the app; browser currency storage removed.
+- Direct USDC for signed in payers, SOL network fee check, swap sizing from the worst case output, Token-2022 transfer fee tokens behind `TOKEN_2022_TRANSFER_FEE_SUPPORT` (default off).
+- Portfolio batching (top 50 shown, 300 mint ceiling, no cache), public invoice payment-order rate limit (`PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN`, `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN`), execute `401` without credentials (guest proof is the `guestWallet` body field, mismatches get `404`), replace wallet stash bound to the user.
+- Landing page scanner removed; signed in visitors on `/login` are forwarded to the app.
+- Payment Request removal migration edited in place: duplicate confirmed payment stop (`23505`), unconfirmed request attempts deleted. If the earlier version of that file already ran anywhere, do not re-run it; use the checks in SUPABASE_RUNBOOK.md. Apply order: `20261229000000` then `20261230000000`.
+
+Checks (2026-12-30): typecheck and lint exit 0; `npm test` 79 files passed and 2 skipped, 1232 tests passed and 34 skipped; build exit 0; `npm run pg:test` 44 passed; `config:check` exit 1 (expected without credentials).
+
+**Open items for the owner:** MAINNET_ACCEPTANCE.md steps M to Q. Step Q decides whether `TOKEN_2022_TRANSFER_FEE_SUPPORT` may be turned on. If Jupiter's quote already includes the transfer fee, a code follow-up is needed to skip the fee add-on for that token (only the single flag exists). Hosted Supabase: apply migrations 19 and 20 as described in SUPABASE_RUNBOOK.md. NOT verified live: Jupiter `otherAmountThreshold` and `slippageBps` on real orders, CoinGecko multi address batches and credit cost, rate limiting behind the real proxy, any wallet or device.

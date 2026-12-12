@@ -111,3 +111,6 @@ The wallet portfolio prices tokens in batches, not one request per mint:
 - `GET /onchain/networks/solana/tokens/multi/{addresses}`: identity (symbol, name, decimals, image, `coingecko_coin_id`) for up to 50 addresses per call ([docs](https://docs.coingecko.com/reference/tokens-data-contract-addresses)). Called only for mints that have a positive price.
 - At most 300 mints are priced per load (3 price calls plus up to 6 identity calls). Tokens are ranked by fiat value, the top 50 are shown and the rest sit behind "show more". Mint address search is per mint and still finds any token. There is no shared price cache. Eligibility is still checked per payment with the pools endpoint.
 - Not verified without a key: response shapes against live data, and how CoinGecko counts credits for a multi address call.
+
+## Preferred currency (D-23)
+Fiat conversion uses the account's preferred currency (NGN, USD or EUR). The USDC to fiat rate and the token USD prices are converted by `src/server/market/rates.ts` and the pure `src/lib/account/currency-display.ts`. Values are estimates and labelled as such. The portfolio batching limits above apply per load (top 50 shown, 300 mint ceiling, no cache). Not verified without a CoinGecko key.

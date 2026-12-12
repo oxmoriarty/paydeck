@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-30 - Approved decisions phase (branch product-model-consolidation)
+- Preferred currency stored on the account: migration `20261230000000_preferred_currency.sql`, `GET` and `PATCH /api/account/preferences`, settings selector, used for the Pay amount, invoice default currency, portfolio, dashboard, sales and activity. Browser storage of the currency was removed (D-23).
+- Signed in USDC payers use a direct USDC transfer, no Jupiter (D-24). SOL network fee and rent check before a direct transfer (`insufficient_sol`, D-30).
+- Swap invoice sizing uses the worst case output after slippage; orders without `otherAmountThreshold` or `slippageBps` are refused with `quote_unprotected` (D-25).
+- Token-2022 transfer fee tokens are unsupported unless `TOKEN_2022_TRANSFER_FEE_SUPPORT=true` (default false); when on, the fee is added on top (D-26). Live behavior NOT VERIFIED; MAINNET_ACCEPTANCE.md step Q.
+- Portfolio pricing in batches: top 50 shown, 300 mint ceiling, no cache (D-27).
+- Public invoice payment-order rate limit per caller and per invoice with `PUBLIC_ORDER_RATE_LIMIT_PER_CALLER_PER_MIN` and `PUBLIC_ORDER_RATE_LIMIT_PER_INVOICE_PER_MIN` (D-28).
+- `POST /api/payments/execute` returns 401 without credentials; the guest proof is the `guestWallet` body field; mismatches return 404 (D-29). Replace wallet stash bound to the signed in user.
+- Landing page scanner removed (D-31).
+- Payment Request removal migration `20261229000000_remove_payment_requests.sql` edited in place: duplicate confirmed payment stop (`23505`), request data and unconfirmed request attempts deleted (D-32). Do not re-run it if the earlier version already ran.
+- Docs updated: DECISIONS D-23 to D-32, SUPABASE_RUNBOOK, MAINNET_ACCEPTANCE M to Q, and the specification files.
+- Checks: typecheck, lint, build exit 0; `npm test` 1232 passed, 34 skipped; `npm run pg:test` 44 passed; `config:check` exit 1 (expected, no credentials). Not verified: any live provider, Supabase project, wallet or device.
+
 ## 2026-12-11 - Checkpoint 5: in-app camera QR scanner (branch product-model-consolidation)
 - New camera scanner opened from the landing page, the account home and the Pay page (`src/features/scanner/qr-scanner.tsx`). The camera is requested only after the person presses Scan, rear camera preferred, camera switching, stopped on close, accepted code and unmount. Manual paste fallback is always shown.
 - `src/lib/qr/parse.ts` (pure) accepts only own-origin `/i/<reference>` and `/u/<username>` payloads and returns a reference only. `src/lib/qr/scanner-controller.ts` is the framework-free lifecycle controller (injected media devices, frame source, clock, timer).

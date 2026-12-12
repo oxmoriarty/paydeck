@@ -111,12 +111,18 @@ Algorithm (bounded):
 2. Initial estimate: `ceil(minimumUSDC * 10^decimals / price)` with integer decimal math (`estimateInput`). No buffer. CoinGecko seeds the estimate only.
 3. If the estimate already exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`, no Jupiter call).
 4. Request ExactIn `/order` (taker and receiver set, no `slippageBps`, no `swapMode`). Validate the order (mints, amount, taker, recipient ATA in the transaction, expiry).
-5. Compare the expected USDC (net of a Token-2022 transfer fee) with the minimum acceptable USDC. Sufficient: stop.
+5. Compare the worst case USDC (below) with the minimum acceptable USDC. Sufficient: stop. For a Token-2022 transfer fee token (flag on) the gross input is the amount sent and the output is scaled by `(gross - fee) / gross`.
 6. Short: next input = `ceil(input * minimum / expected)` (the measured shortfall ratio, at least +1 base unit). If it exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`).
 7. At most `MAX_QUOTES = 4` `/order` calls (1 initial and 3 requotes) and a 25 second shared budget per request. Exhausted: `422 quote_below_minimum`, no payment row and no transaction is returned.
 
 Rate limits. The Jupiter client already serialises `/order` calls and spaces them (2 s keyless, 1 s with a key), retries a 429 at most twice using `x-ratelimit-reset`, then fails as `503 busy`. The calculation adds no retries of its own. Keyless, 4 quotes take roughly 6 to 8 seconds of spacing. `/execute` is a separate bucket and is never retried after a timeout.
 
-Slippage. `slippageBps` is not sent, so Jupiter's RTSE (real time slippage estimator, applied at order time per `oe.md`) decides it. The response `slippageBps` and `otherAmountThreshold` are shown. The check is on `outAmount`, so a payment that fills at the slippage threshold can still settle below the minimum and become Underpaid; the review warns when `otherAmountThreshold` is below the minimum.
+Worst case sizing. The compared figure is the lower of `otherAmountThreshold` and `outAmount - ceil(outAmount * slippageBps / 10000)` from the order response, so a fill at the slippage limit still meets the minimum. If the response has neither field the order is refused (`quote_unprotected`). Both fields are read from the documented `/order` response (`order.md`); their presence and values on live responses are NOT VERIFIED.
+
+USDC to USDC never calls Jupiter: signed in and guest payers use a direct transfer (D-24).
+
+Slippage. `slippageBps` is not sent, so Jupiter's RTSE (real time slippage estimator, applied at order time per `oe.md`) decides it. The response `slippageBps` and `otherAmountThreshold` are shown. Sizing uses the worst case figure above, so a fill at the slippage threshold still meets the minimum. Whether the executed output matches is only known from finalized verification.
+
+Transfer fee tokens: whether the Jupiter quote already includes a Token-2022 transfer fee is NOT VERIFIED. The server adds the fee on top (conservative) only when `TOKEN_2022_TRANSFER_FEE_SUPPORT` is true. Live check: MAINNET_ACCEPTANCE.md, Q.
 
 Limitations: proportional scaling assumes output grows roughly linearly with input; large price impact can need all 4 quotes or fail. Two quotes for the same input can differ, so the final order is the only truth. Not verified against live Jupiter or CoinGecko.

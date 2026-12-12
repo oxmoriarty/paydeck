@@ -175,3 +175,14 @@ For suspected compromised account, incorrect recipient, or inconsistent transact
 - Camera: `Permissions-Policy: camera=(self)`, microphone and geolocation stay off. Permission is requested only after the user opens the scanner. All tracks are stopped on close, completion, unmount, failed start and late stream arrival. One scanner at a time. Same value is delivered once per 3 second cooldown.
 - Decoder `jsqr` runs on the main thread, so CSP needs no worker or WASM allowance. See D-22 for the supply-chain note (last release 2021, no dependencies).
 - Not verified on real devices.
+
+## Approved decisions phase (2026-12-30)
+- **Execute without credentials:** `POST /api/payments/execute` answers `401` before any lookup when there is no session and no `guestWallet` field, so the answer does not reveal which payments exist. Credentials that do not match give the uniform `404`. The `guestWallet` proof is a claim checked by the payment (signed message and ordered wallet), not a secret; the payment reference stays unguessable.
+- **Public order rate limit (D-28):** per caller (trusted IP hash and payer wallet) and per invoice, fixed 60 second windows in shared Postgres, fail closed. Rejected requests (unknown, expired, cancelled, paid) cannot use up a real payer's allowance and use a separate flood bucket. Limit: a burst across a window edge can reach twice the limit; with no trusted IP the IP bucket is skipped.
+- **Underpayment protection (D-25):** swap input is sized from the worst case output after slippage. Not a guarantee: finalized verification remains the only source of Paid.
+- **Transfer fee tokens (D-26):** rejected unless the server flag is on. The add-on is conservative; live behavior NOT VERIFIED.
+- **SOL fee check (D-30):** a direct transfer is refused when the payer cannot pay the fee and rent. It reads RPC at order time and can change before signing.
+- **Replace wallet stash:** the browser stash of the old wallet proof records the signed in user (`ownerId`); another account's page discards it.
+- **Preferred currency:** the column is written only by a service role function that re-validates the code. It is not in the authenticated update grant.
+- **Migration safety (D-32):** the Payment Request removal stops on duplicate confirmed payments and never rewrites payment records to resolve them. It deletes request data and unconfirmed request attempts, and temporarily disables the `payment_events` append only trigger for that one statement (enabled again in the same file).
+- **Landing page:** no scanner and no camera request.

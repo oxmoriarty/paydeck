@@ -12,7 +12,7 @@ CoinGecko remains the exclusive source for market data. Solana RPC is used only 
 |---|---|
 | Standard SPL Token | Support subject to market and route checks |
 | Token-2022 metadata-only extension | May support if all checks pass and Jupiter route executes |
-| Transfer fee | Implemented conditionally, see "Implemented behavior (checkpoint 3)". Unreadable fee config is rejected. NOT tested against a live route. |
+| Transfer fee | Rejected as unsupported by default. Supported only when `TOKEN_2022_TRANSFER_FEE_SUPPORT=true`, see "Transfer fee flag (approved decisions)". Unreadable fee config is always rejected. NOT tested against a live route. |
 | Transfer hook | Exclude initially unless fully implemented, audited, and tested end-to-end |
 | Confidential transfer | Exclude initially |
 | Non-transferable | Reject |
@@ -59,3 +59,10 @@ Verify current documentation and maintained SDK support before implementation.
 - Frozen token accounts: their balance is shown separately and never counted as spendable. A payment that needs frozen funds is rejected (`INSUFFICIENT_BALANCE` and `ACCOUNT_FROZEN`).
 - Portfolio visibility is separate: a held and valued Token-2022 token with an unsupported extension stays listed but disabled with the reason.
 Tests: `tests/unit/payment-eligibility.test.ts` (extension matrix, fee boundaries), `tests/unit/market-eligibility.test.ts`.
+
+## Transfer fee flag (approved decisions, D-26)
+- Setting: `TOKEN_2022_TRANSFER_FEE_SUPPORT`, `true` or `false`, unset or empty means `false`, any other value is a configuration error (`npm run config:check` reports it).
+- Off (default): any mint with `transferFeeConfig` is unsupported everywhere (`EXT_TRANSFER_FEE`). This replaces the conditional acceptance described under checkpoint 3 as the default behavior.
+- On: the fee is read from the mint, the higher of the old and new schedule is used when the change is at most one epoch away, capped at the maximum fee. The fee is added on top of the amount sent (gross amount) so the intended amount reaches the swap, and it is shown as a separate row. Invoice sizing scales the quote output by `(gross - fee) / gross`.
+- Open question: whether Jupiter's quote already includes the fee. If it does, the add-on makes the payer cover the fee twice. Do not turn the flag on until MAINNET_ACCEPTANCE.md step Q passes. If the quote already includes it for a token, that token must skip the add-on, which needs a code follow-up (only the single flag exists, no per token switch).
+- Tests: `tests/unit/transfer-fee.test.ts`, `tests/integration/direct-usdc-and-fee-tokens.test.ts`.

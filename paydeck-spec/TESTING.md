@@ -280,3 +280,15 @@ Added: `tests/unit/env-boundary.test.ts` (public variable allowlist, client comp
 | Verified against test or staging | none |
 | Verified live | none |
 | Not verified due to environment | Phantom and Solflare (desktop and mobile), CoinGecko, Jupiter, Solana RPC, hosted Supabase, real cameras |
+
+## Approved decisions phase (2026-12-30)
+Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupiter, CoinGecko, RPC or a wallet.
+- Preferred currency: `tests/integration/preferred-currency.test.ts` (column, default USD, check, functions, grants), `tests/unit/preferences-route.test.ts`, `tests/unit/currency-display.test.ts`; the SQL list equals `FIAT`.
+- Direct USDC for signed in payers, SOL fee check, transfer fee tokens and worst case sizing: `tests/integration/direct-usdc-and-fee-tokens.test.ts`, `tests/integration/invoice-input-calc.test.ts`, `tests/unit/invoice-calc.test.ts`, `tests/unit/transfer-fee.test.ts`, `tests/unit/eligibility-route-usdc.test.ts` (the eligibility route itself is not unit tested beyond this).
+- Portfolio batching, top 50 and the 300 mint ceiling: `tests/unit/portfolio.test.ts`, `tests/unit/market-client-service.test.ts`, `tests/unit/token-list-visible.test.ts`, `tests/unit/rpc-token-accounts.test.ts`.
+- Public order rate limit: `tests/unit/public-order-limit.test.ts`, `tests/integration/guest-invoice.test.ts`.
+- Execute 401 without credentials and the `guestWallet` proof: `tests/integration/guest-invoice.test.ts`, `tests/unit/execute-failure.test.ts`; replace wallet stash binding: `tests/unit/wallet-deeplink-return.test.ts`, `tests/unit/wallet-deeplink-payment.test.ts`.
+- Landing scanner removal: `tests/unit/landing-no-scanner.test.ts` (reads source files, deterministic).
+- Payment Request removal migration, duplicate stop and delete rules: `tests/integration/payment-requests-removal.test.ts`.
+- Results on branch `product-model-consolidation`: `npm run typecheck` exit 0, `npm run lint` exit 0, `npm test` 79 files passed and 2 skipped (81), 1232 tests passed and 34 skipped (1266), `npm run build` exit 0, `npm run pg:test` 3 files and 44 tests passed, `npm run config:check` exit 1 (expected without credentials; the new variables show as not set and optional).
+- NOT verified: all external behavior (fee token quotes, `otherAmountThreshold` on live orders, CoinGecko multi address responses and credits, rate limit behavior behind a real proxy, hosted Supabase migration run). See MAINNET_ACCEPTANCE.md M to Q.

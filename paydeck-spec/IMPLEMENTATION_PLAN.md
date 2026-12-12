@@ -64,7 +64,7 @@ Tasks:
 
 Gate: successful controlled Mainnet payment verified independently end-to-end. Do not claim live support before this.
 
-## Phase 4 — Username payments, QR, invoices, guest checkout
+## Phase 4: Username payments, QR, invoices, guest checkout
 
 **Owner:** Kiro.
 
