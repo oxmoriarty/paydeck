@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-04 - Token rows: grouped quantities, fiat without currency code
+- `formatTokenAmount` groups the whole part with commas ("546,000 BONK"), still exact with trailing zeros removed. `formatFiat` returns symbol plus number only ("₦1,415.11", "<₦0.01"), no trailing currency code. Affects the portfolio rows, the token detail frozen note and `usdcToPreferred` / `invoiceEstimate` estimates.
+- Unchanged: very small positive values show "<" form, frozen balances keep the "frozen, not spendable" note, tokens with no current value are not listed. Invoice amounts (`formatMinor`) keep their currency code. The "Use suggested amount" input uses `fromBaseUnitsString`, an ungrouped form, so it is unaffected.
+- Docs: API_CONTRACTS.md, PAYMENT_FLOWS.md. Tests: `tests/unit/portfolio.test.ts`, `tests/unit/currency-display.test.ts`.
+
 ## 2027-01-03 - Review payment, Back, Send
 - Checkout has one "Review payment" button. There is no wallet dropdown, no per-wallet button and no wallet detection UI. The review screen has exactly two actions: "Back" (`/app/pay` for pay a user, `/i/<reference>` for invoices) and "Send".
 - Signed in: Review payment builds the order from the account's verified wallet, which the server knows, without touching a wallet. "Send" finds the wallet through Wallet Standard (`src/features/wallet/find-signer.ts`): an already authorized matching account, then a silent probe, then the first wallet's own connect prompt. The signing account must equal the verified wallet. No other wallet is substituted.

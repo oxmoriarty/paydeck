@@ -83,9 +83,16 @@ describe("formatting", () => {
     expect(formatTokenAmount(1_550_000n, 6)).toBe("1.55");
     expect(formatTokenAmount(1_000_000n, 6)).toBe("1");
     expect(formatTokenAmount(1n, 9)).toBe("0.000000001");
-    expect(formatFiat(parseDecimal("1.55")!, "USD")).toBe("$1.55 USD");
-    expect(formatFiat(parseDecimal("2325")!, "NGN")).toBe("\u20a62,325.00 NGN");
-    expect(formatFiat(parseDecimal("0.001")!, "EUR")).toBe("<\u20ac0.01 EUR");
+    expect(formatTokenAmount(546_000_000_000n, 6)).toBe("546,000");
+    expect(formatTokenAmount(1_234_567_891_000n, 6)).toBe("1,234,567.891");
+    expect(formatTokenAmount(500_000n, 6)).toBe("0.5");
+    expect(formatTokenAmount(999n, 0)).toBe("999");
+    expect(formatTokenAmount(123_456_789_012_345_678_901_234_567n, 6)).toBe("123,456,789,012,345,678,901.234567");
+    expect(formatFiat(parseDecimal("1415.11")!, "NGN")).toBe("\u20a61,415.11");
+    expect(formatFiat(parseDecimal("0.001")!, "NGN")).toBe("<\u20a60.01");
+    expect(formatFiat(parseDecimal("1.55")!, "USD")).toBe("$1.55");
+    expect(formatFiat(parseDecimal("2325")!, "NGN")).toBe("\u20a62,325.00");
+    expect(formatFiat(parseDecimal("0.001")!, "EUR")).toBe("<\u20ac0.01");
   });
 
   it("validates addresses as 32 byte base58", () => {
@@ -150,7 +157,7 @@ describe("PortfolioService.portfolio", () => {
       imageUrl: "https://coin-images.coingecko.com/x.png",
       spendableText: "1.55",
       accountCount: 2,
-      fiatText: "$1.55 USD",
+      fiatText: "$1.55",
       currency: "USD",
     });
   });
@@ -162,8 +169,8 @@ describe("PortfolioService.portfolio", () => {
 
   it("values in the preferred currency", async () => {
     const { svc } = setup({ accounts: [acct(USDC, 1_550_000n)] });
-    expect((await svc.portfolio(OWNER, "NGN")).tokens[0].fiatText).toBe("\u20a62,325.00 NGN");
-    expect((await svc.portfolio(OWNER, "EUR")).tokens[0].fiatText).toBe("\u20ac1.39 EUR");
+    expect((await svc.portfolio(OWNER, "NGN")).tokens[0].fiatText).toBe("\u20a62,325.00");
+    expect((await svc.portfolio(OWNER, "EUR")).tokens[0].fiatText).toBe("\u20ac1.39");
   });
 
   it("omits tokens without a reliable positive valuation (missing price, zero fiat, not indexed) and invents nothing", async () => {
@@ -181,7 +188,7 @@ describe("PortfolioService.portfolio", () => {
     const t = (await svc.portfolio(OWNER, "USD")).tokens[0];
     expect(t.spendableText).toBe("2");
     expect(t.frozenText).toBe("3");
-    expect(t.fiatText).toBe("$2.00 USD");
+    expect(t.fiatText).toBe("$2.00");
   });
 
   it("keeps unsupported Token-2022 holdings visible with a reason (visibility is not eligibility)", async () => {

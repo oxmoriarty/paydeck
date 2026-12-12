@@ -24,7 +24,7 @@ describe("invoice amount view", () => {
     expect(v.billed).toBe("150,000.00 NGN");
     expect(v.estimate?.label).toBe(ESTIMATE_LABEL);
     expect(v.estimate?.label).toMatch(/informational only/);
-    expect(v.estimate?.text).toBe("$100.00 USD");
+    expect(v.estimate?.text).toBe("$100.00");
   });
   it("the billed amount and USDC due never depend on the viewer", () => {
     const a = invoiceAmountView(inv, null, rates, NOW);
@@ -45,8 +45,8 @@ describe("invoice amount view", () => {
 
 describe("USDC to preferred currency", () => {
   it("converts and formats in the preferred currency", () => {
-    expect(usdcToPreferred("2500000", "USD", rates, NOW)).toBe("$2.50 USD");
-    expect(usdcToPreferred("1000000", "NGN", rates, NOW)).toContain("NGN");
+    expect(usdcToPreferred("2500000", "USD", rates, NOW)).toBe("$2.50");
+    expect(usdcToPreferred("1000000", "NGN", rates, NOW)).toBe("\u20a61,500.00");
   });
   it("returns null without rates or for bad input", () => {
     expect(usdcToPreferred("1000000", "USD", null, NOW)).toBeNull();

@@ -106,23 +106,23 @@ export function valueHolding(
 
 export const CURRENCY_SYMBOL: Record<Fiat, string> = { USD: "$", EUR: "\u20ac", NGN: "\u20a6" };
 
-/** Exact base unit formatting with trailing zeros removed ("1.55"). */
+/** Exact base unit formatting with trailing zeros removed and the whole part grouped ("546,000", "1.55"). Display only, never parse. */
 export function formatTokenAmount(units: bigint, decimals: number): string {
   const s = units.toString().padStart(decimals + 1, "0");
-  const whole = s.slice(0, s.length - decimals);
+  const whole = s.slice(0, s.length - decimals).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const frac = s.slice(s.length - decimals).replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : whole;
 }
 
-/** "$1.55 USD". Truncates toward zero. A positive value below one minor unit shows as "<$0.01 USD". */
+/** "$1.55". Truncates toward zero. A positive value below one minor unit shows as "<$0.01". */
 export function formatFiat(value: Decimal, currency: Fiat): string {
   const places = CURRENCY_EXPONENT[currency];
   const text = formatDecimal(value, places);
   const [whole, frac] = text.split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const symbol = CURRENCY_SYMBOL[currency];
-  if (value > 0n && /^0\.0*$/.test(text)) return `<${symbol}0.${"0".repeat(places - 1)}1 ${currency}`;
-  return `${symbol}${grouped}${places > 0 ? `.${frac}` : ""} ${currency}`;
+  if (value > 0n && /^0\.0*$/.test(text)) return `<${symbol}0.${"0".repeat(places - 1)}1`;
+  return `${symbol}${grouped}${places > 0 ? `.${frac}` : ""}`;
 }
 
 export function isValidAddress(input: string): boolean {
