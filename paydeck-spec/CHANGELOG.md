@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 - Single "Review payment" button
+- `src/features/payments/checkout.tsx` shows one "Review payment" button instead of "Get quote with <wallet>" / "Calculate amount with <wallet>" per wallet. Invoice mode still calculates the amount automatically.
+- One detected wallet is used automatically. Several detected wallets show one "Wallet" select (44px minimum height) and the choice is kept in state; the button stays disabled until a wallet is chosen. No wallet shows the existing wallet picker.
+- Wallet match, 401 handling, SOL fee check, review breakdown and no auto-resubmission are unchanged. Not exercised in a browser (no DOM test environment).
+- Docs: HANDOFF.md, UI_UX_SPECIFICATION.md. Tests: `tests/unit/review-payment-button.test.ts`.
+
 ## 2026-12-31 - Token selector no longer offers a currency choice
 - Removed the "Show values in" / "Choose a currency" selector from `src/features/tokens/token-selector.tsx`. It is still visible on the Pay page (inside the checkout) and on `/app/tokens`.
 - `TokenSelector` now takes a `currency` prop. Checkout passes the account's saved currency; `src/app/app/tokens/page.tsx` reads `preferredCurrency(user.id)` on the server. The component shows "Values shown in USD. Change this in Settings." with a link to `/app/settings`, and no longer reads or writes `/api/account/preferences`.

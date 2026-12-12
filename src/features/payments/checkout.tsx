@@ -72,6 +72,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const currency = config.defaultCurrency ?? "USD";
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
+  const [walletName, setWalletName] = useState("");
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
   const [error, setError] = useState("");
   const [sessionEnded, setSessionEnded] = useState(false);
@@ -81,6 +82,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const executeKey = useRef<string>("");
   const polling = useRef(false);
   const [here, setHere] = useState<string | null>(null);
+
+  const chosenWallet = wallets.length === 1 ? wallets[0] : (wallets.find((w) => w.name === walletName) ?? null);
 
   const refresh = useCallback(() => setWallets(listPayingWallets()), []);
   useEffect(() => {
@@ -280,15 +283,28 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           {wallets.length === 0 ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
-            <ul className="space-y-2">
-              {wallets.map((w) => (
-                <li key={w.name}>
-                  <Button variant="secondary" className="w-full justify-start" loading={busy === "quote"} disabled={busy !== null} onClick={() => getQuote(w)}>
-                    {invoiceMode ? "Calculate amount with" : "Get quote with"} {w.name}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-3">
+              {wallets.length > 1 && (
+                <div>
+                  <label htmlFor="pay-wallet" className="block text-sm font-medium">Wallet</label>
+                  <select
+                    id="pay-wallet"
+                    className="mt-1 min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm"
+                    value={chosenWallet?.name ?? ""}
+                    disabled={busy !== null}
+                    onChange={(e) => setWalletName(e.target.value)}
+                  >
+                    <option value="" disabled>Choose a wallet</option>
+                    {wallets.map((w) => (
+                      <option key={w.name} value={w.name}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <Button className="w-full" loading={busy === "quote"} disabled={busy !== null || !chosenWallet} onClick={() => chosenWallet && getQuote(chosenWallet)}>
+                Review payment
+              </Button>
+            </div>
           )}
         </>
       )}
