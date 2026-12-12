@@ -14,6 +14,12 @@ The application name is **Paydeck**. All agents must use this name consistently 
 - Phase 6 remediation (FEAT-001 to FEAT-009) is complete on this branch. Phases 7 and 8 are Not started in `TASKS.md`. Live, hosted Supabase, wallet and Mainnet checks remain untested (see the FEAT-009 checklist below).
 - Do not claim a provider integration or wallet flow has passed until evidence is recorded here.
 
+## Devnet test mode (2026-12-30, branch `devnet-test-mode`)
+
+- Env-only Devnet mode for direct USDC transfers (user to user by username, direct USDC invoice payment). Mainnet remains the target network and the default. Guide: `DEVNET_TESTING.md`. Network rules live in `src/lib/solana/network.ts`; `npm run config:check` prints the active network and rejects mixed networks.
+- Verified: unit tests, typecheck, lint, build, pg tests. NOT verified: any live Devnet, faucet, wallet or device.
+- Devnet must be a separate Vercel Preview and a separate Supabase project, never Production.
+
 ## Current unresolved gates
 
 See `DECISIONS.md` D-01 through D-10. The most important are:

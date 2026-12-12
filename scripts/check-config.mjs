@@ -6,5 +6,5 @@ import { checkConfig, formatReport, missingRequired } from "../src/lib/config-ch
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const results = checkConfig(process.env);
-console.log(formatReport(results));
+console.log(formatReport(results, process.env));
 process.exit(missingRequired(results).length === 0 && results.every((g) => g.ok) ? 0 : 1);

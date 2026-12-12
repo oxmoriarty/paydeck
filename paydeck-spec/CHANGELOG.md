@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-30 - Devnet test mode (branch devnet-test-mode)
+- `NEXT_PUBLIC_SOLANA_NETWORK` accepts `devnet` (default stays `mainnet-beta`). Wallet Standard chain, SIWS Chain ID, deeplink cluster and the admin explorer link derive from it. Mainnet values are unchanged.
+- `src/lib/solana/network.ts` rejects mixed networks (USDC mint, token program, RPC host, devnet on Vercel Production). Config check prints the active network. Payments fail closed on a mixed configuration.
+- Devnet only: `/api/tokens` returns `directUsdc` (RPC balance, no price) so USDC is selectable when CoinGecko cannot value it.
+- Added `DEVNET_TESTING.md`. Not verified live: faucets, wallets, Devnet RPC.
+
 ## 2026-12-30 - Review fixes for the approved decisions phase (D-33)
 - Removal migration deletes only never-submitted request attempts; submitted, confirming, requires_review and signed payments are kept. Trigger disable, delete and enable run in one `DO` block.
 - Public order limiter: invoice backstop charged only for callers within their own limit; wallet keyed bucket removed (lockout risk).

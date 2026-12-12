@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { DecisionForm } from "@/features/admin/decision-form";
 import { ReleaseForm } from "@/features/admin/release-form";
+import { explorerClusterQuery, publicNetwork } from "@/lib/solana/network";
 import { referenceSchema } from "@/lib/admin/review";
 import { adminReviewStore, requireAdminPage } from "@/server/admin";
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: "Admin review detail", robots: { inde
 export const dynamic = "force-dynamic";
 
 
-const explorer = (sig: string) => `https://explorer.solana.com/tx/${encodeURIComponent(sig)}`;
+const explorer = (sig: string) => `https://explorer.solana.com/tx/${encodeURIComponent(sig)}${explorerClusterQuery(publicNetwork())}`;
 const pretty = (v: unknown) => JSON.stringify(v, null, 2);
 
 export default async function AdminReviewDetailPage({ params }: { params: Promise<{ reference: string }> }) {

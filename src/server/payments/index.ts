@@ -3,6 +3,7 @@ import { z } from "zod";
 import { JupiterClient } from "@/lib/jupiter/client";
 import { PaymentStore, StoreError, type DbRpc } from "@/lib/payments/store";
 import type { PaymentDeps } from "@/lib/payments/service";
+import { networkProblems } from "@/lib/solana/network";
 import { HttpSolanaRpc } from "@/lib/solana/rpc";
 import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
 import { adminClient } from "@/lib/supabase/admin";
@@ -44,6 +45,8 @@ export function paymentDeps(): PaymentDeps {
   if (deps) return deps;
   const parsed = env.safeParse(process.env);
   if (!parsed.success) throw new PaymentsNotConfigured();
+  // Fail closed: a deployment whose network, USDC mint, token program and RPC disagree never serves payments.
+  if (networkProblems(process.env).length > 0) throw new PaymentsNotConfigured();
   const e = parsed.data;
   jupiter = new JupiterClient({ baseUrl: e.JUPITER_API_BASE_URL || undefined, apiKey: e.JUPITER_API_KEY || undefined });
   deps = {

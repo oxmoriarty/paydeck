@@ -22,7 +22,9 @@ type Row = {
   priceUsd: string;
   unsupported: Reason[];
 };
-type Portfolio = { tokens: Row[]; truncated: boolean; partial: boolean };
+/** Present only on a devnet test deployment: the wallet's USDC as a direct transfer (no price, no CoinGecko, no Jupiter). */
+type DirectUsdc = { mint: string; decimals: number; spendableBaseUnits: string; spendableText: string; frozenText: string | null };
+type Portfolio = { tokens: Row[]; truncated: boolean; partial: boolean; directUsdc?: DirectUsdc };
 type SearchResult = {
   outcome: string;
   selectable: boolean;
@@ -198,6 +200,29 @@ export function TokenSelector({
         {data.truncated ? ` ${TOKENS_NOT_SHOWN_NOTE}` : ""}
         {data.partial ? " Some tokens could not be valued right now and are not listed." : ""}
       </p>
+      {data.directUsdc && (
+        <ul role="listbox" aria-label="Pay with USDC (devnet test)" className="divide-y divide-border rounded-lg border border-border">
+          <li role="option" aria-selected={selected === data.directUsdc.mint}>
+            <button
+              type="button"
+              onClick={() => {
+                const d = data.directUsdc!;
+                setCheckNote("");
+                setSelected(d.mint);
+                onSelect?.({ mint: d.mint, symbol: "USDC", decimals: d.decimals, priceUsd: null });
+              }}
+              className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm aria-pressed:bg-surface"
+              aria-pressed={selected === data.directUsdc.mint}
+            >
+              <span>
+                <span className="font-semibold">USDC</span>
+                <span className="ml-2 text-muted">Devnet test, direct transfer</span>
+              </span>
+              <span className="tabular-nums">{data.directUsdc.spendableText} USDC</span>
+            </button>
+          </li>
+        </ul>
+      )}
       {rows.length === 0 ? (
         <p className="text-sm text-muted">No spendable tokens with a current value were found in your wallet. You can search by token address below.</p>
       ) : (

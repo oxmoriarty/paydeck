@@ -1,8 +1,11 @@
 /**
  * Read-only configuration check. Reports whether each provider variable is present and plausible.
  * It never returns, logs or formats a value: messages name the variable and the rule only.
- * No imports on purpose, so scripts/check-config.mjs can load it directly with Node.
+ * Its only import is the dependency free network module (explicit .ts extension), so
+ * scripts/check-config.mjs can load it directly with Node.
  */
+
+import { networkProblems, parseNetwork } from "./solana/network.ts";
 
 export type VarState = "ok" | "missing" | "invalid" | "optional_absent";
 
@@ -119,11 +122,32 @@ export function checkSolanaRpc(env: Env): GroupResult {
   return group("Solana RPC", [primary, fallback], ["The fallback is used for RPC reads only and only when the primary is unreachable."]);
 }
 
+/** The network the deployment is configured for, stated first so a mixed up preview is obvious. */
+export function activeNetworkNote(env: Env): string {
+  const n = parseNetwork(env.NEXT_PUBLIC_SOLANA_NETWORK ?? "");
+  if (!n) return "ACTIVE NETWORK: unknown (NEXT_PUBLIC_SOLANA_NETWORK is not a supported value)";
+  return n === "devnet"
+    ? "ACTIVE NETWORK: DEVNET (test tokens only, direct USDC transfers only, never a production deployment)"
+    : "ACTIVE NETWORK: mainnet-beta (Mainnet)";
+}
+
+/** One synthetic row: whether the network, USDC mint, token program and RPC endpoints agree with each other. */
+function networkConsistency(env: Env): VarResult {
+  const problems = networkProblems(env);
+  return {
+    name: "network consistency",
+    required: false,
+    state: problems.length === 0 ? "ok" : "invalid",
+    message: problems.length === 0 ? "network, USDC mint, token program and RPC agree" : problems.join("; "),
+  };
+}
+
 export function checkPayments(env: Env): GroupResult {
   const base58 = (v: string) => (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v) ? null : "is not a base58 Solana address");
   return group("Payments", [
     make(env, "SOLANA_USDC_MINT", true, base58),
     make(env, "SOLANA_USDC_TOKEN_PROGRAM", true, base58),
+    networkConsistency(env),
     make(env, "PAYMENT_ORDER_EXPIRY_SECONDS", false, (v) =>
       /^\d+$/.test(v) && Number(v) >= 15 && Number(v) <= 600 ? null : "must be an integer from 15 to 600",
     ),
@@ -166,11 +190,11 @@ export function checkAdminRateLimits(env: Env): GroupResult {
 export function checkApp(env: Env): GroupResult {
   return group("Application and SIWS", [
     make(env, "NEXT_PUBLIC_APP_URL", true, (v) => urlProblem(v)),
-    make(env, "NEXT_PUBLIC_SOLANA_NETWORK", false, (v) => (v === "mainnet-beta" ? null : "must be mainnet-beta")),
+    make(env, "NEXT_PUBLIC_SOLANA_NETWORK", false, (v) => (parseNetwork(v) ? null : "must be mainnet-beta or devnet")),
     make(env, "SIWS_DOMAIN", true, (v) => (/^[A-Za-z0-9.-]+(:\d+)?$/.test(v) ? null : "must be a bare host (optionally with port), no scheme or path")),
     make(env, "SIWS_URI", true, (v) => urlProblem(v)),
     make(env, "RATE_LIMIT_SECRET", true, (v) => (v.length >= MIN_RATE_LIMIT_SECRET ? null : `must be at least ${MIN_RATE_LIMIT_SECRET} characters`)),
-  ]);
+  ], [activeNetworkNote(env)]);
 }
 
 export function checkConfig(env: Env): GroupResult[] {
@@ -182,8 +206,9 @@ export function missingRequired(results: GroupResult[]): string[] {
   return results.flatMap((g) => g.vars.filter((v) => v.required && v.state !== "ok").map((v) => v.name));
 }
 
-export function formatReport(results: GroupResult[]): string {
+export function formatReport(results: GroupResult[], env?: Env): string {
   const lines: string[] = [];
+  if (env) lines.push(activeNetworkNote(env), "");
   for (const g of results) {
     lines.push(`${g.ok ? "OK     " : "PROBLEM"} ${g.group}`);
     for (const v of g.vars) lines.push(`    ${v.state.padEnd(15)} ${v.name}${v.state === "ok" ? "" : ` ${v.message}`}`);
