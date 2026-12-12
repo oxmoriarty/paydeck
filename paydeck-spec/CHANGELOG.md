@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-08 - "Enter an amount first." hint on the token pill
+- Normal Pay: pressing the token pill while the amount is empty or not above zero shows "Enter an amount first." directly under the Amount box for 2.5 seconds, and focus moves to the amount input. Pressing again restarts the timer. The pill never opens the modal in that state.
+- The pill is now an enabled button with `aria-disabled="true"` (still dimmed) instead of a native disabled button, so it receives clicks and keyboard activation. The hint sits in an `aria-live="polite"` region. The timer is cleared on unmount.
+- Not shown while the portfolio is still loading, and not shown for invoice checkout (fixed amount) or the guest pill. Pure rule: `pillPressAction` in `src/lib/payments/amount-box.ts`.
+- Unchanged: payment, eligibility, Jupiter, CoinGecko. Tests: `tests/unit/amount-box.test.ts` (rule and source checks). Not verified in a browser.
+
 ## 2027-01-07 - Token logos in the pill and lists
 - Root cause: the default USDC pill took its logo from the wallet's USDC portfolio row, and the portfolio only lists tokens the wallet holds, so a wallet without USDC (or a row without a logo) showed the letter "U". Fixed by fetching the USDC identity from CoinGecko on the server (`usdcLogoUrl` in `src/server/market/index.ts`, existing pools endpoint and cache) and passing it as `usdcImageUrl` to the pay page, the invoice page and the guest pill. `defaultUsdcToken` prefers the portfolio row logo, then the server logo.
 - New shared `TokenLogo` (`src/features/tokens/token-logo.tsx`) is used by the pill and by the portfolio and search rows. It shows the letter only when there is no logo, and falls back to the letter when the browser fails to load the image (`onError`). A selected token's `imageUrl` already flows from the row into the pill.

@@ -1,9 +1,9 @@
 "use client";
 
 import { ChevronDown, Wallet } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TokenLogo } from "@/features/tokens/token-logo";
-import { AMOUNT_CURRENCY_SYMBOL } from "@/lib/payments/amount-box";
+import { AMOUNT_CURRENCY_SYMBOL, AMOUNT_HINT_MS, ENTER_AMOUNT_FIRST } from "@/lib/payments/amount-box";
 
 export type PillView = { symbol: string | null; imageUrl: string | null };
 
@@ -23,6 +23,7 @@ export function AmountBox({
   pillFixed = false,
   balanceText,
   onPillClick,
+  hintOnPress = false,
   expanded,
   children,
 }: {
@@ -38,9 +39,29 @@ export function AmountBox({
   /** Comma grouped wallet balance of the selected token, or null while unknown. */
   balanceText: string | null;
   onPillClick?: () => void;
+  /** True while there is no valid amount above zero (editable amount only): a press shows "Enter an amount first." */
+  hintOnPress?: boolean;
   expanded?: boolean;
   children?: ReactNode;
 }) {
+  const [hint, setHint] = useState(false);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (hintTimer.current) clearTimeout(hintTimer.current);
+    },
+    [],
+  );
+  function showHint() {
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    setHint(true);
+    hintTimer.current = setTimeout(() => setHint(false), AMOUNT_HINT_MS);
+    document.getElementById("amount-input")?.focus();
+  }
+  function pressPill() {
+    if (pillEnabled) onPillClick?.();
+    else if (hintOnPress) showHint();
+  }
   const symbol = AMOUNT_CURRENCY_SYMBOL[currency];
   const pillBody = (
     <>
@@ -51,6 +72,7 @@ export function AmountBox({
   );
   const pillClass = "inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-bg px-3 text-sm";
   return (
+    <div>
     <section aria-labelledby="amount-box-title" className="rounded-2xl border border-border bg-bg p-4">
       <h2 id="amount-box-title" className="text-sm font-medium text-muted">
         Amount
@@ -88,12 +110,12 @@ export function AmountBox({
           ) : (
             <button
               type="button"
-              disabled={!pillEnabled}
-              onClick={onPillClick}
+              aria-disabled={!pillEnabled}
+              onClick={pressPill}
               aria-haspopup="dialog"
-              aria-expanded={expanded ?? false}
+              aria-expanded={pillEnabled ? (expanded ?? false) : false}
               aria-label={`Pay with ${pill.symbol ?? "token"}. ${pillEnabled ? "Choose a different token" : "Enter an amount first"}`}
-              className={`${pillClass} transition-colors enabled:hover:border-primary disabled:cursor-not-allowed disabled:opacity-50`}
+              className={`${pillClass} transition-colors ${pillEnabled ? "hover:border-primary" : "cursor-not-allowed opacity-50"}`}
             >
               {pillBody}
             </button>
@@ -108,5 +130,9 @@ export function AmountBox({
       </div>
       {children}
     </section>
+    <p aria-live="polite" className="mt-2 min-h-5 text-sm text-muted">
+      {hint ? ENTER_AMOUNT_FIRST : ""}
+    </p>
+    </div>
   );
 }

@@ -42,6 +42,19 @@ export function pillEnabled(owedUsdcBaseUnits: bigint | null): boolean {
   return owedUsdcBaseUnits !== null && owedUsdcBaseUnits > 0n;
 }
 
+export const ENTER_AMOUNT_FIRST = "Enter an amount first.";
+/** How long the "Enter an amount first." hint stays visible, in milliseconds. */
+export const AMOUNT_HINT_MS = 2500;
+
+/**
+ * What pressing the token pill does. "open" opens the modal, "hint" shows "Enter an amount first."
+ * (only when the amount is empty or not above zero), "none" does nothing (for example the portfolio is still loading).
+ */
+export function pillPressAction(owedUsdcBaseUnits: bigint | null, portfolioReady: boolean): "open" | "hint" | "none" {
+  if (!pillEnabled(owedUsdcBaseUnits)) return "hint";
+  return portfolioReady ? "open" : "none";
+}
+
 /** True when the token's known balance cannot cover the payment. Unknown prices are left to the server. */
 export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | null, usdcMint: string): boolean {
   const need = requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint);

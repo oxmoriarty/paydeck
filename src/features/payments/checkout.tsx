@@ -16,6 +16,7 @@ import {
   amountBoxMessage,
   balanceTooSmall,
   pillEnabled,
+  pillPressAction,
   requiredTokenUnits,
   reviewEnabled,
   tokenAfterAmountChange,
@@ -356,6 +357,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             pillEnabled={pillEnabled(owedUsdc) && portfolio.data !== null}
             balanceText={token ? token.spendableText : null}
             expanded={modalOpen}
+            hintOnPress={!invoiceMode && pillPressAction(owedUsdc, portfolio.data !== null) === "hint"}
             onPillClick={() => setModalOpen(true)}
           />
           <TokenModal open={modalOpen} onClose={() => setModalOpen(false)}>

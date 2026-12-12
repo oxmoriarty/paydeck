@@ -5,7 +5,10 @@ import {
   amountBoxMessage,
   balanceTooSmall,
   NO_BALANCE_CHOOSE_ANOTHER,
+  AMOUNT_HINT_MS,
+  ENTER_AMOUNT_FIRST,
   pillEnabled,
+  pillPressAction,
   requiredTokenUnits,
   reviewEnabled,
   tokenAfterAmountChange,
@@ -128,7 +131,7 @@ describe("Amount box source (no DOM environment)", () => {
   it("the pill is disabled until a valid amount and Review needs the pure rule", () => {
     expect(checkout).toContain("pillEnabled={pillEnabled(owedUsdc)");
     expect(checkout).toContain("disabled={busy !== null || !canReview}");
-    expect(box).toContain("disabled={!pillEnabled}");
+    expect(box).toContain("aria-disabled={!pillEnabled}");
   });
   it("the token list gets the USDC equivalent of the entered amount", () => {
     expect(checkout).toContain("owedUsdcBaseUnits={owedUsdc === null ? undefined : owedUsdc.toString()}");
@@ -156,5 +159,33 @@ describe("Amount box source (no DOM environment)", () => {
     const page = read("src/app/app/tokens/page.tsx");
     expect(page).toContain("<TokenSelector currency=");
     expect(page).not.toContain("TokenModal");
+  });
+});
+
+describe("Enter an amount first hint", () => {
+  it("shows the hint only when the amount is empty or not above zero", () => {
+    expect(pillPressAction(null, true)).toBe("hint");
+    expect(pillPressAction(0n, true)).toBe("hint");
+    expect(pillPressAction(null, false)).toBe("hint");
+  });
+  it("opens the modal with a valid amount and does nothing while the portfolio loads", () => {
+    expect(pillPressAction(1_000_000n, true)).toBe("open");
+    expect(pillPressAction(1_000_000n, false)).toBe("none");
+  });
+  it("uses the exact text and about 2.5 seconds", () => {
+    expect(ENTER_AMOUNT_FIRST).toBe("Enter an amount first.");
+    expect(AMOUNT_HINT_MS).toBe(2500);
+  });
+  it("the pill stays a focusable aria-disabled control, never opens the modal without an amount, and the timer is cleaned up", () => {
+    const box = readFileSync(path.join(process.cwd(), "src/features/payments/amount-box.tsx"), "utf8");
+    const checkout = readFileSync(path.join(process.cwd(), "src/features/payments/checkout.tsx"), "utf8");
+    expect(box).toContain("aria-disabled={!pillEnabled}");
+    expect(box).not.toContain(" disabled={!pillEnabled}");
+    expect(box).toContain("if (pillEnabled) onPillClick?.()");
+    expect(box).toContain('aria-live="polite"');
+    expect(box).toContain("clearTimeout(hintTimer.current)");
+    expect(box).toContain("setTimeout(() => setHint(false), AMOUNT_HINT_MS)");
+    expect(box).toContain('getElementById("amount-input")?.focus()');
+    expect(checkout).toContain("hintOnPress={!invoiceMode");
   });
 });
