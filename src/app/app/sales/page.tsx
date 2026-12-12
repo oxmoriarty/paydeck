@@ -4,6 +4,10 @@ import { Card, PageShell } from "@/components/ui";
 import { formatMinor } from "@/lib/invoices/currency";
 import { INVOICE_STATUS_LABEL } from "@/lib/invoices/types";
 import { usdc } from "@/lib/format/usdc";
+import { usdcToPreferred } from "@/lib/account/currency-display";
+import { nowMs } from "@/lib/format/now";
+import { preferredCurrency } from "@/server/account";
+import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
 import { requireMerchant } from "@/server/services/page-auth";
 
@@ -12,7 +16,10 @@ export const dynamic = "force-dynamic";
 
 export default async function SalesPage() {
   const { user } = await requireMerchant();
-  const { summary: s, invoices } = await invoiceStore().sales(user.id, 100);
+  const [{ summary: s, invoices }, currency, rates] = await Promise.all([invoiceStore().sales(user.id, 100), preferredCurrency(user.id), usdRatesOrNull()]);
+  const now = nowMs();
+  const value = (units: string | null) => (units ? usdcToPreferred(units, currency, rates, now) : null);
+  const receivedValue = value(s.received_usdc_base_units);
   return (
     <PageShell>
       <Card className="space-y-4">
@@ -20,7 +27,10 @@ export default async function SalesPage() {
         <p className="text-sm text-muted">Totals count only payments that Paydeck verified on Solana.</p>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <dt className="text-muted">Received</dt>
-          <dd className="tabular-nums">{usdc(s.received_usdc_base_units)}</dd>
+          <dd className="tabular-nums">
+            {usdc(s.received_usdc_base_units)}
+            {receivedValue && <span className="block text-muted">About {receivedValue} (estimate)</span>}
+          </dd>
           <dt className="text-muted">Confirmed payments</dt>
           <dd className="tabular-nums">{s.confirmed_payments}</dd>
           <dt className="text-muted">Paid invoices</dt>
@@ -48,7 +58,9 @@ export default async function SalesPage() {
                 <span>
                   {i.description}
                   <span className="ml-2 tabular-nums">{formatMinor(i.amount_minor, i.currency_code)}</span>
-                  {i.received_usdc_base_units && <span className="block text-muted">Received {usdc(i.received_usdc_base_units)}</span>}
+                  {i.received_usdc_base_units && <span className="block text-muted">Received {usdc(i.received_usdc_base_units)}
+                      {value(i.received_usdc_base_units) && ` (about ${value(i.received_usdc_base_units)}, estimate)`}
+                    </span>}
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="text-muted">{INVOICE_STATUS_LABEL[i.status]}</span>

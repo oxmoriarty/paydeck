@@ -3,10 +3,12 @@ import { nowMs } from "@/lib/format/now";
 import { Card, Notice, PageShell } from "@/components/ui";
 import { AccountInvoiceCheckout, InvoiceOptions } from "@/features/payments/invoice-checkout";
 import { loginUrlFor } from "@/lib/auth/return-to";
-import { formatMinor } from "@/lib/invoices/currency";
 import { toPublicInvoice } from "@/lib/invoices/types";
 import { usdc } from "@/lib/format/usdc";
 import { invoiceReferenceSchema } from "@/lib/payments/schemas";
+import { invoiceAmountView } from "@/lib/account/currency-display";
+import { preferredCurrency } from "@/server/account";
+import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { currentUser } from "@/server/services/session";
@@ -44,6 +46,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
   if (!inv.payable) return <Unavailable />;
   // Authoritative data is read on every request. Nothing from before a login is reused.
   const user = await currentUser();
+  // Only a signed in payer has a preference. A guest sees the invoice currency and the USDC to pay.
+  const preferred = user ? await preferredCurrency(user.id) : null;
+  const view = invoiceAmountView(inv, preferred, preferred && preferred !== inv.currency ? await usdRatesOrNull() : null, nowMs());
   return (
     <PageShell>
       <Card className="space-y-4">
@@ -53,8 +58,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
           <dt className="text-muted">For</dt>
           <dd>{inv.description}</dd>
           <dt className="text-muted">Amount</dt>
-          <dd className="tabular-nums">{formatMinor(inv.amountMinor, inv.currency)}</dd>
-          <dt className="text-muted">Amount due</dt>
+          <dd className="tabular-nums">{view.billed}</dd>
+          {view.estimate && (
+            <>
+              <dt className="text-muted">{view.estimate.label}</dt>
+              <dd className="tabular-nums text-muted">About {view.estimate.text}</dd>
+            </>
+          )}
+          <dt className="text-muted">{user ? "Amount due" : "USDC to pay"}</dt>
           <dd className="tabular-nums">{usdc(inv.settlementTargetUsdcBaseUnits)}</dd>
           <dt className="text-muted">Minimum accepted</dt>
           <dd className="tabular-nums">{usdc(inv.minimumAcceptableUsdcBaseUnits)}</dd>

@@ -10,10 +10,10 @@ const EXPIRY = [
   ["24h", "24 hours"],
 ] as const;
 
-export function InvoiceForm() {
+export function InvoiceForm({ defaultCurrency = "USD" }: { defaultCurrency?: "NGN" | "USD" | "EUR" }) {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState<string>(defaultCurrency);
   const [expiry, setExpiry] = useState("15m");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

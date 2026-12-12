@@ -14,7 +14,7 @@ A universal, non-custodial Solana payment application for personal and merchant 
 ## 2. Account types
 
 One account supports one of two account types:
-- **Personal:** send, receive, request, scan QR, generate a permanent receive QR, view payment activity.
+- **Personal:** send, receive, scan QR, generate a permanent receive QR, view payment activity.
 - **Merchant:** all personal capabilities plus business profile, invoice creation, invoice links/QRs, sales dashboard, payment records, and merchant-initiated refunds.
 
 A Personal account can upgrade to Merchant without creating a second account. All accounts have a unique username and one connected wallet. That wallet is also the USDC settlement wallet; there is no separate settlement wallet.

@@ -86,3 +86,12 @@ export function signupUrlFor(destination: string): string {
   const dest = parseReturnTo(destination);
   return dest ? `/signup?next=${encodeURIComponent(dest)}` : "/signup";
 }
+
+/**
+ * Where the login page sends a visitor before showing the form. A signed in visitor continues to the
+ * validated destination (anything not allowed collapses to the default). A signed out visitor, or one who
+ * arrived with a failed sign in link, stays on the form (null).
+ */
+export function loginRedirectFor(signedIn: boolean, next: unknown, linkError = false): string | null {
+  return signedIn && !linkError ? safeReturnTo(next) : null;
+}

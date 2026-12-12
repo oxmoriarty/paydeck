@@ -37,6 +37,8 @@ export type CheckoutConfig = {
   minimumUsdcBaseUnits?: string;
   /** Fiat amount entry for a plain username payment. */
   fiatEntry?: boolean;
+  /** The account's preferred currency, the starting currency of the amount field. */
+  defaultCurrency?: "USD" | "NGN" | "EUR";
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
 };
@@ -64,7 +66,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [token, setToken] = useState<Token | null>(null);
   const [amount, setAmount] = useState("");
   const [fiatAmount, setFiatAmount] = useState("");
-  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">("USD");
+  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">(config.defaultCurrency ?? "USD");
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);

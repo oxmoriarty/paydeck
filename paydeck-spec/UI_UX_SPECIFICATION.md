@@ -13,6 +13,8 @@ All copy must be natural, clear, concise, and human. Avoid filler, robotic descr
 
 ## Public landing page
 
+Signed out visitors scan an invoice QR code with their phone camera app. That opens the invoice link, which offers Pay as guest or Login / Sign up. The landing page itself never requests camera access. A signed in visitor who opens the login page is forwarded to the validated return destination (open redirect protections apply).
+
 The landing page is the first page visitors see and is a critical product surface.
 
 ### Objectives
@@ -88,7 +90,7 @@ Avoid redundant navigation and excessive dashboard cards.
 - Avoid fake portfolio charts or unnecessary trading analytics.
 
 ### Pay
-- Recipient username entry or QR scan. The Scan QR code button opens an in-app camera panel (landing page, account home, Pay). The camera is requested only after the button is pressed, prefers the rear camera, offers Switch camera when more than one exists, and always shows a paste field for an invoice link, invoice reference or username. Camera errors (blocked, none found, busy, insecure connection, unsupported browser) each have their own message and keep the paste field. Rejected codes show a message and are never opened. Closing the panel, accepting a code or leaving the page stops the camera.
+- Recipient username entry or QR scan. The Scan QR code button opens an in-app camera panel (account home and Pay only; the public landing page has no scanner and no camera code). The camera is requested only after the button is pressed, prefers the rear camera, offers Switch camera when more than one exists, and always shows a paste field for an invoice link, invoice reference or username. Camera errors (blocked, none found, busy, insecure connection, unsupported browser) each have their own message and keep the paste field. Rejected codes show a message and are never opened. Closing the panel, accepting a code or leaving the page stops the camera.
 - Amount and currency.
 - Token selector sourced from CoinGecko eligible token data.
 - Quote review with USDC output and fee breakdown.
@@ -182,3 +184,7 @@ Signed in payers on `/i/<reference>` see the invoice amount and the minimum acce
 
 ## Token selector (checkpoint 3)
 The selector lists the signed in user's wallet tokens, not a global token list. The user first chooses a display currency (NGN, USD, EUR; no default). Rows show logo (or letter), symbol, name, balance and value, with frozen amounts noted as not spendable. Tokens that can never be paid (unsupported program or extension) or whose balance clearly cannot cover the amount owed are disabled with a short reason. Choosing a token runs the server eligibility check when the amount owed is known. Below the list, "Search by token address" shows a distinct message for each outcome (invalid, not found, not a token, unsupported, not indexed, not held, frozen, no reliable value). A token the wallet does not hold is never selectable. A searched held token is added only if it is not already listed. Not verified in a browser (no DOM test environment).
+
+## Preferred currency display
+
+The account's preferred currency (stored server side) is the default for new invoice currency, the Normal Pay amount field, token portfolio values, the dashboard, sales totals and activity. USDC amounts stay exact and primary; values in the preferred currency are labelled estimates. An invoice keeps the currency its creator chose. That amount is the only billed amount. A signed in payer who prefers another currency also sees a clearly labelled, informational estimate in their own currency, never used for billing or settlement. A guest has no preference and sees the invoice currency and the USDC to pay.

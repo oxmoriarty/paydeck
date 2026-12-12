@@ -4,6 +4,7 @@ import { Card, PageShell } from "@/components/ui";
 import { InvoiceForm } from "@/features/invoices/invoice-form";
 import { formatMinor } from "@/lib/invoices/currency";
 import { INVOICE_STATUS_LABEL } from "@/lib/invoices/types";
+import { preferredCurrency } from "@/server/account";
 import { invoiceStore } from "@/server/invoices";
 import { requireMerchant } from "@/server/services/page-auth";
 
@@ -18,7 +19,7 @@ export default async function InvoicesPage() {
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Create an invoice</h1>
         <p className="text-sm text-muted">Customers pay with any eligible token. You receive USDC directly in your wallet.</p>
-        <InvoiceForm />
+        <InvoiceForm defaultCurrency={await preferredCurrency(user.id)} />
       </Card>
       <Card className="space-y-3">
         <h2 className="text-lg font-semibold">Your invoices</h2>

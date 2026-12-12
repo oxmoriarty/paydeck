@@ -1,13 +1,12 @@
 import { ArrowRightLeft, Link2, QrCode, Receipt, ShieldCheck, UserRound, Wallet } from "lucide-react";
 import Link from "next/link";
-import { QrScanner } from "@/features/scanner/qr-scanner";
 import { InvoiceMockup, PaymentReviewMockup } from "@/features/landing/mockups";
 
 const primaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c]";
 const secondaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-surface px-5 text-sm font-semibold hover:bg-[#222226]";
 
 const STEPS = [
-  { title: "Choose who to pay", text: "Enter a Paydeck username, scan a QR code, or open an invoice link." },
+  { title: "Choose who to pay", text: "Enter a Paydeck username, scan a QR code in the app, or open an invoice link." },
   { title: "Choose a token", text: "Pick from the eligible tokens in your wallet. Paydeck shows the estimate and the fees before you sign." },
   { title: "Review and pay", text: "Approve in your own wallet. The recipient gets USDC once Solana finalizes the payment." },
 ];
@@ -53,9 +52,8 @@ export default function Home() {
                 See how it works
               </a>
             </div>
-            <QrScanner authenticated={false} />
             <p className="text-sm text-muted">
-              Paying an invoice? Open the link you were sent. You do not need an account.
+              Paying an invoice? Scan its QR code with your phone camera or open the link you were sent. You can pay as a guest or log in.
             </p>
           </div>
           <PaymentReviewMockup />

@@ -3,13 +3,14 @@ import { Card, PageShell } from "@/components/ui";
 import { QrScanner } from "@/features/scanner/qr-scanner";
 import { PayForm } from "@/features/payments/pay-form";
 import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
+import { preferredCurrency } from "@/server/account";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Pay" };
 export const dynamic = "force-dynamic";
 
 export default async function PayPage({ searchParams }: { searchParams: Promise<{ to?: string }> }) {
-  await requireAccount();
+  const { user } = await requireAccount();
   const q = await searchParams;
 
   const to = q.to && USERNAME_PATTERN.test(normalizeUsername(q.to)) ? normalizeUsername(q.to) : "";
@@ -17,7 +18,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay by username</h1>
-        <PayForm initialUsername={to} />
+        <PayForm initialUsername={to} defaultCurrency={await preferredCurrency(user.id)} />
         <QrScanner authenticated />
       </Card>
     </PageShell>

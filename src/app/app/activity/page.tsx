@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, PageShell } from "@/components/ui";
 import { usdc } from "@/lib/format/usdc";
+import { usdcToPreferred } from "@/lib/account/currency-display";
+import { nowMs } from "@/lib/format/now";
+import { preferredCurrency } from "@/server/account";
+import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
 import { requireAccount } from "@/server/services/page-auth";
 
@@ -10,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 export default async function ActivityPage() {
   const { user } = await requireAccount();
-  const items = await invoiceStore().activity(user.id, 100);
+  const [items, currency, rates] = await Promise.all([invoiceStore().activity(user.id, 100), preferredCurrency(user.id), usdRatesOrNull()]);
+  const now = nowMs();
   return (
     <PageShell>
       <Card className="space-y-3">
@@ -23,7 +28,12 @@ export default async function ActivityPage() {
               <li key={a.reference} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <span>
                   {a.direction === "sent" ? "Sent to" : "Received from"} {a.counterparty_username ? `@${a.counterparty_username}` : "a guest wallet"}
-                  {a.received_usdc_base_units && <span className="ml-2 tabular-nums">{usdc(a.received_usdc_base_units)}</span>}
+                  {a.received_usdc_base_units && (
+                    <span className="ml-2 tabular-nums">
+                      {usdc(a.received_usdc_base_units)}
+                      {usdcToPreferred(a.received_usdc_base_units, currency, rates, now) && ` (about ${usdcToPreferred(a.received_usdc_base_units, currency, rates, now)}, estimate)`}
+                    </span>
+                  )}
                   <span className="block text-muted">{new Date(a.created_at).toUTCString()}</span>
                 </span>
                 <span className="flex items-center gap-3">

@@ -3,6 +3,7 @@ import { errors, json, sameOrigin } from "@/lib/api/respond";
 import { serverEnv } from "@/lib/env";
 import { FIAT } from "@/lib/market/fx";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
+import { preferredCurrency } from "@/server/account";
 import { portfolioService } from "@/server/market";
 import { marketFailure } from "@/server/market/http";
 import { onboardingState } from "@/server/services/onboarding";
@@ -11,7 +12,7 @@ import { currentUser } from "@/server/services/session";
 
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({ mint: z.string().min(1).max(100), currency: z.enum(FIAT) });
+const bodySchema = z.object({ mint: z.string().min(1).max(100), currency: z.enum(FIAT).optional() });
 
 /**
  * Mint address search. An invalid address is answered without touching any provider. The outcome
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   if (state.stage !== "complete") return errors.forbidden();
 
   try {
-    return json(await portfolioService().searchMint(state.walletAddress, parsed.data.mint, parsed.data.currency));
+    return json(await portfolioService().searchMint(state.walletAddress, parsed.data.mint, parsed.data.currency ?? (await preferredCurrency(user.id))));
   } catch (e) {
     return marketFailure(e);
   }
