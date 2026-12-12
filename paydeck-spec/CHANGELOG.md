@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-07 - Token logos in the pill and lists
+- Root cause: the default USDC pill took its logo from the wallet's USDC portfolio row, and the portfolio only lists tokens the wallet holds, so a wallet without USDC (or a row without a logo) showed the letter "U". Fixed by fetching the USDC identity from CoinGecko on the server (`usdcLogoUrl` in `src/server/market/index.ts`, existing pools endpoint and cache) and passing it as `usdcImageUrl` to the pay page, the invoice page and the guest pill. `defaultUsdcToken` prefers the portfolio row logo, then the server logo.
+- New shared `TokenLogo` (`src/features/tokens/token-logo.tsx`) is used by the pill and by the portfolio and search rows. It shows the letter only when there is no logo, and falls back to the letter when the browser fails to load the image (`onError`). A selected token's `imageUrl` already flows from the row into the pill.
+- `safeTokenImageUrl` now treats CoinGecko's literal `missing.png` placeholder as no logo. The allowed host list is unchanged (matches the documented `image_url` hosts; CSP unchanged).
+- Unchanged: payment verification, settlement, Jupiter, eligibility, order APIs.
+- Tests: `tests/unit/token-logo.test.ts`. Not run against live CoinGecko or in a browser.
+
 ## 2027-01-06 - Combined Amount box with token pill and modal
 - Normal Pay and signed in invoice checkout show one "Amount" box: amount input (saved currency, no selector) or fixed invoice amount, token pill (USDC default), wallet balance under the pill. The pill opens an accessible token modal (search bar, token list, same inactive and eligibility rules). Choosing a token closes the modal, then the server eligibility check runs.
 - Fixed gap: Normal Pay now passes the USDC equivalent of the entered amount to the list, so tokens whose balance cannot cover it are inactive with "Balance is not enough for this payment." USDC is treated as a direct transfer (no slippage buffer) in the list and the amount.

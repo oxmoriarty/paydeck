@@ -11,9 +11,11 @@ export function AccountInvoiceCheckout({
   owedUsdcBaseUnits,
   minimumUsdcBaseUnits,
   usdcMint,
+  usdcImageUrl = null,
 }: {
   reference: string;
   usdcMint: string;
+  usdcImageUrl?: string | null;
   owedUsdcBaseUnits: string;
   minimumUsdcBaseUnits: string;
 }) {
@@ -27,6 +29,7 @@ export function AccountInvoiceCheckout({
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
         usdcMint,
+        usdcImageUrl,
         summary: "USDC is selected by default. Tap the token to choose another eligible token you hold. Paydeck calculates how much to send, and you review it before signing. The merchant receives USDC. Use the wallet linked to your account.",
       }}
     />
@@ -34,7 +37,7 @@ export function AccountInvoiceCheckout({
 }
 
 /** Signed out visitor on a payable invoice: pay as a guest (USDC only) or log in or sign up and come back here. */
-export function InvoiceOptions({ reference, usdcMint, owedUsdcBaseUnits, loginHref }: { reference: string; usdcMint: string; owedUsdcBaseUnits: string; loginHref: string }) {
+export function InvoiceOptions({ reference, usdcMint, usdcImageUrl = null, owedUsdcBaseUnits, loginHref }: { reference: string; usdcMint: string; usdcImageUrl?: string | null; owedUsdcBaseUnits: string; loginHref: string }) {
   const [guest, setGuest] = useState(false);
   return (
     <div className="space-y-4">
@@ -47,7 +50,7 @@ export function InvoiceOptions({ reference, usdcMint, owedUsdcBaseUnits, loginHr
         </a>
       </div>
       <p className="text-sm text-muted">Guests pay in USDC only. Log in to pay with other tokens you hold.</p>
-      {guest && <GuestInvoiceCheckout reference={reference} usdcMint={usdcMint} owedUsdcBaseUnits={owedUsdcBaseUnits} />}
+      {guest && <GuestInvoiceCheckout reference={reference} usdcMint={usdcMint} usdcImageUrl={usdcImageUrl} owedUsdcBaseUnits={owedUsdcBaseUnits} />}
     </div>
   );
 }

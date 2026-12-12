@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Notice } from "@/components/ui";
 import { requiredTokenUnits, type PillToken } from "@/lib/payments/amount-box";
+import { TokenLogo } from "@/features/tokens/token-logo";
 import { rowState } from "@/lib/payments/token-row-state";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 import { usePortfolio, type PortfolioState, type Row } from "@/features/tokens/use-portfolio";
@@ -194,14 +195,7 @@ export function TokenSelector({
                     aria-pressed={selected === t.mint}
                     className={`flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left ${active ? "aria-pressed:bg-surface" : "cursor-default opacity-60"}`}
                   >
-                    {t.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={t.imageUrl} alt="" width={28} height={28} className="size-7 shrink-0 rounded-full" />
-                    ) : (
-                      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-xs">
-                        {(t.symbol ?? "?").slice(0, 1)}
-                      </span>
-                    )}
+                    <TokenLogo symbol={t.symbol} imageUrl={t.imageUrl} />
                     <span className="min-w-0">
                       <span className="font-semibold">{t.symbol ?? "Unknown"}</span>
                       <span className="ml-2 break-words text-muted">{t.name ?? ""}</span>
@@ -259,14 +253,7 @@ export function TokenSelector({
                   aria-pressed={selected === t.mint}
                 >
                   <span className="flex items-center gap-3">
-                    {t.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={t.imageUrl} alt="" width={28} height={28} className="size-7 rounded-full" />
-                    ) : (
-                      <span aria-hidden className="flex size-7 items-center justify-center rounded-full bg-surface text-xs">
-                        {(t.symbol ?? "?").slice(0, 1)}
-                      </span>
-                    )}
+                    <TokenLogo symbol={t.symbol} imageUrl={t.imageUrl} />
                     <span>
                       <span className="font-semibold">{t.symbol ?? "Unknown"}</span>
                       <span className="ml-2 text-muted">{t.name ?? ""}</span>

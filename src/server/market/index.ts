@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { CoinGeckoClient, CoinGeckoError } from "@/lib/market/coingecko-client";
+import { FRESH_MAX_MS } from "@/lib/market/config";
 import { PortfolioService } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
 import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
@@ -48,4 +49,17 @@ export function portfolioService(): PortfolioService {
     fetchTokenAccounts: (owner) => fetchWalletTokenAccounts(rpc, owner, fetch, fallback),
   });
   return portfolio;
+}
+
+/**
+ * CoinGecko logo URL of the USDC mint, for the default token pill when the wallet holds no USDC.
+ * Null when CoinGecko is unavailable or has no logo, in which case the pill shows the letter.
+ */
+export async function usdcLogoUrl(mint: string): Promise<string | null> {
+  if (!mint) return null;
+  try {
+    return (await marketService().snapshot(mint, FRESH_MAX_MS))?.imageUrl ?? null;
+  } catch {
+    return null;
+  }
 }

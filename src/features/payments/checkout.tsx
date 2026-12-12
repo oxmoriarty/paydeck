@@ -21,6 +21,7 @@ import {
   tokenAfterAmountChange,
   type EligibilityState,
   type PillToken,
+  defaultUsdcToken,
 } from "@/lib/payments/amount-box";
 import { fiatToUsdcBaseUnits } from "@/lib/payments/estimate";
 import { invoiceReviewRows } from "@/lib/payments/invoice-review";
@@ -52,6 +53,8 @@ export type CheckoutConfig = {
   minimumUsdcBaseUnits?: string;
   /** The USDC mint. USDC is the default token and is paid by direct transfer. */
   usdcMint: string;
+  /** CoinGecko logo URL of USDC, fetched on the server, for the default pill when the wallet holds no USDC. */
+  usdcImageUrl?: string | null;
   /** Fiat amount entry for a plain username payment. */
   fiatEntry?: boolean;
   /** The account's saved preferred currency, the fixed currency of the amount field. */
@@ -147,17 +150,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       ? fiatToUsdcBaseUnits(fiatAmount.trim(), rates[currency])
       : null;
   const usdcRow = portfolio.data?.tokens.find((t) => t.mint === config.usdcMint);
-  const defaultToken: PillToken | null = portfolio.data
-    ? {
-        mint: config.usdcMint,
-        symbol: "USDC",
-        decimals: 6,
-        priceUsd: "1",
-        imageUrl: usdcRow?.imageUrl ?? null,
-        spendableBaseUnits: usdcRow?.spendableBaseUnits ?? "0",
-        spendableText: usdcRow?.spendableText ?? "0",
-      }
-    : null;
+  const defaultToken: PillToken | null = portfolio.data ? defaultUsdcToken(config.usdcMint, usdcRow, config.usdcImageUrl) : null;
   const token = chosen ?? defaultToken;
   // A suggestion only. The server checks the real quote against what is owed.
   const need = token ? requiredTokenUnits(token, owedUsdc, config.usdcMint) : null;

@@ -7,7 +7,11 @@ export function safeTokenImageUrl(value: string | null | undefined): string | nu
   try {
     const u = new URL(value);
     if (u.protocol !== "https:" || u.username || u.password) return null;
-    return (TOKEN_IMAGE_HOSTS as readonly string[]).includes(u.hostname) ? u.toString() : null;
+    if (!(TOKEN_IMAGE_HOSTS as readonly string[]).includes(u.hostname)) return null;
+    // CoinGecko answers some onchain tokens with a literal "missing.png" placeholder. That means no logo.
+    const file = u.pathname.split("/").pop()?.toLowerCase() ?? "";
+    if (file === "missing.png" || file.startsWith("missing.")) return null;
+    return u.toString();
   } catch {
     return null;
   }

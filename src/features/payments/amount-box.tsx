@@ -2,20 +2,10 @@
 
 import { ChevronDown, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
+import { TokenLogo } from "@/features/tokens/token-logo";
 import { AMOUNT_CURRENCY_SYMBOL } from "@/lib/payments/amount-box";
 
 export type PillView = { symbol: string | null; imageUrl: string | null };
-
-function TokenLogo({ symbol, imageUrl }: PillView) {
-  return imageUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={imageUrl} alt="" width={24} height={24} className="size-6 shrink-0 rounded-full" />
-  ) : (
-    <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-border text-xs font-semibold">
-      {(symbol ?? "?").slice(0, 1)}
-    </span>
-  );
-}
 
 /**
  * One box for the amount and the token: amount on the left, token pill on the right, the selected
@@ -54,7 +44,7 @@ export function AmountBox({
   const symbol = AMOUNT_CURRENCY_SYMBOL[currency];
   const pillBody = (
     <>
-      <TokenLogo symbol={pill.symbol} imageUrl={pill.imageUrl} />
+      <TokenLogo symbol={pill.symbol} imageUrl={pill.imageUrl} size={24} />
       <span className="font-semibold">{pill.symbol ?? "Token"}</span>
       {!pillFixed && <ChevronDown className="size-4 shrink-0 text-muted" aria-hidden />}
     </>

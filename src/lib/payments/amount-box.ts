@@ -91,3 +91,23 @@ export function amountBoxMessage(input: {
 
 /** Currency symbols for the amount label. Mirrors the display map used by the token list. */
 export const AMOUNT_CURRENCY_SYMBOL = { USD: "$", EUR: "\u20ac", NGN: "\u20a6" } as const;
+
+/**
+ * The default USDC pill token. The logo comes from the user's USDC row when present, otherwise from
+ * the CoinGecko identity the server fetched for the USDC mint, so it shows even when the wallet holds no USDC.
+ */
+export function defaultUsdcToken(
+  usdcMint: string,
+  row: { imageUrl: string | null; spendableBaseUnits: string; spendableText: string } | undefined,
+  serverImageUrl: string | null | undefined,
+): PillToken {
+  return {
+    mint: usdcMint,
+    symbol: "USDC",
+    decimals: 6,
+    priceUsd: "1",
+    imageUrl: row?.imageUrl ?? serverImageUrl ?? null,
+    spendableBaseUnits: row?.spendableBaseUnits ?? "0",
+    spendableText: row?.spendableText ?? "0",
+  };
+}

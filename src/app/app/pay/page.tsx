@@ -5,6 +5,7 @@ import { PayForm } from "@/features/payments/pay-form";
 import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
 import { preferredCurrency } from "@/server/account";
 import { usdcMint } from "@/server/payments";
+import { usdcLogoUrl } from "@/server/market";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Pay" };
@@ -19,7 +20,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay by username</h1>
-        <PayForm initialUsername={to} defaultCurrency={await preferredCurrency(user.id)} usdcMint={usdcMint()} />
+        <PayForm initialUsername={to} defaultCurrency={await preferredCurrency(user.id)} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
         <QrScanner authenticated />
       </Card>
     </PageShell>

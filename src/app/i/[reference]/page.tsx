@@ -10,6 +10,7 @@ import { invoiceAmountView } from "@/lib/account/currency-display";
 import { preferredCurrency } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
+import { usdcLogoUrl } from "@/server/market";
 import { usdcMint } from "@/server/payments";
 import { currentUser } from "@/server/services/session";
 
@@ -46,6 +47,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
   if (!inv.payable) return <Unavailable />;
   // Authoritative data is read on every request. Nothing from before a login is reused.
   const user = await currentUser();
+  const usdcImageUrl = await usdcLogoUrl(usdcMint());
   // Only a signed in payer has a preference. A guest sees the invoice currency and the USDC to pay.
   const preferred = user ? await preferredCurrency(user.id) : null;
   const view = invoiceAmountView(inv, preferred, preferred && preferred !== inv.currency ? await usdRatesOrNull() : null, nowMs());
@@ -82,12 +84,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
               owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits}
               minimumUsdcBaseUnits={inv.minimumAcceptableUsdcBaseUnits}
               usdcMint={usdcMint()}
+              usdcImageUrl={usdcImageUrl}
             />
           </>
         ) : (
           <InvoiceOptions
             reference={inv.reference}
             usdcMint={usdcMint()}
+            usdcImageUrl={usdcImageUrl}
             owedUsdcBaseUnits={inv.settlementTargetUsdcBaseUnits}
             loginHref={loginUrlFor(`/i/${inv.reference}`, "")}
           />
