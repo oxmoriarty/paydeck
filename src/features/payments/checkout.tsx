@@ -39,7 +39,7 @@ export type CheckoutConfig = {
   minimumUsdcBaseUnits?: string;
   /** Fiat amount entry for a plain username payment. */
   fiatEntry?: boolean;
-  /** The account's preferred currency, the starting currency of the amount field. */
+  /** The account's saved preferred currency, the fixed currency of the amount field. */
   defaultCurrency?: "USD" | "NGN" | "EUR";
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
@@ -68,7 +68,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [token, setToken] = useState<Token | null>(null);
   const [amount, setAmount] = useState("");
   const [fiatAmount, setFiatAmount] = useState("");
-  const [currency, setCurrency] = useState<"USD" | "NGN" | "EUR">(config.defaultCurrency ?? "USD");
+  // Fixed to the account's saved preferred currency. There is no selector here; it is changed in settings.
+  const currency = config.defaultCurrency ?? "USD";
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
@@ -252,26 +253,14 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             </dl>
           )}
           {config.fiatEntry && (
-            <div className="grid grid-cols-[1fr_6rem] gap-3">
-              <Field
-                id="fiat"
-                label="Amount to send"
-                inputMode="decimal"
-                value={fiatAmount}
-                onChange={(e) => setFiatAmount(e.target.value)}
-                hint={rates ? "Estimated with CoinGecko rates. The recipient receives USDC." : "Exchange rates are unavailable. Enter the token amount below."}
-              />
-              <div className="space-y-1.5">
-                <label htmlFor="currency" className="text-sm font-medium">
-                  Currency
-                </label>
-                <select id="currency" className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm" value={currency} onChange={(e) => setCurrency(e.target.value as typeof currency)}>
-                  <option>USD</option>
-                  <option>NGN</option>
-                  <option>EUR</option>
-                </select>
-              </div>
-            </div>
+            <Field
+              id="fiat"
+              label={`Amount to send (${currency})`}
+              inputMode="decimal"
+              value={fiatAmount}
+              onChange={(e) => setFiatAmount(e.target.value)}
+              hint={rates ? "Estimated with CoinGecko rates. The recipient receives USDC." : "Exchange rates are unavailable. Enter the token amount below."}
+            />
           )}
           {!invoiceMode && (
             <Field

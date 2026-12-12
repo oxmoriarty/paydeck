@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31 - Pay a user uses the saved preferred currency
+- Removed the currency selector from the signed in pay-a-user page. The amount entry, fiat estimate and quote use the account's saved preferred currency (read server side in `src/app/app/pay/page.tsx`). It is changed only in settings.
+- The settings selector, invoice checkout and other pages are unchanged. The order API takes no currency from the client; the `currency` query and body fields on the token routes stay validated against NGN, USD and EUR.
+- Tests: `tests/unit/pay-user-currency.test.ts`.
+
 ## 2026-12-30 - Review fixes for the approved decisions phase (D-33)
 - Removal migration deletes only never-submitted request attempts; submitted, confirming, requires_review and signed payments are kept. Trigger disable, delete and enable run in one `DO` block.
 - Public order limiter: invoice backstop charged only for callers within their own limit; wallet keyed bucket removed (lockout risk).

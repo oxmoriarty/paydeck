@@ -187,7 +187,7 @@ The selector lists the signed in user's wallet tokens, not a global token list. 
 
 ## Preferred currency display
 
-The account's preferred currency (stored server side) is the default for new invoice currency, the Normal Pay amount field, token portfolio values, the dashboard, sales totals and activity. USDC amounts stay exact and primary; values in the preferred currency are labelled estimates. An invoice keeps the currency its creator chose. That amount is the only billed amount. A signed in payer who prefers another currency also sees a clearly labelled, informational estimate in their own currency, never used for billing or settlement. A guest has no preference and sees the invoice currency and the USDC to pay.
+The account's preferred currency (stored server side) is the default for new invoice currency, the Normal Pay amount field (pay a user, no currency selector on that page; the amount label shows the saved currency and it changes only in settings), token portfolio values, the dashboard, sales totals and activity. USDC amounts stay exact and primary; values in the preferred currency are labelled estimates. An invoice keeps the currency its creator chose. That amount is the only billed amount. A signed in payer who prefers another currency also sees a clearly labelled, informational estimate in their own currency, never used for billing or settlement. A guest has no preference and sees the invoice currency and the USDC to pay.
 
 ## Payment review messages added with the approved decisions
 - USDC payer (signed in): the review shows a direct transfer with the amount, recipient and network fee rows only. There are no route, price impact or swap fee rows.
