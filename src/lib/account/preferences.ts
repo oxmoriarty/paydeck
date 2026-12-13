@@ -8,7 +8,7 @@ export const DEFAULT_CURRENCY: Fiat = "USD";
 /** What the recipient gets when the payer pays with a token other than USDC. */
 export const RECIPIENT_GETS = ["send_as_is", "convert_usdc"] as const;
 export type RecipientGets = (typeof RECIPIENT_GETS)[number];
-/** The default for every account, and the fallback when the stored value is missing (for example the migration is not applied). */
+/** The default for every account once the migration is applied. */
 export const DEFAULT_RECIPIENT_GETS: RecipientGets = "send_as_is";
 
 export function isRecipientGets(value: unknown): value is RecipientGets {
@@ -47,15 +47,15 @@ export class PreferenceStore {
   }
 
   /**
-   * The account's default for what the recipient gets. Send as is when the stored value is missing or unrecognised,
-   * and also when the read fails because the migration that adds it has not been applied yet.
+   * The account's default for what the recipient gets. Send as is when the stored value is unrecognised. Convert to USDC when the
+   * read fails because the migration that adds it has not been applied yet: the older database readers only understand USDC amounts.
    */
   async getRecipientGets(userId: string): Promise<RecipientGets> {
     try {
       const v = await this.rpc("get_recipient_gets_default", { p_user: userId });
       return isRecipientGets(v) ? v : DEFAULT_RECIPIENT_GETS;
     } catch {
-      return DEFAULT_RECIPIENT_GETS;
+      return "convert_usdc";
     }
   }
 

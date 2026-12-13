@@ -306,4 +306,5 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 ## D-38: Send as is accounting (2027-01-10)
 - **Fix:** for Send as is, `payments.output_usdc_value` holds token base units, not USDC (the column name is historical). `merchant_sales` and the activity and admin review functions now return `output_mint`, exclude Send as is from USDC totals and count them in `sent_as_is_payments`. The UI formats the amount by its token.
 - **Refunds:** the app layer refuses refunds for a non-USDC `output_mint`.
-- **Known gap (follow-up):** the SQL function `create_refund` still accepts a confirmed Send as is payment. Only the app layer refuses it. Move the rule into SQL in a later migration.
+- **Refund rule in SQL:** `create_refund` is replaced in migration `20261231000000` and returns `not_refundable` for `direct_token` payments, in addition to the app layer check.
+- **Before the migration:** Send as is is off. The order route (`gateRecipientGets`) turns `send_as_is` into `convert_usdc` when the preference function is missing, and answers 409 `not_available` for a transfer request with references or a memo. The pay form default is `convert_usdc` in that state. `POST /api/wallet/replace` with `newWalletKind: "embedded"` answers 404 until `wallet_kind` exists.

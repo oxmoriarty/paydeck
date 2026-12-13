@@ -30,7 +30,7 @@ type TransferInfo = {
   message: string | null;
 };
 
-export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "send_as_is", usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
+export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "convert_usdc", usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);

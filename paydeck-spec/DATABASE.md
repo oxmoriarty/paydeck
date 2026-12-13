@@ -240,4 +240,4 @@ Migration `20261231000000_embedded_wallets.sql`, additive, applied after `202612
 - Replaced SQL json functions (`merchant_sales`, activity and admin review) return `output_mint`, exclude Send as is from USDC totals, `merchant_sales` adds `sent_as_is_payments`.
 - For Send as is (`jupiter_router = 'direct_token'`) `payments.output_usdc_value` holds token base units. `payments.recipient_user_id` is null for an address recipient with no Paydeck account.
 - Known gap: `create_refund` still accepts a confirmed Send as is payment.
-- Tested on PGlite only, not on hosted Supabase. The app treats missing columns and functions as off (embedded hidden, recipient gets `send_as_is`).
+- Tested on PGlite only, not on hosted Supabase. The app treats missing columns and functions as off (embedded hidden, recipient gets `convert_usdc`). `POST /api/payments/order` also refuses Send as is on the server until the migration is applied.

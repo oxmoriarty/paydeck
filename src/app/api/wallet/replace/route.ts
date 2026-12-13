@@ -3,7 +3,7 @@ import { logError } from "@/lib/log";
 import { privyOwnsAddress } from "@/lib/embedded/privy-lookup";
 import { adminClient } from "@/lib/supabase/admin";
 import { replaceRequestSchema } from "@/lib/validation/schemas";
-import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
+import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { recordAudit } from "@/server/services/audit";
 import { replaceWalletTwoSignature } from "@/server/services/wallet-change";
 import { walletChangeDeps } from "@/server/wallet-change";
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   const wantKind = body.newWalletKind ?? "external";
   if (wantKind === "embedded") {
     const cfg = embeddedWalletsConfig();
-    if (!cfg.enabled) return errors.forbidden();
+    if (!cfg.enabled || !(await walletKindAvailable())) return json({ error: "not_found", message: "Not available." }, 404);
     const owned = await privyOwnsAddress(cfg, g.user.id, body.newWalletAddress);
     if (owned === "unavailable") return json({ error: "unavailable", message: "Embedded wallets are not reachable right now. Try again later." }, 503);
     if (owned !== "owned") return json({ error: "wallet_unavailable", message: "This wallet cannot be linked to your account." }, 409);

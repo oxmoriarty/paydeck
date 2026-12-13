@@ -187,7 +187,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const token = chosen ?? defaultToken;
   // The control exists only for a plain payment in a token other than USDC. An invoice always settles USDC.
   const showChoice = !config.guest && showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode });
-  const recipientGets: RecipientGets = recipientChoice ?? config.defaultRecipientGets ?? "send_as_is";
+  const recipientGets: RecipientGets = recipientChoice ?? config.defaultRecipientGets ?? "convert_usdc";
   const sendAsIs = showChoice && recipientGets === "send_as_is";
   const sendMode = { sendAsIs };
   // Convert to USDC: a suggestion with a slippage buffer, the server checks the real quote. Send as is: the exact amount at the CoinGecko price.

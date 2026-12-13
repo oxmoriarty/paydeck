@@ -98,10 +98,10 @@ describe("preferences route", () => {
     expect(state.recipientSets).toEqual([]);
   });
 
-  it("works with the migration not applied: reads default to send as is, saving says unavailable", async () => {
+  it("works with the migration not applied: reads default to convert to USDC, saving says unavailable", async () => {
     state.recipientGets = null;
-    expect(await recipientGetsDefault("u1")).toBe("send_as_is");
-    expect(await (await GET()).json()).toEqual({ currency: "USD", recipientGets: "send_as_is" });
+    expect(await recipientGetsDefault("u1")).toBe("convert_usdc");
+    expect(await (await GET()).json()).toEqual({ currency: "USD", recipientGets: "convert_usdc" });
     expect(await preferenceStore().recipientGetsAvailable("u1")).toBe(false);
     const res = await PATCH(patch({ recipientGets: "convert_usdc" }));
     expect(res.status).toBe(503);

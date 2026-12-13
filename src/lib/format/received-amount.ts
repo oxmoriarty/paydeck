@@ -3,7 +3,7 @@ import { usdc } from "./usdc";
 
 /**
  * Token facts the SQL functions return next to an amount. `output_mint` is missing before the embedded wallets migration is
- * applied, and a missing mint means USDC, which is all those databases can hold. `output_symbol` and `output_decimals` are only
+ * applied, and a missing mint means USDC. The server never creates a Send as is payment before the migration (see gateRecipientGets), so those databases only hold USDC amounts. `output_symbol` and `output_decimals` are only
  * present for a Send as is payment.
  */
 export interface OutputToken {

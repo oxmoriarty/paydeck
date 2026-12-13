@@ -35,11 +35,11 @@ describe("recipient gets default (database)", () => {
     await db.close();
   });
 
-  it("before the migration the store reports default and unavailable instead of failing", async () => {
+  it("before the migration the store reports convert_usdc and unavailable instead of failing", async () => {
     const db = await createDb(FILE);
     await seedUsers(db, { payer: PAYER, recipient: RECIPIENT });
     const store = new PreferenceStore(pgliteRpc(db));
-    expect(await store.getRecipientGets(IDS.payer)).toBe("send_as_is");
+    expect(await store.getRecipientGets(IDS.payer)).toBe("convert_usdc");
     expect(await store.recipientGetsAvailable(IDS.payer)).toBe(false);
     expect(await store.setRecipientGets(IDS.payer, "convert_usdc")).toBe("unavailable");
     await db.close();
@@ -69,5 +69,13 @@ describe("recipient gets default (database)", () => {
     const listed = [...sql().matchAll(/in \(([^)]*)\)/g)].map((m) => [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort());
     expect(listed.length).toBeGreaterThanOrEqual(2);
     for (const l of listed) expect(l).toEqual([...RECIPIENT_GETS].sort());
+  });
+
+  it("falls back to convert_usdc when the migration is not applied", async () => {
+    const failing = new PreferenceStore((async () => {
+      throw new Error("function public.get_recipient_gets_default does not exist");
+    }) as never);
+    expect(await failing.getRecipientGets(IDS.payer)).toBe("convert_usdc");
+    expect(await failing.recipientGetsAvailable(IDS.payer)).toBe(false);
   });
 });
