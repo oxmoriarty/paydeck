@@ -14,7 +14,6 @@ import { onboardingState } from "@/server/services/onboarding";
 import { marketFailure } from "@/server/market/http";
 import { jupiterClient, PaymentsNotConfigured, paymentDeps, usdcMint } from "@/server/payments";
 import { inspectSendAsIs } from "@/lib/payments/send-as-is";
-import { isNativeSolMint } from "@/lib/payments/recipient-gets";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { logError } from "@/lib/log";
@@ -73,8 +72,8 @@ export async function POST(request: Request) {
       }
       const checked = await inspectSendAsIs(deps, parsed.data.mint);
       if (!checked.ok && checked.unavailable) return json({ error: "market_unavailable", message: "Token data is unavailable right now. Try again shortly." }, 503);
-      // Native SOL is not a token account: its balance and fee reserve are checked when the order is created.
-      const reasons = checked.ok ? (isNativeSolMint(parsed.data.mint) || balance.spendable >= amountBaseUnits ? [] : (["INSUFFICIENT_BALANCE"] as const)) : checked.reasons;
+      // For native SOL the balance is the lamport balance less the fee reserve. The full fee check runs when the order is created.
+      const reasons = checked.ok ? (balance.spendable >= amountBaseUnits ? [] : (["INSUFFICIENT_BALANCE"] as const)) : checked.reasons;
       return json({
         mint: parsed.data.mint,
         status: reasons.length === 0 ? "eligible" : "rejected",

@@ -1,5 +1,5 @@
 import { tokenAmountForUsdc } from "./estimate";
-import { isNativeSolMint, tokenBaseUnitsForUsdc } from "./recipient-gets";
+import { tokenBaseUnitsForUsdc } from "./recipient-gets";
 
 /**
  * Framework free rules for the combined Amount box (amount, token pill, token modal, Review payment).
@@ -67,8 +67,6 @@ export function pillPressAction(owedUsdcBaseUnits: bigint | null, portfolioReady
 
 /** True when the token's known balance cannot cover the payment. Unknown prices are left to the server. */
 export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | null, usdcMint: string, opts: SendAsIsOpt = {}): boolean {
-  // Native SOL is not a token account. Its balance and the fee reserve are checked by the server.
-  if (opts.sendAsIs && isNativeSolMint(token.mint)) return false;
   const need = requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint, opts);
   return need !== null && BigInt(token.spendableBaseUnits) < need;
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Native SOL in the token list and search (branch fix-native-sol)
+- Fixed: SOL deposited to a wallet did not appear in the token selector and was missing from search results for "SOL" and "Solana". The portfolio was built only from SPL token accounts, and native SOL is the wallet's lamport balance, not a token account.
+- The portfolio now adds a SOL row from `getBalance`, priced by CoinGecko through the wrapped SOL mint (`So111...112`) like any other token. The full balance is shown. The spendable amount is the balance less the existing 10,000 lamport SOL safety margin (`SOL_SAFETY_MARGIN_LAMPORTS`), and that amount drives "Balance is not enough for this payment." and the eligibility balance check. Zero SOL is not listed.
+- Wrapped SOL held in token accounts is a separate row named "Wrapped SOL" that cannot be chosen (payments of the `So111...112` mint spend native SOL). Search returns native SOL for "SOL", "sol", "Solana" and the mint address, first among exact matches, greyed with 0 when the balance is zero.
+- Removed the Amount box shortcut that skipped the balance check for native SOL with Send as is. Convert to USDC sends `So111...112` as `inputMint` to Jupiter `/order` with no extra parameter, as in Jupiter's Order & Execute example.
+- Not tested against live RPC or CoinGecko.
+
 ## Unreleased - Export key Reveal step (branch passkey-reset-export)
 - Export key now has a Reveal step. The key is not requested or in the page until Reveal is tapped. It is removed on Hide, when the tab is hidden, on navigation or unmount, and after 30 seconds (was 60). Right before the export, a user with the Paydeck passkey check on confirms with the passkey (`POST /api/passkey/confirm`, no side effect, single use, reuses the `enable` challenge purpose so no migration change). Openfort's own verification still runs inside the export.
 - Openfort's built in Export key screen was checked and not used (D-42).

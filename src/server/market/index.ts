@@ -5,6 +5,7 @@ import { FRESH_MAX_MS } from "@/lib/market/config";
 import { PortfolioService } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
 import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
+import { HttpSolanaRpc } from "@/lib/solana/rpc";
 import { fetchMintAccounts } from "@/lib/solana/rpc-mint";
 import { fetchWalletTokenAccounts } from "@/lib/solana/rpc-token-accounts";
 
@@ -47,6 +48,8 @@ export function portfolioService(): PortfolioService {
   portfolio = new PortfolioService({
     market: marketService(),
     fetchTokenAccounts: (owner) => fetchWalletTokenAccounts(rpc, owner, fetch, fallback),
+    // Native SOL is the wallet's lamport balance, not a token account.
+    fetchLamports: (owner) => new HttpSolanaRpc(rpc, fetch, fallback).getBalance(owner),
   });
   return portfolio;
 }

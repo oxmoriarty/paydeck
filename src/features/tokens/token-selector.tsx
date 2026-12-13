@@ -19,6 +19,7 @@ type SearchRow = {
   imageUrl: string | null;
   coingeckoId: string | null;
   decimals: number;
+  native?: boolean;
   held: boolean;
   spendableBaseUnits: string;
   spendableText: string;
@@ -187,7 +188,7 @@ export function TokenSelector({
             const active = state.selectable;
             const reason = state.reason;
             return (
-              <li key={t.mint} role="option" aria-selected={selected === t.mint} aria-disabled={!active} className="px-3 py-2 text-sm">
+              <li key={`${t.mint}:${t.native ? "native" : "token"}`} role="option" aria-selected={selected === t.mint} aria-disabled={!active} className="px-3 py-2 text-sm">
                 <div className="flex items-start justify-between gap-3">
                   <button
                     type="button"
@@ -249,7 +250,7 @@ export function TokenSelector({
             const reason = t.unsupported[0]?.message ?? (short ? "Balance is not enough for this payment." : null);
             const disabled = reason !== null;
             return (
-              <li key={t.mint} role="option" aria-selected={selected === t.mint} aria-disabled={disabled}>
+              <li key={`${t.mint}:${t.native ? "native" : "token"}`} role="option" aria-selected={selected === t.mint} aria-disabled={disabled}>
                 <button
                   type="button"
                   disabled={disabled}

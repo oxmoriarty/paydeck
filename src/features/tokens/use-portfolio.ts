@@ -11,6 +11,8 @@ export type Row = {
   name: string | null;
   imageUrl: string | null;
   decimals: number;
+  /** True for native SOL. A wrapped SOL token account row has the same mint and native false. */
+  native?: boolean;
   spendableBaseUnits: string;
   spendableText: string;
   frozenText: string | null;

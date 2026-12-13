@@ -66,11 +66,14 @@ describe("Send as is in the Amount box rules", () => {
     expect(reviewEnabled({ owedUsdcBaseUnits: 3_000_000n, token: exactOnly, eligibility: "eligible", usdcMint: USDC, sendAsIs: true })).toBe(true);
   });
 
-  it("leaves native SOL balance and fee reserve to the server", () => {
-    const sol = tok({ mint: WRAPPED_SOL_MINT, decimals: 9, priceUsd: "150", spendableBaseUnits: "0" });
-    expect(isNativeSolMint(sol.mint)).toBe(true);
-    expect(balanceTooSmall(sol, 3_000_000n, USDC, { sendAsIs: true })).toBe(false);
-    expect(balanceTooSmall(sol, 3_000_000n, USDC)).toBe(true);
+  it("checks native SOL against its spendable balance (lamports less the fee reserve)", () => {
+    const empty = tok({ mint: WRAPPED_SOL_MINT, decimals: 9, priceUsd: "150", spendableBaseUnits: "0" });
+    expect(isNativeSolMint(empty.mint)).toBe(true);
+    expect(balanceTooSmall(empty, 3_000_000n, USDC, { sendAsIs: true })).toBe(true);
+    expect(balanceTooSmall(empty, 3_000_000n, USDC)).toBe(true);
+    // $3 at $150 is 0.02 SOL.
+    const funded = tok({ mint: WRAPPED_SOL_MINT, decimals: 9, priceUsd: "150", spendableBaseUnits: "20000000" });
+    expect(balanceTooSmall(funded, 3_000_000n, USDC, { sendAsIs: true })).toBe(false);
   });
 });
 

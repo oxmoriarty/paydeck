@@ -1,5 +1,8 @@
 import bs58 from "bs58";
 import { CURRENCY_EXPONENT } from "../invoices/currency";
+import { SOL_SAFETY_MARGIN_LAMPORTS } from "../payments/direct-usdc";
+import { isNativeSolMint } from "../payments/recipient-gets";
+import { WRAPPED_SOL_MINT } from "../solana/ata";
 import type { MintInspection, MintRejection } from "../solana/mint-policy";
 import type { WalletTokenAccount } from "../solana/rpc-token-accounts";
 import { CoinGeckoError } from "./coingecko-client";
@@ -26,6 +29,47 @@ export interface Holding {
   /** Sum over frozen accounts. Never spendable. */
   frozen: bigint;
   accountCount: number;
+  /** True for the wallet's native SOL balance (lamports). Native SOL has no token account. */
+  native?: boolean;
+  /** Native only: the full lamport balance. `spendable` is this minus the fee reserve. */
+  total?: bigint;
+}
+
+export const SOL_DECIMALS = 9;
+/** Labels of the native SOL row. Price and logo still come from CoinGecko (the wrapped SOL mint record). */
+export const NATIVE_SOL_SYMBOL = "SOL";
+export const NATIVE_SOL_NAME = "Solana";
+export const WRAPPED_SOL_LABEL = "Wrapped SOL";
+export const WRAPPED_SOL_REASON_CODE = "WRAPPED_SOL_NOT_SPENDABLE";
+export const WRAPPED_SOL_REASON = "Wrapped SOL in a token account cannot be used to pay. Your SOL balance can.";
+
+/**
+ * Native SOL as a holding. The quantity shown is the full balance, the spendable amount keeps the existing
+ * SOL safety margin so a payment can never leave no SOL for the network fee. It is never frozen.
+ */
+export function nativeHolding(lamports: bigint): Holding {
+  return {
+    mint: WRAPPED_SOL_MINT,
+    program: "token",
+    decimals: SOL_DECIMALS,
+    spendable: lamports > SOL_SAFETY_MARGIN_LAMPORTS ? lamports - SOL_SAFETY_MARGIN_LAMPORTS : 0n,
+    frozen: 0n,
+    accountCount: 0,
+    native: true,
+    total: lamports,
+  };
+}
+
+/** Whether a text query names the native SOL asset (same case insensitive contains rule as CoinGecko candidates). */
+export function matchesNativeSol(lowerQuery: string): boolean {
+  return NATIVE_SOL_SYMBOL.toLowerCase().includes(lowerQuery) || NATIVE_SOL_NAME.toLowerCase().includes(lowerQuery);
+}
+
+/** The CoinGecko name of the wrapped SOL token account row, never the same text as the native row. */
+function wrappedIdentity(symbol: string | null, name: string | null): { symbol: string | null; name: string } {
+  const n = (name ?? "").trim();
+  const clash = n === "" || n.toLowerCase() === NATIVE_SOL_NAME.toLowerCase() || n.toLowerCase() === NATIVE_SOL_SYMBOL.toLowerCase();
+  return { symbol, name: clash ? WRAPPED_SOL_LABEL : n };
 }
 
 /**
@@ -149,6 +193,8 @@ export interface TokenRow {
   spendableText: string;
   frozenText: string | null;
   accountCount: number;
+  /** True for the wallet's native SOL. A token account holding wrapped SOL has the same mint with native false. */
+  native: boolean;
   currency: Fiat;
   /** Decimal string in the preferred currency, 6 places. */
   fiatValue: string;
@@ -168,6 +214,8 @@ export class ProviderUnavailableError extends Error {
 export interface PortfolioDeps {
   market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates"> & Partial<Pick<MarketService, "searchPools">>;
   fetchTokenAccounts: (owner: string) => Promise<WalletTokenAccount[]>;
+  /** Native SOL balance in lamports (RPC getBalance). When absent native SOL is not listed. */
+  fetchLamports?: (owner: string) => Promise<bigint>;
   now?: () => number;
 }
 
@@ -216,6 +264,8 @@ export interface SearchRow {
   /** CoinGecko coin id, used only to link to the coin page. Null when unknown. */
   coingeckoId: string | null;
   decimals: number;
+  /** True for the wallet's native SOL. A token account holding wrapped SOL has the same mint with native false. */
+  native: boolean;
   /** True when the wallet has a spendable balance. */
   held: boolean;
   spendableBaseUnits: string;
@@ -240,6 +290,13 @@ export interface TokenSearchResult {
   notice: string | null;
 }
 
+/** Native SOL is labelled SOL, a token account holding wrapped SOL keeps CoinGecko's name (never the native label). */
+function tokenIdentity(h: Pick<Holding, "mint" | "native">, symbol: string | null, name: string | null): { symbol: string | null; name: string | null } {
+  if (h.native) return { symbol: NATIVE_SOL_SYMBOL, name: NATIVE_SOL_NAME };
+  if (h.mint === WRAPPED_SOL_MINT) return wrappedIdentity(symbol, name);
+  return { symbol, name };
+}
+
 export class PortfolioService {
   private now: () => number;
   constructor(private deps: PortfolioDeps) {
@@ -249,6 +306,16 @@ export class PortfolioService {
   private async accounts(owner: string): Promise<WalletTokenAccount[]> {
     try {
       return await this.deps.fetchTokenAccounts(owner);
+    } catch {
+      throw new ProviderUnavailableError("rpc");
+    }
+  }
+
+  /** Native SOL balance, or null when native SOL is not configured. */
+  private async lamports(owner: string): Promise<bigint | null> {
+    if (!this.deps.fetchLamports) return null;
+    try {
+      return await this.deps.fetchLamports(owner);
     } catch {
       throw new ProviderUnavailableError("rpc");
     }
@@ -264,36 +331,50 @@ export class PortfolioService {
   }
 
   private row(h: Holding, mint: MintInspection, market: MarketSnapshot, v: Extract<Valuation, { ok: true }>, currency: Fiat): TokenRow {
+    const ident = tokenIdentity(h, market.symbol, market.name);
+    const wrapped = h.mint === WRAPPED_SOL_MINT && !h.native;
     return {
       mint: h.mint,
       program: h.program,
-      symbol: market.symbol,
-      name: market.name,
+      symbol: ident.symbol,
+      name: ident.name,
       imageUrl: market.imageUrl,
       decimals: h.decimals,
       spendableBaseUnits: h.spendable.toString(),
       frozenBaseUnits: h.frozen.toString(),
-      spendableText: formatTokenAmount(h.spendable, h.decimals),
+      // Native SOL shows the full balance. Only the spendable amount excludes the fee reserve.
+      spendableText: formatTokenAmount(h.native ? (h.total ?? h.spendable) : h.spendable, h.decimals),
       frozenText: h.frozen > 0n ? formatTokenAmount(h.frozen, h.decimals) : null,
       accountCount: h.accountCount,
+      native: h.native === true,
       currency,
       fiatValue: formatDecimal(v.fiat, 6),
       fiatText: formatFiat(v.fiat, currency),
       priceUsd: formatDecimal(v.priceUsd, 12),
       marketFetchedAt: new Date(market.fetchedAt).toISOString(),
-      unsupported: mint.rejections.map((code) => ({ code, message: REASON_TEXT[code] })),
+      unsupported: wrapped
+        ? [{ code: WRAPPED_SOL_REASON_CODE as MintRejection, message: WRAPPED_SOL_REASON }]
+        : mint.rejections.map((code) => ({ code, message: REASON_TEXT[code] })),
     };
   }
 
   /** Aggregated spendable and frozen balance of one mint for the payer wallet (RPC only). */
   async balanceOf(owner: string, mint: string): Promise<{ spendable: bigint; frozen: bigint }> {
+    // The wrapped SOL mint is paid from native SOL, never from wrapped SOL token accounts.
+    if (isNativeSolMint(mint)) {
+      const lamports = await this.lamports(owner);
+      if (lamports !== null) return { spendable: nativeHolding(lamports).spendable, frozen: 0n };
+    }
     const h = aggregateHoldings((await this.accounts(owner)).filter((a) => a.mint === mint))[0];
     return { spendable: h?.spendable ?? 0n, frozen: h?.frozen ?? 0n };
   }
 
   /** Tokens the wallet can spend (> 0) that CoinGecko values above zero in `currency`. */
   async portfolio(owner: string, currency: Fiat): Promise<PortfolioResult> {
-    const holdings = aggregateHoldings(await this.accounts(owner)).filter((h) => h.spendable > 0n);
+    const [accounts, lamports] = await Promise.all([this.accounts(owner), this.lamports(owner)]);
+    const holdings = aggregateHoldings(accounts).filter((h) => h.spendable > 0n);
+    // Native SOL is listed while any lamports remain, even when all of it is the fee reserve (the row then cannot cover a payment).
+    if (lamports !== null && lamports > 0n) holdings.unshift(nativeHolding(lamports));
     if (holdings.length === 0) return { currency, tokens: [], truncated: false, partial: false };
     const truncated = holdings.length > MAX_PRICED_MINTS;
     const batch = holdings.slice(0, MAX_PRICED_MINTS);
@@ -301,7 +382,7 @@ export class PortfolioService {
     // Price first (batched, no RPC), then inspect only mints CoinGecko prices. Cutting happens after ranking.
     const rates = await this.ratesOrNull();
     if (!rates) throw new ProviderUnavailableError("coingecko");
-    const snapshots = await this.deps.market.batchSnapshots(batch.map((h) => h.mint));
+    const snapshots = await this.deps.market.batchSnapshots([...new Set(batch.map((h) => h.mint))]);
     const failures = batch.filter((h) => !snapshots.get(h.mint)).length;
     if (failures === batch.length) throw new ProviderUnavailableError("coingecko");
     let partial = failures > 0;
@@ -310,7 +391,7 @@ export class PortfolioService {
       const m = snapshots.get(h.mint);
       return m && m.hasPool && m.priceUsd !== null && m.priceUsd > 0n;
     });
-    const inspections = await this.deps.market.inspectMints(candidates.map((h) => h.mint));
+    const inspections = await this.deps.market.inspectMints([...new Set(candidates.map((h) => h.mint))]);
     if (candidates.length > 0 && candidates.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc");
 
     const valued: { row: TokenRow; fiat: Decimal }[] = [];
@@ -323,11 +404,14 @@ export class PortfolioService {
       // A mint that is not a mint on chain cannot hold a real balance.
       if (info.decimals === null) continue;
       const market = snapshots.get(h.mint)!;
-      const v = valueHolding(h, info, market, rates, currency, this.now());
+      // Native SOL is valued on its full balance, not only the spendable part.
+      const v = valueHolding(h.native ? { spendable: h.total ?? h.spendable, decimals: h.decimals } : h, info, market, rates, currency, this.now());
       if (v.ok) valued.push({ row: this.row(h, info, market, v, currency), fiat: v.fiat });
     }
 
-    valued.sort((a, b) => (a.fiat === b.fiat ? (a.row.mint < b.row.mint ? -1 : 1) : a.fiat > b.fiat ? -1 : 1));
+    valued.sort((a, b) =>
+      a.fiat === b.fiat ? (a.row.mint === b.row.mint ? (a.row.native ? -1 : 1) : a.row.mint < b.row.mint ? -1 : 1) : a.fiat > b.fiat ? -1 : 1,
+    );
     const tokens = valued.map((v) => v.row);
     return { currency, tokens, truncated, partial };
   }
@@ -366,7 +450,9 @@ export class PortfolioService {
     }
 
     // 3. The wallet's accounts for this mint.
-    const holding = aggregateHoldings((await this.accounts(owner)).filter((a) => a.mint === mint))[0];
+    // The wrapped SOL mint is the wallet's native SOL here, the same row the portfolio lists.
+    const lamports = isNativeSolMint(mint) ? await this.lamports(owner) : null;
+    const holding = lamports !== null ? (lamports > 0n ? nativeHolding(lamports) : undefined) : aggregateHoldings((await this.accounts(owner)).filter((a) => a.mint === mint))[0];
     const common = { ...base, program: info.program, identity };
     if (!holding || (holding.spendable === 0n && holding.frozen === 0n)) {
       return { ...common, outcome: "not_held", reasons: [{ code: "NOT_HELD", message: "Your wallet does not hold this token, so it cannot be used to pay." }] };
@@ -378,7 +464,7 @@ export class PortfolioService {
 
     // 4. Valuation reliability.
     const rates = await this.ratesOrNull();
-    const v = valueHolding(holding, info, market, rates, currency, this.now());
+    const v = valueHolding(holding.native ? { spendable: holding.total ?? holding.spendable, decimals: holding.decimals } : holding, info, market, rates, currency, this.now());
     if (!v.ok) {
       return { ...common, outcome: "valuation_unavailable", frozenText, reasons: [{ code: v.reason.toUpperCase(), message: "No reliable value is available for this token right now." }] };
     }
@@ -407,6 +493,11 @@ export class PortfolioService {
         if (e instanceof CoinGeckoError) throw new ProviderUnavailableError("coingecko");
         throw e;
       }
+      // CoinGecko names the wrapped SOL mint "Wrapped SOL", so "Solana" never finds it. The wallet's native SOL
+      // is added by mint when the query names it. Price and logo still come from CoinGecko for that mint.
+      if (this.deps.fetchLamports && matchesNativeSol(q.query.toLowerCase()) && !candidates.some((c) => c.mint === WRAPPED_SOL_MINT)) {
+        candidates.unshift({ mint: WRAPPED_SOL_MINT, symbol: null, name: null, imageUrl: null, coingeckoId: null, liquidityUsd: null, volume24hUsd: null });
+      }
       if (candidates.length === 0) return empty(null);
     }
 
@@ -414,6 +505,7 @@ export class PortfolioService {
     if (!rates) throw new ProviderUnavailableError("coingecko");
     const mints = candidates.map((c) => c.mint);
     const holdings = new Map(aggregateHoldings(await this.accounts(owner)).map((h) => [h.mint, h]));
+    const lamports = mints.includes(WRAPPED_SOL_MINT) ? await this.lamports(owner) : null;
     const inspections = await this.deps.market.inspectMints(mints, kind === "address");
     if (mints.every((m) => !inspections.get(m))) throw new ProviderUnavailableError("rpc");
 
@@ -442,8 +534,47 @@ export class PortfolioService {
         continue;
       }
       if (snap.decimals !== null && snap.decimals !== info.decimals) continue;
-      const holding = holdings.get(c.mint);
       const decimals = info.decimals;
+      const now = this.now();
+      const priceFiat = usdToFiat(snap.priceUsd, currency, rates, now);
+      const emit = (h: Holding | undefined, serverReasonCode: string | null, serverReason: string | null) => {
+        const spendable = h && h.decimals === decimals ? h.spendable : 0n;
+        const frozen = h && h.decimals === decimals ? h.frozen : 0n;
+        // Native SOL shows and is valued on its full balance, the spendable amount only drives the payment check.
+        const shown = h?.native ? (h.total ?? spendable) : spendable;
+        const ident = tokenIdentity({ mint: c.mint, native: h?.native }, snap.symbol ?? c.symbol, snap.name ?? c.name);
+        rows.push({
+          mint: c.mint,
+          program: info.program === "token-2022" ? "token-2022" : "token",
+          symbol: ident.symbol,
+          name: ident.name,
+          imageUrl: snap.imageUrl ?? c.imageUrl,
+          coingeckoId: snap.coingeckoId ?? c.coingeckoId,
+          decimals,
+          native: h?.native === true,
+          held: spendable > 0n,
+          spendableBaseUnits: spendable.toString(),
+          spendableText: formatTokenAmount(shown, decimals),
+          frozenText: frozen > 0n ? formatTokenAmount(frozen, decimals) : null,
+          currency,
+          fiatText: formatFiat(usdToFiat(mul(fromBaseUnits(shown, decimals), snap.priceUsd!), currency, rates, now), currency),
+          priceUsd: formatDecimal(snap.priceUsd!, 12),
+          priceText: formatFiat(priceFiat, currency),
+          serverReason,
+          serverReasonCode,
+        });
+      };
+
+      if (c.mint === WRAPPED_SOL_MINT && lamports !== null) {
+        // Native SOL: not subject to the liquidity and volume rules (those belong to swaps). Never frozen.
+        emit(nativeHolding(lamports), null, null);
+        // Wrapped SOL in token accounts is a separate row, shown only when the wallet holds some. It cannot pay.
+        const wrapped = holdings.get(c.mint);
+        if (wrapped && wrapped.spendable + wrapped.frozen > 0n) emit(wrapped, WRAPPED_SOL_REASON_CODE, WRAPPED_SOL_REASON);
+        continue;
+      }
+
+      const holding = holdings.get(c.mint);
       const spendable = holding && holding.decimals === decimals ? holding.spendable : 0n;
       const frozen = holding && holding.decimals === decimals ? holding.frozen : 0n;
       let serverReasonCode: string | null = null;
@@ -457,29 +588,12 @@ export class PortfolioService {
           serverReason = m.message;
         }
       }
-      const now = this.now();
-      const priceFiat = usdToFiat(snap.priceUsd, currency, rates, now);
-      const valueFiat = usdToFiat(mul(fromBaseUnits(spendable, decimals), snap.priceUsd), currency, rates, now);
-      rows.push({
-        mint: c.mint,
-        program: info.program === "token-2022" ? "token-2022" : "token",
-        symbol: snap.symbol ?? c.symbol,
-        name: snap.name ?? c.name,
-        imageUrl: snap.imageUrl ?? c.imageUrl,
-        coingeckoId: snap.coingeckoId ?? c.coingeckoId,
-        decimals,
-        held: spendable > 0n,
-        spendableBaseUnits: spendable.toString(),
-        spendableText: formatTokenAmount(spendable, decimals),
-        frozenText: frozen > 0n ? formatTokenAmount(frozen, decimals) : null,
-        currency,
-        fiatText: formatFiat(valueFiat, currency),
-        priceUsd: formatDecimal(snap.priceUsd, 12),
-        priceText: formatFiat(priceFiat, currency),
-        serverReason,
-        serverReasonCode,
-      });
+      emit(holding, serverReasonCode, serverReason);
     }
+    // Exact symbol or name matches lead among the wallet's own tokens (so "SOL" puts the native SOL balance first).
+    const lowerQ = trimmed.toLowerCase();
+    const exact = (r: SearchRow) => (kind === "text" && ((r.symbol ?? "").toLowerCase() === lowerQ || (r.name ?? "").toLowerCase() === lowerQ) ? 0 : 1);
+    rows.sort((a, b) => exact(a) - exact(b));
     const results = rankResults(rows, SEARCH_RESULT_CAP);
     return { currency, kind, results, notice: results.length > 0 ? null : notice };
   }
