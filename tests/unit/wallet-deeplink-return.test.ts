@@ -5,6 +5,7 @@ import { createFlowStore, type StorageLike } from "@/features/wallet/deeplink/fl
 import { pickerActions } from "@/features/wallet/deeplink/picker-actions";
 import { completeSign, createProofStash, MESSAGES, prepareSign, processReturn, type PostJson } from "@/features/wallet/deeplink/return-handler";
 import { startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
+import { canonicalOffchainBytes } from "@/lib/solana/siws";
 import { SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
 
 const ORIGIN = "https://paydeck.example";
@@ -64,7 +65,7 @@ function poster(calls: { path: string; body: unknown }[], respond: (path: string
   };
 }
 
-async function toSigned(s: ReturnType<typeof setup>, calls: { path: string; body: unknown }[]) {
+async function toSigned(s: ReturnType<typeof setup>, calls: { path: string; body: unknown }[], wrap = false) {
   const outcome = processReturn({ search: s.connectReturn(), origin: ORIGIN, store: s.store });
   if (outcome.kind !== "connected") throw new Error(`unexpected ${outcome.kind}`);
   const prepared = await prepareSign({ outcome, store: s.store, post: poster(calls), origin: ORIGIN });
@@ -75,7 +76,7 @@ async function toSigned(s: ReturnType<typeof setup>, calls: { path: string; body
   const opened = nacl.box.open.after(bs58.decode(q.get("payload")!), bs58.decode(q.get("nonce")!), shared)!;
   const req = JSON.parse(new TextDecoder().decode(opened)) as { message: string; session: string; display: string };
   const messageBytes = bs58.decode(req.message);
-  const signature = bs58.encode(nacl.sign.detached(messageBytes, s.w.sign.secretKey));
+  const signature = bs58.encode(nacl.sign.detached(wrap ? canonicalOffchainBytes(challenge.message, s.w.address)! : messageBytes, s.w.sign.secretKey));
   const e = s.w.encrypt(s.dappPub, { signature });
   return { prepared, req, signature, signReturn: `?nonce=${e.nonce}&data=${e.data}&pd_flow=${flowIdOf(prepared.url)}` };
 }
@@ -103,6 +104,25 @@ describe("return handling", () => {
       body: { walletAddress: s.w.address, challengeId: challenge.challengeId, nonce: challenge.nonce, signature: t.signature },
     });
     expect(s.store.hasActive()).toBe(false);
+  });
+
+  it("sign-in completes when the wallet wrapped the message in the off-chain header", async () => {
+    const s = setup("login");
+    const calls: { path: string; body: unknown }[] = [];
+    const t = await toSigned(s, calls, true);
+    const outcome = processReturn({ search: t.signReturn, origin: ORIGIN, store: s.store });
+    expect(outcome.kind).toBe("signed");
+    if (outcome.kind !== "signed") return;
+    expect(await completeSign({ outcome, post: poster(calls), stash: s.stash })).toEqual({ kind: "done", returnPath: "/app/settings" });
+  });
+
+  it("a signature over some other message is still refused", async () => {
+    const s = setup("login");
+    const t = await toSigned(s, []);
+    const other = bs58.encode(nacl.sign.detached(new TextEncoder().encode("something else"), s.w.sign.secretKey));
+    const e = s.w.encrypt(s.dappPub, { signature: other });
+    const outcome = processReturn({ search: `?nonce=${e.nonce}&data=${e.data}&pd_flow=${flowIdOf(t.prepared.url)}`, origin: ORIGIN, store: s.store });
+    expect(outcome.kind).toBe("invalid");
   });
 
   it("the same pd_flow cannot be replayed", () => {

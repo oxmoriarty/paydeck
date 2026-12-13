@@ -283,6 +283,23 @@ describe("lost wallet recovery", () => {
     expect(row[0]).toMatchObject({ status: "completed", request_notification: "not_configured", completion_notification: "not_configured" });
   });
 
+  it("stores a wrapped off-chain proof and re-verifies the same bytes at completion", async () => {
+    const u = await makeUser("personal");
+    const next = kp();
+    const t0 = new Date();
+    await recordEmailVerification(rpc(), u.id, t0);
+    const c = await issueChallenge({ repo, config, address: next.address, purpose: "wallet-recovery", userId: u.id, now: t0 });
+    const wrapped = Uint8Array.from([0xff, ...new TextEncoder().encode("solana offchain"), 0, ...new Array(32).fill(7), 0, 1, ...next.k.publicKey, c.message.length & 0xff, c.message.length >> 8, ...new TextEncoder().encode(c.message)]);
+    const p: Proof = { challengeId: c.challengeId, nonce: c.nonce, signature: bs58.encode(nacl.sign.detached(wrapped, next.k.secretKey)), signedMessage: Buffer.from(wrapped).toString("base64") };
+    const r = await requestRecovery(rdeps(), { userId: u.id, newAddress: next.address, proof: p, ipHash: "iphash", now: t0 });
+    if (!r.ok) throw new Error("request failed");
+    const stored = await as<{ proof_message: string }>(db, svc, "select proof_message from wallet_recovery_requests where id=$1", [r.requestId]);
+    expect(stored[0].proof_message).toBe(`offchain:${p.signedMessage}`);
+    const done = await completeRecovery(rdeps(), { requestId: r.requestId, actorUserId: u.id, ipHash: "x", now: new Date(t0.getTime() + 48 * HOUR) });
+    expect(done).toEqual({ ok: true, notification: "not_configured" });
+    expect(await walletOf(u.id)).toBe(next.address);
+  });
+
   it("can be cancelled during the cooldown, is then never completed, and allows a new request", async () => {
     const u = await makeUser("personal");
     const next = kp();

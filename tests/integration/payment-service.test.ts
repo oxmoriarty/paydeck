@@ -655,6 +655,45 @@ describe("refused signed transactions are logged and safe (D-46)", () => {
     }
   });
 
+  it("refuses a JupiterZ swap when the wallet changed only the ComputeBudget, and sends nothing", async () => {
+    clearJupiterzNotes();
+    const BUDGET = "ComputeBudget111111111111111111111111111111";
+    const ata = await deriveAta(RECIPIENT, TOKEN_PROGRAM, USDC);
+    const payerKey = { key: PAYER, signer: true, writable: true };
+    const swap = { programId: addr(40), accounts: [payerKey, { key: ata, signer: false, writable: true }], data: "aabbcc" };
+    const limit = { programId: BUDGET, accounts: [], data: `02${Buffer.from(new Uint32Array([300_000]).buffer).toString("hex")}` };
+    const spec = (instructions: V0Spec["instructions"]): V0Spec => ({ feePayer: PAYER, writable: [ata], readonly: [addr(40), BUDGET], lookups: [], instructions, blockhash: BLOCKHASH });
+    fresh();
+    order.mockImplementation(async (q: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: q.inputMint, inAmount: q.amount, taker: q.taker, router: "jupiterz", transaction: txOf(compileV0(spec([swap])), null) }),
+    );
+    const p = await placed();
+    const cap = captureWarnings();
+    try {
+      const res = await executePayment(deps, execInput(p, { ...ctx, walletPlatform: "in-app", signedTransaction: txOf(compileV0(spec([limit, swap])), walletSig) }));
+      expect(res.ok).toBe(false);
+      expect(execute).not.toHaveBeenCalled();
+      expect(cap.lines.find((l) => l.event === "wallet_signing_refused")).toMatchObject({ flow: "jupiterz", rule: "rfq_market_maker_signed" });
+    } finally {
+      cap.restore();
+      clearJupiterzNotes();
+    }
+  });
+
+  it("strips control characters from the wallet name in the refusal log", async () => {
+    clearJupiterzNotes();
+    fresh();
+    const p = await placed();
+    const cap = captureWarnings();
+    try {
+      await executePayment(deps, execInput(p, { ...ctx, walletName: "Phan\ntom\u001b[31m\u202e", signedTransaction: "AAAA" }));
+      const line = cap.lines.find((l) => l.event === "wallet_signing_refused");
+      expect(line?.wallet).toBe("Phantom[31m");
+    } finally {
+      cap.restore();
+    }
+  });
+
   it("accepts a wallet changed ComputeBudget on an aggregator swap within the caps and refuses it beyond them", async () => {
     clearJupiterzNotes();
     const JUP = addr(40);

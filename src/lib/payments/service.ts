@@ -651,7 +651,7 @@ function flowOf(payment: { jupiter_router: string | null; invoice_id: string | n
 function logSigningRefusal(payment: { reference: string; jupiter_router: string | null; invoice_id: string | null; payer_user_id: string | null }, input: ExecuteInput, rule: string): void {
   logWarn("wallet_signing_refused", {
     reference: payment.reference,
-    wallet: input.walletName?.slice(0, 60) ?? "unknown",
+    wallet: input.walletName?.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").slice(0, 60) || "unknown",
     platform: input.walletPlatform ?? "unknown",
     flow: flowOf(payment),
     rule,

@@ -231,10 +231,14 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
   const oRest = o.instructions.filter((i) => !parseBudget(i));
   const sRest = s.instructions.filter((i) => !parseBudget(i));
   const effectiveUnits = limits[0]?.units ?? Math.min(MAX_COMPUTE_UNIT_LIMIT, DEFAULT_UNITS_PER_INSTRUCTION * Math.max(1, sRest.length));
-  if (effectiveUnits > MAX_COMPUTE_UNIT_LIMIT) return diff("compute unit limit above the cap", "compute_budget_cap");
-  if (prices[0] && (BigInt(effectiveUnits) * prices[0].microLamports + 999_999n) / 1_000_000n > MAX_PRIORITY_FEE_LAMPORTS) return diff("priority fee above the cap", "compute_budget_cap");
   const budgetKey = (list: DecodedInstruction[]) => list.map((i) => i.data).sort().join();
   const budgetChanged = budgetKey(orderedBudget) !== budgetKey(signedBudget);
+  // The caps bound what a wallet adds or rewrites. A budget identical to the ordered one came from the order itself (for
+  // example a Jupiter priority fee) and is not the wallet's doing, so it is not refused for its size.
+  if (budgetChanged) {
+    if (effectiveUnits > MAX_COMPUTE_UNIT_LIMIT) return diff("compute unit limit above the cap", "compute_budget_cap");
+    if (prices[0] && (BigInt(effectiveUnits) * prices[0].microLamports + 999_999n) / 1_000_000n > MAX_PRIORITY_FEE_LAMPORTS) return diff("priority fee above the cap", "compute_budget_cap");
+  }
 
   const flags = new Map<string, { signer: boolean; writable: boolean }>([[o.feePayer, { signer: true, writable: true }]]);
   for (const ix of o.instructions) for (const a of ix.accounts) flags.set(a.key, { signer: a.signer, writable: a.writable });

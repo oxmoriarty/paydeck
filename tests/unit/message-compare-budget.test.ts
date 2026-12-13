@@ -121,6 +121,16 @@ describe("aggregator swap: wallet changed ComputeBudget (D-46)", () => {
   it("accepts a wallet that dropped the price it did not need", () => {
     expect(cmp([limit(400_000), swap]).kind).toBe("wallet_additions");
   });
+  it("does not apply the caps to a budget the order itself carried, but still allows Lighthouse on top", () => {
+    const rich = [limit(1_000_000), price(100_000_000_000n)];
+    const richOrdered = compileV0(spec([...rich, swap]));
+    const guard: DecodedInstruction = { programId: LIGHTHOUSE_PROGRAM, accounts: [payerKey], data: "01" };
+    const signed = compileV0({ ...spec([...rich, swap, guard]), readonly: [JUP, COMPUTE_BUDGET_PROGRAM, LIGHTHOUSE_PROGRAM] });
+    expect(compareOrderedMessage(richOrdered, signed)).toEqual({ kind: "wallet_additions", added: [LIGHTHOUSE_PROGRAM] });
+    // Changing that budget keeps the cap in force.
+    const changed = compileV0({ ...spec([limit(1_000_000), price(100_000_000_001n), swap, guard]), readonly: [JUP, COMPUTE_BUDGET_PROGRAM, LIGHTHOUSE_PROGRAM] });
+    expect(compareOrderedMessage(richOrdered, changed)).toMatchObject({ kind: "different", rule: "compute_budget_cap" });
+  });
   it("refuses an override beyond the caps", () => {
     expect(cmp([limit(400_000), price(100_000_000_000n), swap])).toMatchObject({ kind: "different", rule: "compute_budget_cap" });
     expect(cmp([limit(2_000_000), price(1n), swap])).toMatchObject({ kind: "different", rule: "compute_budget_cap" });

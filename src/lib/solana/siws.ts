@@ -68,42 +68,45 @@ export function isValidSolanaAddress(address: string): boolean {
 const OFFCHAIN_DOMAIN = Uint8Array.from([0xff, ...new TextEncoder().encode("solana offchain")]);
 
 /**
- * Reads a message wrapped in the Solana off-chain message header, as some wallets (and Ledger) sign instead of the raw
- * bytes. Two layouts exist: the short one (domain, version 0, format, u16 length, text) and the full version 0 one
- * (domain, version 0, 32 byte application domain, format, signer count, signers, u16 length, text). Returns the text and
- * the signers listed (null for the short layout), or null when the bytes are not exactly one of them.
+ * Reads a message wrapped in the Solana off-chain message header (version 0): domain, version 0, 32 byte application
+ * domain, format, signer count, signers, u16 length, text. Returns the text and the signers listed, or null when the
+ * bytes are not exactly that layout. The older short layout without an application domain is not accepted: no wallet is
+ * known to produce it for this flow, and accepting it only adds surface.
  */
-export function unwrapOffchainMessage(bytes: Uint8Array): { text: string; signers: string[] | null } | null {
+export function unwrapOffchainMessage(bytes: Uint8Array): { text: string; signers: string[] } | null {
   const d = OFFCHAIN_DOMAIN.length;
   if (bytes.length < d + 1 || !OFFCHAIN_DOMAIN.every((b, i) => bytes[i] === b) || bytes[d] !== 0) return null;
-  const decode = (start: number, len: number) => {
-    if (start + len !== bytes.length) return null;
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(start, start + len));
-    } catch {
-      return null;
-    }
-  };
   const u16 = (at: number) => (bytes[at] ?? 0) | ((bytes[at + 1] ?? 0) << 8);
-  // Short layout.
-  if (bytes.length >= d + 4 && bytes[d + 1] <= 2) {
-    const text = decode(d + 4, u16(d + 2));
-    if (text !== null) return { text, signers: null };
-  }
-  // Full layout.
   const countAt = d + 1 + 32 + 1;
   const count = bytes[countAt];
-  if (count !== undefined && bytes[d + 33] <= 2) {
-    const signersEnd = countAt + 1 + 32 * count;
-    if (signersEnd + 2 <= bytes.length) {
-      const text = decode(signersEnd + 2, u16(signersEnd));
-      if (text !== null) {
-        const signers = Array.from({ length: count }, (_, n) => bs58.encode(bytes.subarray(countAt + 1 + 32 * n, countAt + 1 + 32 * (n + 1))));
-        return { text, signers };
-      }
-    }
+  if (count === undefined || bytes[d + 33] > 2) return null;
+  const signersEnd = countAt + 1 + 32 * count;
+  if (signersEnd + 2 > bytes.length) return null;
+  const len = u16(signersEnd);
+  if (signersEnd + 2 + len !== bytes.length) return null;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(signersEnd + 2));
+    const signers = Array.from({ length: count }, (_, n) => bs58.encode(bytes.subarray(countAt + 1 + 32 * n, countAt + 1 + 32 * (n + 1))));
+    return { text, signers };
+  } catch {
+    return null;
   }
-  return null;
+}
+
+/**
+ * The off-chain wrapped form a wallet most plausibly signs when the client cannot see the signed bytes (deeplink wallets
+ * return only a signature): all zero application domain, format 0, one signer. Signature verification still decides.
+ */
+export function canonicalOffchainBytes(message: string, address: string): Uint8Array | null {
+  const text = new TextEncoder().encode(message);
+  let key: Uint8Array;
+  try {
+    key = bs58.decode(address);
+  } catch {
+    return null;
+  }
+  if (key.length !== 32 || text.length > 0xffff || !/^[\x20-\x7e\n]*$/.test(message)) return null;
+  return Uint8Array.from([...OFFCHAIN_DOMAIN, 0, ...new Array(32).fill(0), 0, 1, ...key, text.length & 0xff, text.length >> 8, ...text]);
 }
 
 /**
@@ -116,7 +119,7 @@ export function acceptedSignedBytes(message: string, address: string, signed?: U
   if (!signed || (signed.length === raw.length && signed.every((b, i) => b === raw[i]))) return raw;
   const wrapped = unwrapOffchainMessage(signed);
   if (!wrapped || wrapped.text !== message) return null;
-  if (wrapped.signers && (wrapped.signers.length !== 1 || wrapped.signers[0] !== address)) return null;
+  if ((wrapped.signers.length !== 1 || wrapped.signers[0] !== address)) return null;
   return signed;
 }
 
@@ -140,7 +143,10 @@ export function verifySiwsSignature(message: string, signatureBase58: string, ad
     const signature = bs58.decode(signatureBase58);
     const publicKey = bs58.decode(address);
     if (signature.length !== 64 || publicKey.length !== 32) return false;
-    return nacl.sign.detached.verify(bytes, signature, publicKey);
+    if (nacl.sign.detached.verify(bytes, signature, publicKey)) return true;
+    // No signedMessage (deeplink wallets return only a signature): also try the canonical off-chain wrapped form.
+    const wrapped = decoded === undefined ? canonicalOffchainBytes(message, address) : null;
+    return !!wrapped && nacl.sign.detached.verify(wrapped, signature, publicKey);
   } catch {
     return false;
   }

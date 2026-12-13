@@ -11,6 +11,7 @@
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { SUPPORTED_WALLETS, type SupportedWallet } from "@/features/wallet/supported-wallets";
+import { canonicalOffchainBytes } from "@/lib/solana/siws";
 import {
   buildSignMessageUrl,
   decryptResponse,
@@ -111,7 +112,10 @@ export function processReturn(input: { search: string; origin: string; store: Fl
     // Local sanity check only. The server verifies the signature again.
     const message = flow.context.message;
     if (typeof message !== "string") return { kind: "invalid" };
-    const ok = nacl.sign.detached.verify(new TextEncoder().encode(message), bs58.decode(signed.signature), bs58.decode(flow.expectedAddress));
+    const sig = bs58.decode(signed.signature);
+    const key = bs58.decode(flow.expectedAddress);
+    const wrapped = canonicalOffchainBytes(message, flow.expectedAddress);
+    const ok = nacl.sign.detached.verify(new TextEncoder().encode(message), sig, key) || (!!wrapped && nacl.sign.detached.verify(wrapped, sig, key));
     if (!ok) return { kind: "invalid" };
     return { kind: "signed", flow, signature: signed.signature };
   }
