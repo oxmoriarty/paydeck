@@ -22,3 +22,18 @@ export async function walletKindAvailable(): Promise<boolean> {
   // An undefined column (42703, migration not applied) and any other read error both mean: not available.
   return !error;
 }
+
+/**
+ * The wallet kind for a security decision (the Paydeck passkey check). Same answer as walletKindFor, except that a database
+ * problem is thrown instead of being read as external, so the caller can refuse the send instead of skipping a check.
+ * Only an undefined column (the migration is not applied) means external.
+ */
+export async function walletKindStrict(userId: string): Promise<WalletKind> {
+  const { data, error } = await adminClient().from("wallets").select("wallet_kind").eq("user_id", userId).maybeSingle();
+  if (error) {
+    if (error.code === "42703") return "external";
+    throw new Error("wallet_kind_unreadable");
+  }
+  if (!data) return "external";
+  return parseWalletKind((data as { wallet_kind?: unknown }).wallet_kind);
+}

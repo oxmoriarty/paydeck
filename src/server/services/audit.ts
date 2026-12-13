@@ -13,7 +13,9 @@ export type AuditEventType =
   | "wallet_verify_failed"
   | "rate_limited"
   | "refund_created"
-  | "refund_state";
+  | "refund_state"
+  | "passkey_check_enabled"
+  | "passkey_check_disabled";
 
 /**
  * Appends an audit event. Metadata must never contain passwords, signatures, nonces,

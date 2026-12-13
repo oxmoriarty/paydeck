@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
-import { signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
+import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listRefundWallets, onWalletsChange, signAndSendRefund, type SolanaWallet } from "@/features/wallet/wallet-standard";
@@ -84,13 +84,14 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       // The server names the wallet that must sign. The embedded signer refuses any other address. It signs only: the signed
       // transaction goes to Paydeck's server, which checks it against the refund it built and submits it. There is no
       // browser broadcast and no public RPC.
+      const passkey = await passkeyForSendIfRequired(created.data.refund.reference);
       let signed: string;
       try {
         signed = await signOrderWithEmbedded(created.data.signerWallet, created.data.transaction);
       } catch (e) {
         throw new Error(embeddedErrorMessage(e, "The refund was not signed."));
       }
-      const verified = await postJson(`/api/refunds/${created.data.refund.reference}/submit-signed`, { signedTransaction: signed });
+      const verified = await postJson(`/api/refunds/${created.data.refund.reference}/submit-signed`, { signedTransaction: signed, ...(passkey ? { passkey } : {}) });
       if (!verified.ok) throw new Error(verified.data.message ?? "The refund could not be submitted.");
       setRefund(verified.data.refund);
       setUnavailable(Boolean(verified.data.verificationUnavailable));

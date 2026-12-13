@@ -1,4 +1,5 @@
 import { errors, json } from "@/lib/api/respond";
+import { passkeyAvailability } from "@/server/passkey";
 import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { currentUser } from "@/server/services/session";
 
@@ -17,7 +18,19 @@ export async function GET() {
   if (!cfg.enabled) return json({ enabled: false });
   const [available, kind] = await Promise.all([walletKindAvailable(), walletKindFor(user.id)]);
   if (!available) return json({ enabled: false });
+  // Whether the Paydeck passkey check is on for this account, so the browser asks for it before signing. Never true for an
+  // external wallet. A read problem is reported as unknown (null): the browser then does not guess, and the server decides.
+  let passkeyCheck: boolean | null = false;
+  if (kind === "embedded") {
+    try {
+      const a = await passkeyAvailability(user.id);
+      passkeyCheck = a.available && a.state.enabled;
+    } catch {
+      passkeyCheck = null;
+    }
+  }
   return json({
+    passkeyCheck,
     enabled: true,
     publishableKey: cfg.publishableKey,
     shieldPublishableKey: cfg.shieldPublishableKey,

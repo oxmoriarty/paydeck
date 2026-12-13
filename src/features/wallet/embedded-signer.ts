@@ -1,6 +1,7 @@
 import { signerKindFor } from "@/lib/embedded/signer-kind";
 import { waitForEmbeddedApi } from "@/features/embedded/bridge";
 import { fetchEmbeddedInfo } from "@/features/embedded/info";
+import { passkeyAssertionForSend, type AssertionBody } from "@/features/passkey/webauthn-client";
 import { WRONG_WALLET_MESSAGE } from "./find-signer";
 
 /**
@@ -28,4 +29,15 @@ async function apiFor(address: string) {
  */
 export async function signOrderWithEmbedded(address: string, transactionBase64: string): Promise<string> {
   return (await apiFor(address)).signTransaction(address, transactionBase64);
+}
+
+/**
+ * Paydeck's own passkey check at Send. When the owner turned it on, a fresh assertion bound to this payment or refund
+ * reference is collected BEFORE signing and sent with the request, and the server verifies it. Returns undefined when the
+ * check is off. Protects the Send action, not the wallet key.
+ */
+export async function passkeyForSendIfRequired(reference: string): Promise<AssertionBody | undefined> {
+  const info = await fetchEmbeddedInfo();
+  if (!info.enabled || info.kind !== "embedded" || info.passkeyCheck !== true) return undefined;
+  return passkeyAssertionForSend(reference);
 }

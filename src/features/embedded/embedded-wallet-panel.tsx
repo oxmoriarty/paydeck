@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
+import { PasskeyCheckControl } from "@/features/passkey/passkey-check-control";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { EmbeddedMount } from "./embedded-mount";
 import { useEmbeddedApi } from "./use-embedded-api";
@@ -59,6 +60,8 @@ export function EmbeddedWalletPanel({ address }: { address: string }) {
         Recovery: {recovery === "passkey" ? "a passkey" : recovery === "password" ? "a password you set" : "a passkey or a password"} recovers this wallet on a new device. Paydeck cannot recover it for you.
         Paydeck&apos;s 48 hour wallet recovery is only for wallets you connected from another app.
       </p>
+
+      <PasskeyCheckControl />
 
       <div className="space-y-2">
         <h4 className="text-sm font-semibold">Export key</h4>

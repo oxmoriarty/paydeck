@@ -51,6 +51,8 @@ export const POLICIES = {
   fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
   refundCreate: { name: "refund-create", windowSeconds: 60, max: 10 },
   refundVerify: { name: "refund-verify", windowSeconds: 60, max: 30 },
+  /** Paydeck passkey check: challenge, register, enable and disable calls per account. */
+  passkeyAttempt: { name: "passkey-attempt", windowSeconds: 60, max: 20 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

@@ -12,7 +12,7 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
-import { signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
+import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import { WRAPPED_SOL_MINT } from "@/lib/solana/ata";
@@ -353,7 +353,10 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       // every guest, signs with the external wallet exactly as before.
       const embedded = await usesEmbeddedSigner({ guest: Boolean(config.guest) });
       let signed: string;
+      let passkey: Awaited<ReturnType<typeof passkeyForSendIfRequired>>;
       if (embedded) {
+        // Paydeck passkey check (off by default): confirmed first, then the wallet signs, then the server verifies it again.
+        passkey = await passkeyForSendIfRequired(order.payment.reference);
         try {
           signed = await signOrderWithEmbedded(order.payerWallet, order.transaction);
         } catch (e) {
@@ -380,6 +383,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         signedTransaction: signed,
         idempotencyKey: executeKey.current,
         ...(config.guest ? { guestWallet: order.payerWallet } : {}),
+        ...(passkey ? { passkey } : {}),
       });
       if (!res.ok) {
         const failure = executeFailure(res, "The payment could not be submitted.");

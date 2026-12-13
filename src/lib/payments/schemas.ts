@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertionSchema } from "../passkey/schemas";
 import { walletAddressSchema, usernameSchema } from "../validation/schemas";
 
 export const idempotencyKeySchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/);
@@ -62,6 +63,8 @@ export const executeRequestSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
   /** Guest proof: the payer wallet of a guest order. Only guest checkouts send it. A signed in payer does not. */
   guestWallet: walletAddressSchema.optional(),
+  /** Paydeck passkey check (embedded wallets with the check on). Verified server side against a challenge bound to this reference. */
+  passkey: assertionSchema.optional(),
 });
 
 export const createInvoiceSchema = z
@@ -93,7 +96,7 @@ export const createRefundSchema = z
 
 /** The browser sends only the signed transaction (base64). Everything else is decided by the server. */
 export const submitSignedRefundSchema = z
-  .object({ signedTransaction: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(100).max(2000) })
+  .object({ signedTransaction: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(100).max(2000), passkey: assertionSchema.optional() })
   .strict();
 
 export const verifyRefundSchema = z

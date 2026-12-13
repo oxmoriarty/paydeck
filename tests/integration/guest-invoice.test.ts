@@ -17,6 +17,8 @@ vi.mock("@/server/payments", () => ({
   paymentDeps: () => (h.deps as { payments: unknown }).payments,
   walletForUser: async () => null,
 }));
+// The Paydeck passkey check applies only to embedded wallet accounts. The accounts in these tests use external wallets.
+vi.mock("@/server/embedded", () => ({ walletKindStrict: async () => "external", walletKindFor: async () => "external" }));
 vi.mock("@/server/services/session", () => ({ currentUser: async () => h.user }));
 vi.mock("@/server/services/rate-limit-store", () => ({ rateLimitStore: () => h.limits }));
 

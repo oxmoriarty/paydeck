@@ -5,6 +5,7 @@ import { refundReferenceSchema, submitSignedRefundSchema } from "@/lib/payments/
 import { submitSignedRefund } from "@/lib/refunds/service";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { walletKindFor } from "@/server/embedded";
+import { enforceSendCheck } from "@/server/passkey";
 import { PaymentsNotConfigured } from "@/server/payments";
 import { refundDeps } from "@/server/refunds";
 import { recordAudit } from "@/server/services/audit";
@@ -26,6 +27,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ reference:
   const body = submitSignedRefundSchema.safeParse(await request.json().catch(() => null));
   if (!reference.success || !body.success) return errors.badRequest();
   if ((await walletKindFor(user.id)) !== "embedded") return errors.forbidden();
+
+  // Paydeck passkey check, bound to this refund reference.
+  const blocked = await enforceSendCheck(user.id, reference.data, body.data.passkey);
+  if (blocked) return blocked;
 
   try {
     const result = await submitSignedRefund(refundDeps(), {

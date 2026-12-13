@@ -1,6 +1,6 @@
 export type EmbeddedInfo =
   | { enabled: false }
-  | { enabled: true; publishableKey: string; shieldPublishableKey: string; cluster: "mainnet-beta" | "devnet"; browserRpcUrl: string; kind: "external" | "embedded" };
+  | { enabled: true; publishableKey: string; shieldPublishableKey: string; cluster: "mainnet-beta" | "devnet"; browserRpcUrl: string; kind: "external" | "embedded"; passkeyCheck: boolean | null };
 
 let cached: Promise<EmbeddedInfo> | null = null;
 
@@ -22,6 +22,8 @@ export function fetchEmbeddedInfo(force = false): Promise<EmbeddedInfo> {
           cluster: d.cluster === "devnet" ? "devnet" : "mainnet-beta",
           browserRpcUrl: d.browserRpcUrl,
           kind: d.kind === "embedded" ? "embedded" : "external",
+          // true: ask for the Paydeck passkey before signing. false: not on. null: could not be read (the server decides).
+          passkeyCheck: d.passkeyCheck === true ? true : d.passkeyCheck === null ? null : false,
         };
       })
       .catch(() => OFF);
