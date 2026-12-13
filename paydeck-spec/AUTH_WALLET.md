@@ -214,3 +214,4 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 - **Passkey check at Send:** optional, embedded wallets only, off by default. It is separate from Openfort's recovery passkey. See SECURITY.md and D-40.
 - Not verified with a real Openfort project (see TESTING.md).
 - **Export key:** Reveal step. Key is not requested until Reveal, is removed on Hide, tab switch, unmount and after 30 seconds, and a fresh Paydeck passkey confirmation (`POST /api/passkey/confirm`) runs first when the check is on. Openfort's own Export key screen was evaluated and not used (D-42).
+- **Passkey check reset:** lost passkey, email code to the registered email, request, 48 hour wait, completion turns the check off. Needs a fresh sign in. Cancel any time. Completed by the daily recovery sweep or on the next Settings read. See SECURITY.md and D-43.
