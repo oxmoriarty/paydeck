@@ -211,3 +211,8 @@ For suspected compromised account, incorrect recipient, or inconsistent transact
 - **Audit:** `passkey_check_enabled` and `passkey_check_disabled`.
 - **Dependencies:** `npm audit --omit=dev` reports 10 low severity findings, all transitive through `@openfort/react` to `@openfort/openfort-js` to `@ethersproject/*` to `elliptic` (GHSA-848j-6mx2-7j84, no fix available). 0 moderate, 0 high, 0 critical. See D-41.
 - **Unverified:** everything that needs a browser, a real Openfort project, a real authenticator or live services (list in TESTING.md).
+
+## Wallet added guard instructions (D-44)
+- Order binding is exact message bytes. The only exception is a direct transfer (`direct_usdc`, `direct_token`) where Phantom has appended Lighthouse assertion instructions, which Phantom documents. `src/lib/solana/message-compare.ts` accepts that only when the version, blockhash, fee payer and signers are unchanged, there are no lookup tables, every ordered instruction is present unchanged and in order, and each extra instruction calls the Lighthouse program with accounts that keep their ordered flags or are new read-only non-signers.
+- Any other program, a new signer or writable account, a changed flag, a missing or edited ordered instruction, or a modified Jupiter swap is refused with 422 `order_binding`. Nothing is sent to Jupiter or RPC and the payment stays `awaiting_signature`.
+- Logs for a refusal name the failed check and, for a message difference, program ids and counts only.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Phantom guard instructions no longer break direct payments (branch fix-order-binding)
+- Fixed: after approving a Send as is SOL payment in Phantom, Paydeck showed "This transaction does not belong to the order." and sent nothing. Phantom documents that it may add Lighthouse assertion instructions to a transaction it signs, so the signed message no longer equaled the ordered message byte for byte.
+- Direct transfers (Send as is SOL or token, direct USDC) now also accept a signed message that only adds read-only Lighthouse assertion instructions, proven by a structural check (same fee payer, signers, blockhash and version, every ordered instruction unchanged and in order, extra instructions only from the Lighthouse program with read-only accounts). Jupiter swap orders stay exact. See D-44 and SECURITY.md.
+- Clearer errors: the server logs which check failed (`request_id`, `message_bytes` with program ids and counts, or `signer_missing`). The payer sees "This payment was updated. Review it again before sending." for an order mismatch and "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again." for a changed message or missing signature. Nothing is resubmitted.
+- Checked and not the cause: the phone return flow submits the reference and request id of the order whose transaction it signed. A test now pins that. It still creates its own order, so the review order goes unused until it expires.
+- Not tested on a real phone or wallet.
+
 ## Unreleased - Send opens the linked wallet app directly (branch fix-send-direct-wallet)
 - Fixed: on a phone browser with no injected wallet, Send showed a "connect wallet" chooser and the user had to tap their wallet again. Send now opens the wallet app the account's verified wallet uses, straight from the Send tap, with no chooser.
 - The device remembers the wallet app (catalog id, verified address, account id when known) in `localStorage` key `pd_last_wallet`. No keys, sessions or signatures are stored. It is saved after wallet sign in, wallet link, wallet replace and a verified deeplink sign in or payment. The server stored wallet name (`wallets.wallet_standard_name`, set when the wallet was linked or replaced) is the fallback, passed to checkout by the pay and invoice pages.

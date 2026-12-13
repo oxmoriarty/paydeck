@@ -6,7 +6,8 @@ import { hasTransferFeeExtension, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../s
 import { effectiveTransferFee, grossAmountForNet, transferFeeOf, type TransferFee } from "../solana/transfer-fee";
 import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
-import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } from "../solana/transaction";
+import { knownSignature, parseTransaction, signedBy, TxParseError } from "../solana/transaction";
+import { compareOrderedMessage } from "../solana/message-compare";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { FRESH_MAX_MS } from "../market/config";
 import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
@@ -19,7 +20,7 @@ import { buildQuote, type InvoiceQuote, type QuoteBreakdown } from "./quote";
 import { backoffSeconds, MAX_RECONCILE_ATTEMPTS, RECONCILE_LEASE_SECONDS, type AttemptTrigger, type TemporaryReason } from "./retry-policy";
 import { StoreError, type PaymentStore } from "./store";
 import { failureText, IN_FLIGHT_STATUSES, type PaymentRow, type PaymentStatus } from "./types";
-import { logError } from "../log";
+import { logError, logInfo, logWarn } from "../log";
 
 export interface PaymentDeps {
   store: PaymentStore;
@@ -42,6 +43,8 @@ export interface PaymentDeps {
 export { DIRECT_ROUTER, DIRECT_TOKEN_ROUTER };
 
 /** A direct transfer (USDC or Send as is): signed by the payer, broadcast through RPC, no swap provider. */
+export const ORDER_UPDATED_MESSAGE = "This payment was updated. Review it again before sending.";
+export const WALLET_CHANGED_MESSAGE = "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again.";
 const isDirectRouter = (router: string | null) => router === DIRECT_ROUTER || router === DIRECT_TOKEN_ROUTER;
 
 export type Failure = {
@@ -661,7 +664,8 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   }
   if (!payment.jupiter_request_id || payment.jupiter_request_id !== input.requestId || !payment.order_transaction) {
     await release();
-    return fail(422, "order_binding", "This transaction does not belong to the order.");
+    logWarn("execute_order_binding", { check: "request_id", reference: payment.reference, router: payment.jupiter_router ?? "none", hasRequestId: !!payment.jupiter_request_id, hasOrderTransaction: !!payment.order_transaction });
+    return fail(422, "order_binding", ORDER_UPDATED_MESSAGE);
   }
   if (isExpired(deps, payment)) {
     await store.transition(payment.reference, ["awaiting_signature"], "expired", "order_expired", { failureCode: "order_expired" });
@@ -687,10 +691,22 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   try {
     const signed = parseTransaction(input.signedTransaction);
     const ordered = parseTransaction(payment.order_transaction);
-    if (!sameBytes(signed.messageBytes, ordered.messageBytes) || !signedBy(signed, payment.payer_wallet_address)) {
+    // Exact bytes always. Only a direct transfer may carry the read-only guard instructions a wallet documents adding.
+    const compared = compareOrderedMessage(ordered.messageBytes, signed.messageBytes);
+    const modifiedOk = compared.kind === "wallet_additions" && isDirectRouter(payment.jupiter_router);
+    const messageOk = compared.kind === "same" || modifiedOk;
+    const signerOk = signedBy(signed, payment.payer_wallet_address);
+    if (!messageOk || !signerOk) {
       await release();
-      return fail(422, "order_binding", "This transaction does not belong to the order.");
+      logWarn("execute_order_binding", {
+        check: !messageOk ? "message_bytes" : "signer_missing",
+        reference: payment.reference,
+        router: payment.jupiter_router ?? "none",
+        diff: compared.kind === "different" ? compared.summary : compared.kind === "wallet_additions" ? `wallet added ${compared.added.join(",")} on a non direct order` : "same",
+      });
+      return fail(422, "order_binding", WALLET_CHANGED_MESSAGE);
     }
+    if (compared.kind === "wallet_additions") logInfo("execute_wallet_additions_accepted", { reference: payment.reference, added: compared.added.join(",") });
     signature = knownSignature(signed);
   } catch (e) {
     await release();

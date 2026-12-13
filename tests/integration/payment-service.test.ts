@@ -3,7 +3,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
 import { JupiterError, type ExecuteOutcome } from "@/lib/jupiter/client";
 import { MarketService } from "@/lib/market/service";
-import { createOrder, executePayment, reconcilePayment, reconcileStale, type PaymentDeps } from "@/lib/payments/service";
+import { createOrder, executePayment, ORDER_UPDATED_MESSAGE, reconcilePayment, reconcileStale, WALLET_CHANGED_MESSAGE, type PaymentDeps } from "@/lib/payments/service";
+import { LIGHTHOUSE_PROGRAM } from "@/lib/solana/message-compare";
+import { modifiedTx } from "../fixtures/message";
 import { PaymentStore } from "@/lib/payments/store";
 import { parseTransaction } from "@/lib/solana/transaction";
 import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
@@ -348,6 +350,22 @@ describe("order binding (never trust the client transaction)", () => {
     expect(await executePayment(deps, execInput(p, { signedTransaction: tampered }))).toMatchObject({ ok: false, status: 422, error: "order_binding" });
     expect(execute).not.toHaveBeenCalled();
     expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
+  });
+
+  it("keeps Jupiter swap orders exact: a wallet added Lighthouse instruction is refused", async () => {
+    fresh();
+    const p = await placed();
+    const guard = { programId: LIGHTHOUSE_PROGRAM, accounts: [{ key: PAYER, signer: true, writable: true }], data: "01" };
+    const res = await executePayment(deps, execInput(p, { signedTransaction: modifiedTx(p.tx, [guard], walletSig) }));
+    expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("tells a wrong request id apart from a changed transaction", async () => {
+    fresh();
+    const p = await placed();
+    expect(await executePayment(deps, execInput(p, { requestId: "someone-elses" }))).toMatchObject({ error: "order_binding", message: ORDER_UPDATED_MESSAGE });
+    expect(await executePayment(deps, execInput(p, { signedTransaction: p.tx }))).toMatchObject({ error: "order_binding", message: WALLET_CHANGED_MESSAGE });
   });
 
   it("rejects an unsigned transaction, a wrong request id and a stranger", async () => {

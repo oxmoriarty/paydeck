@@ -111,6 +111,21 @@ describe("pay by signTransaction deeplink", () => {
     expect(calls[0].body).toMatchObject({ inputMint: payContext.inputMint });
   });
 
+  it("signs and submits the return flow's own order, never the review order's reference or request id", async () => {
+    // The checkout page made a review order first. If its identifiers ever reached the stored context they must not be used.
+    const stale = { reference: "pay_" + "c".repeat(24), requestId: "review-req", executeKey: "stale-key" };
+    const s = setup("phantom", "pay", { ...payContext, ...stale });
+    const { calls, post } = recorder(() => orderOk(s.w.address));
+    const prepared = await preparePayment({ outcome: s.connect(), store: s.store, post, origin: ORIGIN });
+    if (prepared.kind !== "ready") throw new Error(prepared.kind);
+    const e = s.w.encrypt(s.dappPub, { transaction: bs58.encode(TX_BYTES) });
+    const outcome = processReturn({ search: `?nonce=${e.nonce}&data=${e.data}&pd_flow=${flowIdOf(prepared.url)}`, origin: ORIGIN, store: s.store });
+    if (outcome.kind !== "signed-transaction") throw new Error(outcome.kind);
+    await completePayment({ outcome, post });
+    expect(calls[1].body).toMatchObject({ reference: REF, requestId: "req-1" });
+    expect(calls[1].body.idempotencyKey).not.toBe("stale-key");
+  });
+
   for (const id of ["phantom", "solflare", "backpack"]) {
     it(`${id}: order, signTransaction payload, execute with base64`, async () => {
       const s = setup(id, "pay", payContext);

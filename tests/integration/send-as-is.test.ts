@@ -6,7 +6,9 @@ import { InvoiceStore } from "@/lib/invoices/store";
 import { decimal, parseDecimal } from "@/lib/market/decimal";
 import type { UsdRates } from "@/lib/market/fx";
 import { MarketService } from "@/lib/market/service";
-import { createOrder, DIRECT_TOKEN_ROUTER, executePayment, reconcilePayment, type PaymentDeps } from "@/lib/payments/service";
+import { createOrder, DIRECT_TOKEN_ROUTER, executePayment, ORDER_UPDATED_MESSAGE, reconcilePayment, WALLET_CHANGED_MESSAGE, type PaymentDeps } from "@/lib/payments/service";
+import { LIGHTHOUSE_PROGRAM, type DecodedInstruction } from "@/lib/solana/message-compare";
+import { modifiedTx } from "../fixtures/message";
 import { PaymentStore } from "@/lib/payments/store";
 import { createTargetOrder, type Directory, type TargetDeps } from "@/lib/payments/targets";
 import { orderRequestSchema } from "@/lib/payments/schemas";
@@ -488,4 +490,93 @@ describe("Send as is: verification of the finalized transaction", () => {
   async function sendSol(amount: bigint) {
     return send({ inputMint: WRAPPED_SOL_MINT, inputAmountBaseUnits: amount });
   }
+});
+
+describe("Send as is SOL: order binding with a wallet that adds guard instructions", () => {
+  const solMarket = () =>
+    new MarketService({
+      client: {
+        tokenPools: async () => poolsResponse([pool({ address: "PoolS", mint: WRAPPED_SOL_MINT, price: "150" })], [token(WRAPPED_SOL_MINT, { symbol: "SOL", decimals: 9 })]),
+        exchangeRates: async () => ({ data: { rates: {} } }) as never,
+      },
+      fetchMints: async () => {
+        throw new Error("a native SOL transfer has no mint to inspect");
+      },
+    });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const guard = (programId = LIGHTHOUSE_PROGRAM): DecodedInstruction => ({
+    programId,
+    accounts: [
+      { key: PAYER, signer: true, writable: true },
+      { key: addr(90), signer: false, writable: false },
+    ],
+    data: "0a0b",
+  });
+  const exec = (r: { payment: { reference: string }; requestId?: unknown }, signedTransaction: string, over: Record<string, unknown> = {}) =>
+    executePayment(deps.payments, { userId: IDS.payer, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction, idempotencyKey: key(), ...over });
+
+  beforeEach(() => {
+    build({ market: solMarket() });
+    rpc.solLamports = 10_000_000_000n;
+    warn.mockClear();
+  });
+
+  const order = async () => ok(await send({ inputMint: WRAPPED_SOL_MINT, inputAmountBaseUnits: 1_000_000_000n }));
+
+  it("accepts the ordered transfer with Lighthouse assertions added and broadcasts what the wallet signed", async () => {
+    const r = await order();
+    const signed = modifiedTx(r.transaction as string, [guard()], walletSig);
+    const res = ok(await exec(r, signed));
+    expect(res.payment.status).not.toBe("awaiting_signature");
+    expect((await payments.get(r.payment.reference))?.transaction_signature).toBe(SIG);
+    expect(rpc.sent).toContain(signed);
+  });
+
+  it("refuses a changed amount even when guard instructions are present, and says the wallet changed it", async () => {
+    const r = await order();
+    const other = ok(await send({ inputMint: WRAPPED_SOL_MINT, inputAmountBaseUnits: 5_000_000_000n }));
+    const signed = modifiedTx(other.transaction as string, [guard()], walletSig);
+    const res = await exec(r, signed);
+    expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    expect((await payments.get(r.payment.reference))?.payment_status).toBe("awaiting_signature");
+    expect(rpc.sent).not.toContain(signed);
+  });
+
+  it("refuses an added instruction from a program that is not allowlisted and logs the check and program", async () => {
+    const r = await order();
+    const res = await exec(r, modifiedTx(r.transaction as string, [guard(addr(91))], walletSig));
+    expect(res).toMatchObject({ ok: false, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    const line = warn.mock.calls.map((c) => String(c[0])).find((l) => l.includes("execute_order_binding"));
+    expect(line).toContain('"check":"message_bytes"');
+    expect(line).toContain(addr(91));
+    expect(line).not.toContain("0a0b");
+  });
+
+  it("refuses when the payer did not sign, with the wallet message and a signer_missing log", async () => {
+    const r = await order();
+    const res = await exec(r, modifiedTx(r.transaction as string, [guard()], new Uint8Array(64)));
+    expect(res).toMatchObject({ ok: false, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('"check":"signer_missing"'))).toBe(true);
+  });
+
+  it("a request id from another order gets the updated message and a request_id log, with no submission", async () => {
+    const review = await order();
+    const returnFlow = await order();
+    // The mix-up: the signed transaction belongs to the return flow's order, but the review order's id is submitted.
+    const signed = Buffer.from(returnFlow.transaction as string, "base64");
+    signed.set(walletSig, 1);
+    const res = await exec(returnFlow, signed.toString("base64"), { requestId: review.requestId });
+    expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding", message: ORDER_UPDATED_MESSAGE });
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes('"check":"request_id"'))).toBe(true);
+    expect(rpc.sent).toHaveLength(0);
+  });
+
+  it("an order and a signed transaction of a different order is refused with the wallet message", async () => {
+    const review = await order();
+    const returnFlow = ok(await send({ inputMint: WRAPPED_SOL_MINT, inputAmountBaseUnits: 2_000_000_000n }));
+    const signed = Buffer.from(returnFlow.transaction as string, "base64");
+    signed.set(walletSig, 1);
+    const res = await exec(review, signed.toString("base64"));
+    expect(res).toMatchObject({ ok: false, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+  });
 });
