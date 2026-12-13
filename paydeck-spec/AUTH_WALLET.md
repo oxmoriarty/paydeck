@@ -273,3 +273,6 @@ Paydeck accepts these wallet changes on payments: read-only Lighthouse instructi
 | Paydeck wallet (Openfort) | Embedded | Pay, Send as is, Convert, Solana Pay | Sign only, Paydeck controls the signer, nothing added | Same comparison as external wallets, server submits | No |
 | Paydeck wallet (Openfort) | Embedded | Message signing | Openfort `signMessage` | Exact text only | No |
 | Paydeck wallet (Openfort) | Embedded | Refund | Sign only | Exact bytes of the server built refund | No |
+
+## Wallet id sent with Jupiter orders (D-48)
+- Convert to USDC, authenticated invoice swaps and the deeplink return flow send the catalog id of the wallet that will sign (injected Wallet Standard wallet, remembered wallet for deeplinks, or `embedded`). The server uses it only to request Phantom orders without the JupiterZ router. It is untrusted, never used for authentication or any check, and an unknown value is ignored. Guest checkout (USDC direct transfer) sends none. With several injected wallets and none remembered, none is sent.

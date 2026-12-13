@@ -9,6 +9,7 @@ import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { isPresentSignature, knownSignature, parseTransaction, signedBy, TxParseError } from "../solana/transaction";
 import { compareOrderedMessageWithTables } from "../solana/message-compare";
 import { noteJupiterzRefused, shouldExcludeJupiterz } from "./route-exclusions";
+import { excludesJupiterzFor, parseOrderWallet } from "./route-wallet";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { FRESH_MAX_MS } from "../market/config";
 import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
@@ -141,6 +142,8 @@ export interface CreateOrderInput {
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
   requirement?: Requirement;
+  /** Wallet the payer says it will sign with (catalog id or "embedded"). Untrusted. Only narrows the Jupiter route set (D-48). */
+  signingWallet?: string;
 }
 
 export interface OrderCreated {
@@ -450,6 +453,11 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
   }
 
   // 3. Jupiter ExactIn order with the server resolved receiver.
+  const orderWallet = parseOrderWallet(input.signingWallet);
+  const walletExcludes = excludesJupiterzFor(orderWallet);
+  const noteExcludes = shouldExcludeJupiterz(input.payer.wallet, nowOf(deps));
+  const excludeJupiterz = walletExcludes || noteExcludes;
+  logInfo("jupiter_route_decision", { wallet: orderWallet ?? "unknown", jupiterzExcluded: excludeJupiterz, reason: walletExcludes ? "wallet" : noteExcludes ? "recent_refusal" : "none" });
   const quoteOnce = async (inAmount: bigint) => {
     const o = await jupiter.getOrder({
       inputMint: input.inputMint,
@@ -457,8 +465,8 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
       amount: inAmount.toString(),
       taker: input.payer.wallet,
       receiver: input.recipient.wallet,
-      // Only after a JupiterZ route was refused for this payer because the wallet added checks (D-45).
-      ...(shouldExcludeJupiterz(input.payer.wallet, nowOf(deps)) ? { excludeRouters: "jupiterz" } : {}),
+      // Phantom from the start (D-48), or any wallet after a JupiterZ route was refused for this payer (D-45).
+      ...(excludeJupiterz ? { excludeRouters: "jupiterz" } : {}),
     });
     const v = await validateOrder(
       o,

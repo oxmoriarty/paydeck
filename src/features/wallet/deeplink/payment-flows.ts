@@ -151,7 +151,7 @@ export async function preparePayment(input: {
 
   const res = await post(ctx.orderUrl, {
     ...ctx.target,
-    ...(ctx.guest ? { payerWallet: outcome.address } : {}),
+    ...(ctx.guest ? { payerWallet: outcome.address } : { signingWallet: flow.walletId }),
     inputMint: ctx.inputMint,
     ...(ctx.inputAmountBaseUnits === undefined ? {} : { inputAmountBaseUnits: ctx.inputAmountBaseUnits }),
     ...(ctx.recipientGets === undefined ? {} : { recipientGets: ctx.recipientGets }),

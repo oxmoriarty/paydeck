@@ -10,9 +10,9 @@ import { TokenSelector } from "@/features/tokens/token-selector";
 import { PORTFOLIO_ERROR_TEXT, usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
-import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
-import { isMobileUserAgent, SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
-import { embeddedSigningContext, injectedSigningContext, type SigningContext } from "@/features/wallet/signing-context";
+import { chooseSendRoute, parseRememberedWallet, readRememberedWalletId, REMEMBERED_WALLET_KEY, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
+import { isMobileUserAgent, SUPPORTED_WALLETS, type SupportedWalletId } from "@/features/wallet/supported-wallets";
+import { embeddedSigningContext, injectedSigningContext, orderWalletId, type SigningContext } from "@/features/wallet/signing-context";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { useReviewHistory } from "@/features/payments/use-review-history";
@@ -48,6 +48,16 @@ type OrderPayload = {
   requirement?: RequirementCheck;
   payerWallet: string;
 };
+
+/** The device record without the address check: the address is not known before the order. Only a routing hint (D-48). */
+function localRememberedWalletId(accountId: string | null): SupportedWalletId | null {
+  try {
+    const rec = parseRememberedWallet(browserStorage()?.getItem(REMEMBERED_WALLET_KEY) ?? null);
+    return rec && (rec.accountId === null || accountId === null || rec.accountId === accountId) ? rec.walletId : null;
+  } catch {
+    return null;
+  }
+}
 
 export type CheckoutConfig = {
   /** Endpoint that creates the order. */
@@ -315,8 +325,17 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         connected.current = signer;
         guestPayer = signer.account.address;
       }
+      // The wallet this device will sign with, so the server can choose the route set (D-48). Signed in swaps only.
+      const signingWallet = config.guest
+        ? undefined
+        : orderWalletId({
+            embedded: await usesEmbeddedSigner({ guest: false }),
+            injected: listPayingWallets(),
+            rememberedId: resolveRememberedWalletId(localRememberedWalletId(config.accountId ?? null), config.linkedWalletName),
+          });
       const res = await postJson(config.orderUrl, {
         ...config.target,
+        ...(signingWallet ? { signingWallet } : {}),
         ...(guestPayer ? { payerWallet: guestPayer } : {}),
         inputMint: locked ? locked.mint : (token as PillToken).mint,
         ...(lockedBody ?? choiceBody),

@@ -145,6 +145,8 @@ export interface TargetOrderInput {
   recipientGets?: RecipientGets;
   /** Solana Pay references and memo. Address payments only (direct transfers). */
   extras?: TransferExtras;
+  /** Wallet the payer says it will sign with. Untrusted, only narrows the Jupiter route set (D-48). */
+  signingWallet?: string;
   idempotencyKey: string;
 }
 
@@ -162,7 +164,7 @@ const INVOICE_MESSAGES: Record<string, string> = {
  * read again here: from the snapshot on an invoice, from the directory for a username payment. Nothing the client sends can choose a wallet.
  */
 export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInput): Promise<OrderCreated | Failure> {
-  const base = { inputMint: input.inputMint, inputAmountBaseUnits: input.inputAmountBaseUnits, idempotencyKey: input.idempotencyKey };
+  const base = { inputMint: input.inputMint, inputAmountBaseUnits: input.inputAmountBaseUnits, idempotencyKey: input.idempotencyKey, signingWallet: input.signingWallet };
   const plain = { ...base, recipientGets: input.recipientGets };
   const now = nowOf(deps);
   // Every swap order needs an account. Guests use createGuestInvoiceOrder (USDC direct transfer only).

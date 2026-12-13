@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Skip JupiterZ for Phantom from the start (branch phantom-skip-jupiterz, D-48)
+- Convert to USDC, authenticated invoice swaps and the deeplink return flow now send the wallet id (catalog id or `embedded`) with the order request. For Phantom the server requests the order with `excludeRouters=jupiterz`, so the first Convert is no longer routed to a JupiterZ order that Phantom's added Lighthouse instructions would break. metis, dflow and okx stay eligible.
+- The value is untrusted and can only remove one router for the payer's own order. Unknown or missing values keep all routes. The 10 minute post-failure exclusion stays as a fallback for any wallet.
+- New info log `jupiter_route_decision` (wallet, jupiterz excluded, reason). No secrets.
+- Unchanged: verification, message comparison, settlement, tolerance, eligibility, provider boundaries.
+- Not tested with a real Phantom transaction.
+
 ## Unreleased - Fix "The swap quote has an invalid expiry" (branch fix-order-expiry)
 - Fixed: Review payment with SOL failed with "The swap quote has an invalid expiry. Try again." The most likely cause is a JupiterZ `expireAt` sent as a Unix timestamp, which `Date.parse` cannot read. Jupiter documents `expireAt` only as a string quote expiration timestamp, with no unit.
 - `expireAt` now accepts a string or number as Unix seconds or milliseconds (below 1e12 is seconds) or an ISO 8601 string. Values that are not a time are still refused. A quote already past its expiry is requoted up to 2 times, then refused as "The swap quote expired. Try again."

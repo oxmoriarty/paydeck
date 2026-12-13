@@ -557,6 +557,42 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
     expect(rpc.sent).toHaveLength(0);
   });
 
+  describe("wallet route set (D-48)", () => {
+    const excluded = () => order.mock.calls.at(-1)?.[0]?.excludeRouters;
+    for (const [wallet, want] of [["phantom", "jupiterz"], ["solflare", undefined], ["backpack", undefined], ["jupiter", undefined], ["trust", undefined], ["embedded", undefined], [undefined, undefined], ["Phantom", undefined], ["unknown", undefined], ["phantom ", undefined]] as const) {
+      it(`${String(wallet)} requests ${want ? "excludeRouters=jupiterz" : "all routes"}`, async () => {
+        fresh();
+        clearJupiterzNotes();
+        ok(await createOrder(deps, orderInput({ signingWallet: wallet })));
+        expect(excluded()).toBe(want);
+        expect(order.mock.calls.at(-1)?.[0]).toMatchObject({ inputMint: WSOL, outputMint: USDC, amount: "100000000", taker: PAYER, receiver: RECIPIENT });
+      });
+    }
+
+    it("only changes the route set: the same order is built for Phantom as for no wallet", async () => {
+      fresh();
+      clearJupiterzNotes();
+      ok(await createOrder(deps, orderInput({ signingWallet: "phantom" })));
+      const { excludeRouters, ...rest } = order.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(excludeRouters).toBe("jupiterz");
+      expect(rest).toEqual({ inputMint: WSOL, outputMint: USDC, amount: "100000000", taker: PAYER, receiver: RECIPIENT });
+    });
+
+    it("keeps the 10 minute exclusion after a refusal as a fallback for any wallet", async () => {
+      fresh();
+      clearJupiterzNotes();
+      const { p, signed } = await placedSwap("jupiterz");
+      await executePayment(deps, execInput(p, { signedTransaction: signed }));
+      order.mockClear();
+      ok(await createOrder(deps, orderInput({ signingWallet: "solflare" })));
+      expect(excluded()).toBe("jupiterz");
+      clearJupiterzNotes();
+      order.mockClear();
+      ok(await createOrder(deps, orderInput({ signingWallet: "solflare" })));
+      expect(excluded()).toBeUndefined();
+    });
+  });
+
   it("refuses a modified JupiterZ swap with a clear message, sends nothing, and the next order for that payer excludes jupiterz", async () => {
     const { p, signed } = await placedSwap("jupiterz");
     const res = await executePayment(deps, execInput(p, { signedTransaction: signed }));

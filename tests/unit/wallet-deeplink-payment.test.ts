@@ -111,6 +111,19 @@ describe("pay by signTransaction deeplink", () => {
     expect(calls[0].body).toMatchObject({ inputMint: payContext.inputMint });
   });
 
+  it("the return flow's order names the wallet it signs with, for an account payer only", async () => {
+    for (const id of ["phantom", "solflare"]) {
+      const s = setup(id, "pay", { ...payContext, guest: false });
+      const { calls, post } = recorder(() => orderOk(s.w.address));
+      await preparePayment({ outcome: s.connect(), store: s.store, post, origin: ORIGIN });
+      expect(calls[0].body).toMatchObject({ signingWallet: id });
+    }
+    const g = setup("phantom", "pay", { ...payContext, guest: true });
+    const rec = recorder(() => orderOk(g.w.address));
+    await preparePayment({ outcome: g.connect(), store: g.store, post: rec.post, origin: ORIGIN });
+    expect(rec.calls[0].body).not.toHaveProperty("signingWallet");
+  });
+
   it("signs and submits the return flow's own order, never the review order's reference or request id", async () => {
     // The checkout page made a review order first. If its identifiers ever reached the stored context they must not be used.
     const stale = { reference: "pay_" + "c".repeat(24), requestId: "review-req", executeKey: "stale-key" };

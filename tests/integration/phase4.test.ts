@@ -191,6 +191,18 @@ describe("roles", () => {
   });
 });
 
+describe("wallet route set on an invoice order (D-48)", () => {
+  it("passes the signing wallet through createTargetOrder: Phantom excludes jupiterz, Solflare and none do not", async () => {
+    fresh();
+    const inv = await merchantInvoice({ amount: "5.00" });
+    for (const [signingWallet, want] of [["phantom", "jupiterz"], ["solflare", undefined], [undefined, undefined]] as const) {
+      order.mockClear();
+      ok(await payInvoice(inv.reference, { signingWallet }));
+      expect(order.mock.calls.at(-1)?.[0].excludeRouters).toBe(want);
+    }
+  });
+});
+
 describe("recipient resolution", () => {
   it("returns display data and a reference, never a wallet", async () => {
     fresh();

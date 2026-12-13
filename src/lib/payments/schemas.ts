@@ -26,6 +26,8 @@ export const orderRequestSchema = z
     /** Solana Pay transfer request only: read-only reference keys and a memo for the transfer. Address payments only. */
     references: z.array(walletAddressSchema).max(5).optional(),
     memo: z.string().min(1).max(200).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/).optional(),
+    /** Wallet the payer will sign with. Untrusted routing hint (D-48): a value that does not parse is dropped, never an error. */
+    signingWallet: z.string().max(40).optional().catch(undefined),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()

@@ -142,3 +142,7 @@ Limitations: proportional scaling assumes output grows roughly linearly with inp
 - A wallet may recompile the v0 message when it adds instructions, which changes the lookup table section and the packing of accounts. Paydeck resolves both messages to real addresses using table contents it reads itself through its Solana RPC, and accepts the message when every ordered instruction is unchanged in effect and the additions pass the allowlist (see SECURITY.md). If a table cannot be read or parsed the message is refused and nothing is sent.
 - Jupiter's own ordered instructions (ComputeBudget, setup such as an idempotent output token account creation and SOL wrapping, the swap, cleanup) must all be present unchanged. An Associated Token Account creation added by a wallet is not allowed.
 - Unverified: whether `/execute` accepts a message whose lookup tables were repacked, and a real Phantom Convert after this change.
+
+## Route set by wallet (D-48)
+- The order request may carry `signingWallet` (catalog id or `embedded`, untrusted). For `phantom` the server calls `/order` with `excludeRouters=jupiterz`, because a JupiterZ order is market maker signed and cannot carry the assertions Phantom adds. metis, dflow and okx stay eligible. Other wallets, a missing value and an invalid value keep all routes. Nothing else in the request changes (taker, receiver, amount).
+- The D-45 exclusion for 10 minutes after a refused JupiterZ order stays as a fallback for any wallet. Each order logs `jupiter_route_decision` (wallet, whether jupiterz was excluded, reason).
