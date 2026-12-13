@@ -206,7 +206,13 @@ export interface TokenRow {
 }
 
 export class ProviderUnavailableError extends Error {
-  constructor(readonly provider: "rpc" | "coingecko") {
+  constructor(
+    readonly provider: "rpc" | "coingecko",
+    /** Where in the load it failed ("rates", "prices", "wallet"). Logged as a code, never shown. */
+    readonly stage?: string,
+    /** The CoinGecko failure that caused this, for logs only. */
+    readonly cause?: CoinGeckoError,
+  ) {
     super(`${provider}_unavailable`);
   }
 }
@@ -307,7 +313,7 @@ export class PortfolioService {
     try {
       return await this.deps.fetchTokenAccounts(owner);
     } catch {
-      throw new ProviderUnavailableError("rpc");
+      throw new ProviderUnavailableError("rpc", "token_accounts");
     }
   }
 
@@ -317,7 +323,7 @@ export class PortfolioService {
     try {
       return await this.deps.fetchLamports(owner);
     } catch {
-      throw new ProviderUnavailableError("rpc");
+      throw new ProviderUnavailableError("rpc", "lamports");
     }
   }
 
@@ -381,10 +387,10 @@ export class PortfolioService {
 
     // Price first (batched, no RPC), then inspect only mints CoinGecko prices. Cutting happens after ranking.
     const rates = await this.ratesOrNull();
-    if (!rates) throw new ProviderUnavailableError("coingecko");
+    if (!rates) throw new ProviderUnavailableError("coingecko", "rates");
     const snapshots = await this.deps.market.batchSnapshots([...new Set(batch.map((h) => h.mint))]);
     const failures = batch.filter((h) => !snapshots.get(h.mint)).length;
-    if (failures === batch.length) throw new ProviderUnavailableError("coingecko");
+    if (failures === batch.length) throw new ProviderUnavailableError("coingecko", "prices", (snapshots as { failure?: CoinGeckoError }).failure);
     let partial = failures > 0;
 
     const candidates = batch.filter((h) => {
@@ -392,7 +398,7 @@ export class PortfolioService {
       return m && m.hasPool && m.priceUsd !== null && m.priceUsd > 0n;
     });
     const inspections = await this.deps.market.inspectMints([...new Set(candidates.map((h) => h.mint))]);
-    if (candidates.length > 0 && candidates.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc");
+    if (candidates.length > 0 && candidates.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc", "mints");
 
     const valued: { row: TokenRow; fiat: Decimal }[] = [];
     for (const h of candidates) {

@@ -7,7 +7,7 @@ import { loginUrlFor } from "@/lib/auth/return-to";
 import { AmountBox } from "@/features/payments/amount-box";
 import { TokenModal } from "@/features/tokens/token-modal";
 import { TokenSelector } from "@/features/tokens/token-selector";
-import { usePortfolio } from "@/features/tokens/use-portfolio";
+import { PORTFOLIO_ERROR_TEXT, usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
 import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
@@ -499,11 +499,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             fixedAmount={invoiceMode ? { label: "Invoice amount" } : undefined}
             currency={currency}
             onAmountChange={changeAmount}
-            pill={{ symbol: token?.symbol ?? "USDC", imageUrl: token?.imageUrl ?? null }}
-            pillEnabled={pillEnabled(owedUsdc) && portfolio.data !== null}
+            pill={{ symbol: token?.symbol ?? "USDC", imageUrl: token?.imageUrl ?? config.usdcImageUrl ?? null }}
+            pillEnabled={pillEnabled(owedUsdc) && (portfolio.data !== null || portfolio.failed)}
             balanceText={token ? token.spendableText : null}
             expanded={modalOpen}
-            hintOnPress={!invoiceMode && pillPressAction(owedUsdc, portfolio.data !== null) === "hint"}
+            hintOnPress={!invoiceMode && pillPressAction(owedUsdc, portfolio.data !== null || portfolio.failed) === "hint"}
             onPillClick={() => setModalOpen(true)}
           />
           <TokenModal open={modalOpen} onClose={() => setModalOpen(false)}>
@@ -547,7 +547,16 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with CoinGecko rates."}
             </p>
           )}
-          {portfolio.failed && <Notice tone="error">Your tokens are unavailable right now. Try again shortly.</Notice>}
+          {portfolio.failed && (
+            <>
+              <Notice tone="error">{PORTFOLIO_ERROR_TEXT[portfolio.reason ?? "unknown"]}</Notice>
+              {portfolio.retry && (
+                <Button variant="secondary" onClick={portfolio.retry}>
+                  Try again
+                </Button>
+              )}
+            </>
+          )}
           {revertedFrom && !boxMessage && <Notice tone="info">{revertedFrom} no longer covers this amount. Switched back to USDC.</Notice>}
           {boxMessage && <Notice tone="error">{boxMessage}</Notice>}
           {eligibility === "error" && (

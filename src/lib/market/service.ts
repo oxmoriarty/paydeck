@@ -17,6 +17,11 @@ export interface MarketServiceDeps {
   transferFeeSupport?: boolean;
 }
 
+/** Snapshots by mint. `failure` is the last CoinGecko error that made entries null, for logs only. */
+export class SnapshotBatch extends Map<string, MarketSnapshot | null> {
+  failure?: CoinGeckoError;
+}
+
 /** Payment specific inputs to the eligibility rules. */
 export type PaymentContext = Pick<EligibilityInput, "spendableBaseUnits" | "frozenBaseUnits" | "minimumUsdcBaseUnits">;
 
@@ -67,35 +72,54 @@ export class MarketService {
    * hasPool false (not indexed), which is not a failure.
    */
   async batchSnapshots(mints: string[]): Promise<Map<string, MarketSnapshot | null>> {
-    const out = new Map<string, MarketSnapshot | null>();
+    const out = new SnapshotBatch();
     const unique = [...new Set(mints)];
     const { tokenPrices, tokensMulti } = this.deps.client;
     if (!tokenPrices || !tokensMulti) throw new Error("batch_pricing_not_configured");
     const prices = new Map<string, { price: string; reserve: string | null }>();
-    for (let i = 0; i < unique.length; i += PRICE_BATCH_MAX) {
-      const chunk = unique.slice(i, i + PRICE_BATCH_MAX);
+    // A request CoinGecko refuses (400, 404, 422, or a body that does not parse) is split so one bad or
+    // unknown address only loses itself. A single refused address is simply unknown. Any other failure
+    // (outage, rate limit, auth, plan) covers the whole chunk and marks it failed.
+    const refused = (e: CoinGeckoError) => e.code === "rejected" || e.code === "malformed";
+    const priceChunk = async (chunk: string[]): Promise<void> => {
       try {
         const res = await tokenPrices.call(this.deps.client, chunk);
         for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null });
       } catch (e) {
         if (!(e instanceof CoinGeckoError)) throw e;
-        for (const m of chunk) out.set(m, null);
+        if (!refused(e)) {
+          out.failure = e;
+          for (const m of chunk) out.set(m, null);
+        } else if (chunk.length > 1) {
+          const mid = Math.ceil(chunk.length / 2);
+          await priceChunk(chunk.slice(0, mid));
+          await priceChunk(chunk.slice(mid));
+        }
       }
-    }
+    };
+    for (let i = 0; i < unique.length; i += PRICE_BATCH_MAX) await priceChunk(unique.slice(i, i + PRICE_BATCH_MAX));
     const priced = unique.filter((m) => {
+      if (out.has(m)) return false;
       const p = prices.get(m);
       return p && (parseDecimal(p.price) ?? 0n) > 0n;
     });
     const meta = new Map<string, Awaited<ReturnType<CoinGeckoClient["tokensMulti"]>>[number]>();
-    for (let i = 0; i < priced.length; i += TOKENS_MULTI_BATCH_MAX) {
-      const chunk = priced.slice(i, i + TOKENS_MULTI_BATCH_MAX);
+    const metaChunk = async (chunk: string[]): Promise<void> => {
       try {
         for (const t of await tokensMulti.call(this.deps.client, chunk)) meta.set(t.address, t);
       } catch (e) {
         if (!(e instanceof CoinGeckoError)) throw e;
-        for (const m of chunk) out.set(m, null);
+        if (!refused(e)) {
+          out.failure = e;
+          for (const m of chunk) out.set(m, null);
+        } else if (chunk.length > 1) {
+          const mid = Math.ceil(chunk.length / 2);
+          await metaChunk(chunk.slice(0, mid));
+          await metaChunk(chunk.slice(mid));
+        }
       }
-    }
+    };
+    for (let i = 0; i < priced.length; i += TOKENS_MULTI_BATCH_MAX) await metaChunk(priced.slice(i, i + TOKENS_MULTI_BATCH_MAX));
     const fetchedAt = this.now();
     for (const m of unique) {
       if (out.has(m)) continue;
@@ -122,6 +146,19 @@ export class MarketService {
       });
     }
     return out;
+  }
+
+  /** CoinGecko logo URL of one mint from the token info endpoint (tokens/multi), or null when unknown or unavailable. */
+  async tokenImage(mint: string): Promise<string | null> {
+    const { tokensMulti } = this.deps.client;
+    if (!tokensMulti) return null;
+    try {
+      const t = (await tokensMulti.call(this.deps.client, [mint])).find((x) => x.address === mint);
+      return safeTokenImageUrl(t?.image_url);
+    } catch (e) {
+      if (e instanceof CoinGeckoError) return null;
+      throw e;
+    }
   }
 
   /** CoinGecko name or symbol search (Solana pools). Throws CoinGeckoError on provider failure. */

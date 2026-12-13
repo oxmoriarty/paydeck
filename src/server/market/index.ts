@@ -4,6 +4,7 @@ import { CoinGeckoClient, CoinGeckoError } from "@/lib/market/coingecko-client";
 import { FRESH_MAX_MS } from "@/lib/market/config";
 import { PortfolioService } from "@/lib/market/portfolio";
 import { MarketService } from "@/lib/market/service";
+import { createUsdcLogoResolver } from "@/lib/market/usdc-logo";
 import { transferFeeSupportFromEnv } from "@/lib/solana/transfer-fee";
 import { HttpSolanaRpc } from "@/lib/solana/rpc";
 import { fetchMintAccounts } from "@/lib/solana/rpc-mint";
@@ -54,15 +55,16 @@ export function portfolioService(): PortfolioService {
   return portfolio;
 }
 
+const resolveUsdcLogo = createUsdcLogoResolver({
+  fromSnapshot: async (mint) => (await marketService().snapshot(mint, FRESH_MAX_MS))?.imageUrl ?? null,
+  fromTokenInfo: (mint) => marketService().tokenImage(mint),
+});
+
 /**
- * CoinGecko logo URL of the USDC mint, for the default token pill when the wallet holds no USDC.
- * Null when CoinGecko is unavailable or has no logo, in which case the pill shows the letter.
+ * CoinGecko logo URL of the USDC mint, for the default token pill. Independent of the wallet: it tries the
+ * pool snapshot, then the token info endpoint, and caches the answer in process. Null when CoinGecko is
+ * unavailable or has no logo, in which case the pill shows the letter.
  */
-export async function usdcLogoUrl(mint: string): Promise<string | null> {
-  if (!mint) return null;
-  try {
-    return (await marketService().snapshot(mint, FRESH_MAX_MS))?.imageUrl ?? null;
-  } catch {
-    return null;
-  }
+export function usdcLogoUrl(mint: string): Promise<string | null> {
+  return resolveUsdcLogo(mint);
 }

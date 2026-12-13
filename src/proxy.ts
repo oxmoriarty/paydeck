@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isAuthCallbackPath } from "@/lib/auth/callback-failure";
 import { isProtectedPath, loginUrlFor, parseReturnTo } from "@/lib/auth/return-to";
 import { embeddedConfig } from "@/lib/embedded/config";
 import { buildCsp, newNonce } from "@/lib/security/csp";
@@ -45,8 +46,17 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getUser();
-  if (!data.user && isProtectedPath(request.nextUrl.pathname)) {
+  // The one time code on /auth/callback is exchanged by the route. Refreshing a stale session first would
+  // fail with refresh_token_not_found, so the callback path skips the refresh.
+  if (isAuthCallbackPath(request.nextUrl.pathname)) return response;
+
+  let user: unknown = null;
+  try {
+    user = (await supabase.auth.getUser()).data.user;
+  } catch {
+    // A stale or revoked refresh token means signed out, never a failed request.
+  }
+  if (!user && isProtectedPath(request.nextUrl.pathname)) {
     // The destination is validated against an allowlist and returned after login. Nothing else is carried.
     const login = new URL(loginUrlFor(request.nextUrl.pathname, request.nextUrl.search), request.url);
     const redirect = NextResponse.redirect(login);

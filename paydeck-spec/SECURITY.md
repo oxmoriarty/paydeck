@@ -109,6 +109,10 @@ Observations (not defects, no code change): the manual reconcile route calls `se
 
 ### Configuration verification (Phase 6, FEAT-009)
 `npm run config:check` (`scripts/check-config.mjs`, logic in `src/lib/config-check.ts`) is a read only operator check. It reports `ok`, `missing`, `invalid` or `optional_absent` per variable with the rule that failed, and never prints, returns or logs a value, including for invalid values. It checks presence and shape only: it makes no network call, so it cannot prove a key is valid or a plan is entitled. It cannot see Supabase dashboard settings such as SMTP or the redirect allow-list.
+### Market data failure logs and the auth callback (fix-tokens-new-account)
+`market_data_failure` log lines carry only codes and counts: `code` (for example `coingecko_unavailable`, `rpc_unavailable`), `stage` (`rates`, `prices`, `token_accounts`, `lamports`, `mints`), `causeCode` (the CoinGecko adapter code such as `rate_limited`), `status` (HTTP status), `errorKind` (`timeout`, `http_status`, `schema_invalid`, `network`), `endpoint` (the path template, for example `/onchain/simple/networks/solana/token_price/{addresses}`, never the addresses or query values) and `addresses` (how many were requested). No wallet address, mint list, URL query or API key is logged (unit test asserts it). The API response adds only `source: "market" | "wallet"`.
+`/auth/callback` is exempt from the proxy session refresh: the refresh needs no session there, and a stale refresh token cookie from an earlier session on the device made it fail with `refresh_token_not_found` before the code exchange. The proxy also treats a thrown refresh error on other paths as signed out instead of failing the request. The callback logs a failed exchange as `auth_callback_rejected` (info, reason `link` or `browser` only) and never forwards to the destination. Redirect validation is unchanged.
+
 ### API abuse and provider exhaustion
 **Threat:** quote/login/public invoice endpoints are spammed.  
 **Mitigation:** per-IP/user rate limits, throttling, caching, bounded retries, request size limits, abuse monitoring.

@@ -8,7 +8,7 @@ import { TokenLogo } from "@/features/tokens/token-logo";
 import { TokenPageLink } from "@/features/tokens/token-page-link";
 import { rowState } from "@/lib/payments/token-row-state";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
-import { usePortfolio, type PortfolioState, type Row } from "@/features/tokens/use-portfolio";
+import { PORTFOLIO_ERROR_TEXT, usePortfolio, type PortfolioState, type Row } from "@/features/tokens/use-portfolio";
 
 type Fiat = "NGN" | "USD" | "EUR";
 
@@ -69,7 +69,7 @@ export function TokenSelector({
   variant?: "page" | "modal";
 }) {
   const own = usePortfolio(currency, portfolio === undefined);
-  const { data, failed } = portfolio ?? own;
+  const { data, failed, reason, retry } = portfolio ?? own;
   const [selectedLocal, setSelected] = useState<string | null>(null);
   const selected = selectedMint ?? selectedLocal;
   const [mintInput, setMintInput] = useState("");
@@ -156,7 +156,19 @@ export function TokenSelector({
     </p>
   );
 
-  if (failed) return <div className="space-y-3">{picker}<Notice tone="error">Your tokens are unavailable right now. Try again shortly.</Notice></div>;
+  if (failed) {
+    return (
+      <div className="space-y-3">
+        {picker}
+        <Notice tone="error">{PORTFOLIO_ERROR_TEXT[reason ?? "unknown"]}</Notice>
+        {retry && (
+          <Button type="button" variant="secondary" onClick={retry}>
+            Try again
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (!data) return <div className="space-y-3">{picker}<p className="text-sm text-muted">Loading your tokens...</p></div>;
 
   const searchBlock = (

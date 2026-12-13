@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased - Tokens load for new wallets, clearer token errors (branch fix-tokens-new-account)
+- Fixed: a new account could see "Your tokens are unavailable right now. Try again shortly." while CoinGecko worked for another account. Any 400, 404 or 422 answer (for example an address CoinGecko refuses) or a body that failed the strict schema (a `null` price entry) marked every mint in the batch as failed, so a wallet whose holdings were all in that batch was reported as `coingecko_unavailable`. Refused chunks are now split until the bad address is isolated and skipped. Missing or null fields are tolerated. Only timeouts, network errors, 5xx, 401, 403 and 429 count as unavailable.
+- An empty wallet returns an empty list without calling CoinGecko.
+- `market_data_failure` logs now include `stage`, `causeCode`, `status`, `errorKind`, `endpoint` (path template) and `addresses` (count). No addresses or keys are logged.
+- The 503 body of `/api/tokens` and `/api/tokens/search` adds `source` (`market` or `wallet`). The checkout and token modal show "Token prices are unavailable right now." or "Your wallet balance couldn't be read right now." with a "Try again" button. The token pill opens the modal with that error instead of doing nothing.
+- The default USDC pill logo no longer depends on the wallet: the pools snapshot is tried, then CoinGecko token info for the USDC mint, cached in process. The letter stays as the fallback, also while the portfolio is loading or failed.
+- `/auth/callback`: the proxy no longer refreshes the session on the callback path (a stale refresh token from an earlier session caused `refresh_token_not_found`), a thrown refresh error elsewhere counts as signed out, and a failed exchange redirects to `/login?error=browser` with "This link was opened in a different browser. Open it on the device where you signed up, or log in." when the PKCE verifier is missing, or `/login?error=link` otherwise. Logged as info, not as an unhandled error.
+- Decision: USDC is not selectable while the portfolio is unavailable. The USDC balance comes from the same failed load, and allowing it would skip the client balance check. The server still checks everything at order time.
+- Not verified against live CoinGecko, Solana RPC, Supabase or a real browser.
+
 ## Unreleased - Phantom guard instructions no longer break direct payments (branch fix-order-binding)
 - Fixed: after approving a Send as is SOL payment in Phantom, Paydeck showed "This transaction does not belong to the order." and sent nothing. Phantom documents that it may add Lighthouse assertion instructions to a transaction it signs, so the signed message no longer equaled the ordered message byte for byte.
 - Direct transfers (Send as is SOL or token, direct USDC) now also accept a signed message that only adds read-only Lighthouse assertion instructions, proven by a structural check (same fee payer, signers, blockhash and version, every ordered instruction unchanged and in order, extra instructions only from the Lighthouse program with read-only accounts). Jupiter swap orders stay exact. See D-44 and SECURITY.md.

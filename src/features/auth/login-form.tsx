@@ -1,5 +1,6 @@
 "use client";
 
+import { BROWSER_LINK_MESSAGE, INVALID_LINK_MESSAGE } from "@/lib/auth/callback-failure";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
@@ -19,11 +20,11 @@ async function postJson(path: string, body: unknown) {
   return { ok: res.ok, data } as { ok: boolean; data: Record<string, string> };
 }
 
-export function LoginForm({ linkError, returnTo = "/app" }: { linkError?: boolean; returnTo?: string }) {
+export function LoginForm({ linkError, browserError, returnTo = "/app" }: { linkError?: boolean; browserError?: boolean; returnTo?: string }) {
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(linkError ? "That link is invalid or expired. Log in or request a new one." : "");
+  const [error, setError] = useState(browserError ? BROWSER_LINK_MESSAGE : linkError ? INVALID_LINK_MESSAGE : "");
   const [loading, setLoading] = useState(false);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
 

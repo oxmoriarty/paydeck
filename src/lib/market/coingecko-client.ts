@@ -12,12 +12,25 @@ export type CoinGeckoErrorCode =
   | "rate_limited"
   | "unauthorized"
   | "unavailable"
+  /** CoinGecko answered 400, 404 or 422 for the request (typically an unknown or invalid address). Not an outage. */
+  | "rejected"
   | "malformed";
+
+/** How a call failed, for logs. timeout and network are retried, http_status and schema_invalid are not. */
+export type CoinGeckoErrorKind = "timeout" | "http_status" | "schema_invalid" | "network";
+
+/** Safe diagnostics: the endpoint template (never the addresses or the key) and how many addresses were requested. */
+export interface CoinGeckoErrorDetail {
+  endpoint?: string;
+  kind?: CoinGeckoErrorKind;
+  addresses?: number;
+}
 
 export class CoinGeckoError extends Error {
   constructor(
     readonly code: CoinGeckoErrorCode,
     readonly status?: number,
+    readonly detail: CoinGeckoErrorDetail = {},
   ) {
     super(`coingecko_${code}`);
   }
@@ -91,11 +104,13 @@ export function includedTokens(res: PoolsResponse): Map<string, z.infer<typeof t
 export const PRICE_BATCH_MAX = 100;
 export const TOKENS_MULTI_BATCH_MAX = 50;
 
-const stringMap = z.record(z.string(), z.string());
+/** CoinGecko omits unknown addresses, and may send null for a missing value. Entries that are not strings are dropped, never fatal. */
+const stringMap = z
+  .record(z.string(), z.unknown())
+  .nullish()
+  .transform((m) => Object.fromEntries(Object.entries(m ?? {}).filter((e): e is [string, string] => typeof e[1] === "string")));
 const simplePriceSchema = z.object({
-  data: z.object({
-    attributes: z.object({ token_prices: stringMap, total_reserve_in_usd: stringMap.optional() }),
-  }),
+  data: z.object({ attributes: z.object({ token_prices: stringMap, total_reserve_in_usd: stringMap }).nullish() }).nullish(),
 });
 export interface TokenPrices {
   /** USD price keyed by mint. Addresses CoinGecko does not know are absent. */
@@ -104,7 +119,7 @@ export interface TokenPrices {
 }
 
 const tokensMultiSchema = z.object({
-  data: z.array(z.object({ id: z.string(), type: z.string().optional(), attributes: z.record(z.string(), z.unknown()) })),
+  data: z.array(z.object({ id: z.string(), type: z.string().optional(), attributes: z.record(z.string(), z.unknown()).nullish() })).nullish(),
 });
 export type TokenMeta = z.infer<typeof tokenAttributes>;
 
@@ -132,7 +147,7 @@ export class CoinGeckoClient {
     return { accept: "application/json", [pro ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: this.config.apiKey };
   }
 
-  private async get<T>(path: string, query: Record<string, string>, schema: z.ZodType<T>): Promise<T> {
+  private async get<T>(path: string, query: Record<string, string>, schema: z.ZodType<T>, endpoint: string, addresses?: number): Promise<T> {
     const url = new URL(this.config.baseUrl.replace(/\/$/, "") + path);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
     const maxRetries = this.config.maxRetries ?? 2;
@@ -140,6 +155,8 @@ export class CoinGeckoClient {
     for (let attempt = 0; ; attempt++) {
       let status: number | undefined;
       let retryAfterMs: number | undefined;
+      let kind: CoinGeckoErrorKind = "network";
+      const fail = (code: CoinGeckoErrorCode, k: CoinGeckoErrorKind = kind) => new CoinGeckoError(code, status, { endpoint, kind: k, addresses });
       try {
         const res = await this.fetchImpl(url, {
           headers: this.headers(),
@@ -149,26 +166,29 @@ export class CoinGeckoClient {
         status = res.status;
         if (res.ok) {
           const parsed = schema.safeParse(await res.json().catch(() => undefined));
-          if (!parsed.success) throw new CoinGeckoError("malformed", status);
+          if (!parsed.success) throw fail("malformed", "schema_invalid");
           return parsed.data;
         }
-        if (status === 401) throw new CoinGeckoError("unauthorized", status);
-        if (status === 403) throw new CoinGeckoError("plan_restricted", status);
+        kind = "http_status";
+        if (status === 401) throw fail("unauthorized");
+        if (status === 403) throw fail("plan_restricted");
         if (status === 429) {
           const header = Number(res.headers.get("retry-after"));
           retryAfterMs = Number.isFinite(header) && header > 0 ? header * 1000 : undefined;
         } else if (status < 500) {
           // 10005 plan restricted may arrive with 4xx other than 403; treat other 4xx as unavailable.
           const body = (await res.json().catch(() => null)) as { status?: { error_code?: number } } | null;
-          if (body?.status?.error_code === 10005) throw new CoinGeckoError("plan_restricted", status);
-          throw new CoinGeckoError("unavailable", status);
+          if (body?.status?.error_code === 10005) throw fail("plan_restricted");
+          // 400, 404 and 422 mean this request was refused (unknown or invalid address), not that CoinGecko is down.
+          throw fail(status === 400 || status === 404 || status === 422 ? "rejected" : "unavailable");
         }
       } catch (e) {
         if (e instanceof CoinGeckoError) throw e;
         // network error or timeout: retryable
+        if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) kind = "timeout";
       }
       if (attempt >= maxRetries || (retryAfterMs !== undefined && retryAfterMs > MAX_RETRY_AFTER_MS)) {
-        throw new CoinGeckoError(status === 429 ? "rate_limited" : "unavailable", status);
+        throw fail(status === 429 ? "rate_limited" : "unavailable");
       }
       const backoff = Math.min(250 * 2 ** attempt, 2000) * (0.5 + this.random() * 0.5);
       await this.sleep(retryAfterMs ?? backoff);
@@ -181,6 +201,8 @@ export class CoinGeckoClient {
       `/onchain/networks/solana/tokens/${encodeURIComponent(mint)}/pools`,
       { include: "base_token,quote_token", sort: "h24_volume_usd_liquidity_desc" },
       poolsResponseSchema,
+      "/onchain/networks/solana/tokens/{mint}/pools",
+      1,
     );
   }
 
@@ -195,17 +217,19 @@ export class CoinGeckoClient {
       `/onchain/simple/networks/solana/token_price/${mints.map(encodeURIComponent).join(",")}`,
       { include_total_reserve_in_usd: "true" },
       simplePriceSchema,
+      "/onchain/simple/networks/solana/token_price/{addresses}",
+      mints.length,
     );
-    return { prices: res.data.attributes.token_prices, reserves: res.data.attributes.total_reserve_in_usd ?? {} };
+    return { prices: res.data?.attributes?.token_prices ?? {}, reserves: res.data?.attributes?.total_reserve_in_usd ?? {} };
   }
 
   /** GET /onchain/networks/solana/tokens/multi/{addresses}: identity for up to TOKENS_MULTI_BATCH_MAX mints. */
   async tokensMulti(mints: string[]): Promise<TokenMeta[]> {
     if (mints.length === 0) return [];
     if (mints.length > TOKENS_MULTI_BATCH_MAX) throw new RangeError("batch_too_large");
-    const res = await this.get(`/onchain/networks/solana/tokens/multi/${mints.map(encodeURIComponent).join(",")}`, {}, tokensMultiSchema);
+    const res = await this.get(`/onchain/networks/solana/tokens/multi/${mints.map(encodeURIComponent).join(",")}`, {}, tokensMultiSchema, "/onchain/networks/solana/tokens/multi/{addresses}", mints.length);
     const out: TokenMeta[] = [];
-    for (const item of res.data) {
+    for (const item of res.data ?? []) {
       const parsed = tokenAttributes.safeParse(item.attributes);
       if (parsed.success) out.push(parsed.data);
     }
@@ -218,11 +242,11 @@ export class CoinGeckoClient {
    * Credit cost per call is NOT verified. Docs: https://docs.coingecko.com/reference/search-pools
    */
   searchPools(query: string): Promise<PoolsResponse> {
-    return this.get("/onchain/search/pools", { query, network: "solana", include: "base_token,quote_token", page: "1" }, poolsResponseSchema);
+    return this.get("/onchain/search/pools", { query, network: "solana", include: "base_token,quote_token", page: "1" }, poolsResponseSchema, "/onchain/search/pools");
   }
 
   /** GET /exchange_rates (BTC-to-currency). Values are BTC-denominated. */
   exchangeRates(): Promise<ExchangeRates> {
-    return this.get("/exchange_rates", {}, exchangeRatesSchema);
+    return this.get("/exchange_rates", {}, exchangeRatesSchema, "/exchange_rates");
   }
 }
