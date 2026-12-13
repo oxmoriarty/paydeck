@@ -20,11 +20,45 @@ type Recipient = {
 export const ADDRESS_WARNING = "Transfers to an address can't be reversed. Check it carefully.";
 
 /** Pay by username or wallet address: look the recipient up (server issued reference), then check out. */
-export function PayForm({ initialUsername = "", defaultCurrency = "USD", defaultRecipientGets = "send_as_is", usdcMint, usdcImageUrl = null }: { initialUsername?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
+type TransferInfo = {
+  token: { mint: string; symbol: string | null; decimals: number; native: boolean };
+  amountBaseUnits: string;
+  amountText: string;
+  references: string[];
+  memo: string | null;
+  label: string | null;
+  message: string | null;
+};
+
+export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "send_as_is", usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A scanned Solana Pay transfer request, validated by the server. Recipient, token and amount are locked.
+  const [transfer, setTransfer] = useState<TransferInfo | null>(null);
+
+  async function loadTransfer(uri: string) {
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/payments/transfer-request", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ uri }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(res.status === 429 ? "Too many lookups. Try again in a minute." : (data.message ?? "That Solana Pay request cannot be paid."));
+      setRecipient(data.transfer.recipient);
+      setTransfer(data.transfer);
+    } catch (e) {
+      setRecipient(null);
+      setTransfer(null);
+      setError(e instanceof Error ? e.message : "Could not read that Solana Pay request.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function lookup(name: string) {
     setError("");
@@ -50,11 +84,13 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", default
 
   useEffect(() => {
     // Runs once for a link or QR that carries a username.
-    if (!initialUsername) return;
-    const t = setTimeout(() => void lookup(initialUsername), 0);
+    if (!initialUsername && !initialTransferUri) return;
+    const t = setTimeout(() => void (initialTransferUri ? loadTransfer(initialTransferUri) : lookup(initialUsername)), 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (!recipient && busy && initialTransferUri) return <p className="text-sm text-muted" role="status">Checking the Solana Pay request...</p>;
 
   if (!recipient) {
     return (
@@ -99,10 +135,20 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", default
             </p>
           </>
         )}
-        <button type="button" className="mt-2 min-h-11 text-sm underline" onClick={() => setRecipient(null)}>
-          Change recipient
-        </button>
+        {!transfer && (
+          <button type="button" className="mt-2 min-h-11 text-sm underline" onClick={() => setRecipient(null)}>
+            Change recipient
+          </button>
+        )}
       </div>
+      {transfer && (transfer.label || transfer.message || transfer.memo) && (
+        <div className="rounded-lg border border-border p-3 text-sm" data-testid="request-text">
+          <p className="text-xs text-muted">From the Solana Pay request. Paydeck has not verified this text.</p>
+          {transfer.label && <p className="break-words">{transfer.label}</p>}
+          {transfer.message && <p className="break-words">{transfer.message}</p>}
+          {transfer.memo && <p className="break-words text-muted">Memo: {transfer.memo}</p>}
+        </div>
+      )}
       <Checkout
         config={{
           orderUrl: "/api/payments/order",
@@ -114,7 +160,8 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", default
           defaultRecipientGets,
           usdcMint,
           usdcImageUrl,
-          summary: recipient.address ? "Paid straight to this address. Paying in USDC sends USDC." : "Paid straight to their own wallet. Paying in USDC sends USDC.",
+          transfer: transfer ? { ...transfer.token, amountBaseUnits: transfer.amountBaseUnits, amountText: transfer.amountText, references: transfer.references, memo: transfer.memo } : undefined,
+          summary: transfer ? "Solana Pay request. Paid straight to this address." : recipient.address ? "Paid straight to this address. Paying in USDC sends USDC." : "Paid straight to their own wallet. Paying in USDC sends USDC.",
         }}
       />
     </div>

@@ -102,6 +102,9 @@ export interface PayContext {
   inputAmountBaseUnits?: string;
   /** What the recipient gets for a token other than USDC. Absent keeps the swap to USDC. */
   recipientGets?: "send_as_is" | "convert_usdc";
+  /** Solana Pay transfer request extras. The server validates them again. */
+  references?: string[];
+  memo?: string;
 }
 
 /** Context a caller stores when starting a refund flow. */
@@ -112,14 +115,16 @@ export interface RefundContext {
 }
 
 function payContext(ctx: Record<string, unknown>): PayContext | null {
-  const { orderUrl, target, guest, inputMint, inputAmountBaseUnits, recipientGets } = ctx;
+  const { orderUrl, target, guest, inputMint, inputAmountBaseUnits, recipientGets, references, memo } = ctx;
   if (typeof orderUrl !== "string" || !orderUrl.startsWith("/api/") || !isSafeRelativePath(orderUrl)) return null;
   if (typeof target !== "object" || target === null || Array.isArray(target)) return null;
   if (!Object.values(target).every((v) => typeof v === "string")) return null;
   if (typeof guest !== "boolean" || typeof inputMint !== "string") return null;
   if (inputAmountBaseUnits !== undefined && typeof inputAmountBaseUnits !== "string") return null;
   if (recipientGets !== undefined && recipientGets !== "send_as_is" && recipientGets !== "convert_usdc") return null;
-  return { orderUrl, target: target as Record<string, string>, guest, inputMint, inputAmountBaseUnits, recipientGets };
+  if (references !== undefined && (!Array.isArray(references) || !references.every((r) => typeof r === "string"))) return null;
+  if (memo !== undefined && typeof memo !== "string") return null;
+  return { orderUrl, target: target as Record<string, string>, guest, inputMint, inputAmountBaseUnits, recipientGets, references: references as string[] | undefined, memo: memo as string | undefined };
 }
 
 /**
@@ -149,6 +154,8 @@ export async function preparePayment(input: {
     inputMint: ctx.inputMint,
     ...(ctx.inputAmountBaseUnits === undefined ? {} : { inputAmountBaseUnits: ctx.inputAmountBaseUnits }),
     ...(ctx.recipientGets === undefined ? {} : { recipientGets: ctx.recipientGets }),
+    ...(ctx.references === undefined ? {} : { references: ctx.references }),
+    ...(ctx.memo === undefined ? {} : { memo: ctx.memo }),
     idempotencyKey: uuid(),
   });
   if (!res.ok) {

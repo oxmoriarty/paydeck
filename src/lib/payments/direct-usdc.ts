@@ -2,7 +2,7 @@ import { deriveAta } from "../solana/ata";
 import { SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { parseTransaction } from "../solana/transaction";
-import { buildUsdcTransfer } from "../solana/transfer";
+import { buildUsdcTransfer, type TransferExtras } from "../solana/transfer";
 import { USDC_DECIMALS } from "../invoices/settlement";
 import type { QuoteBreakdown } from "./quote";
 import type { Failure } from "./service";
@@ -55,7 +55,7 @@ export const solShortfallMessage = (requiredLamports: bigint) =>
  */
 export async function prepareDirectUsdcTransfer(
   deps: DirectUsdcDeps,
-  p: { payerWallet: string; recipientWallet: string; amountBaseUnits: bigint },
+  p: { payerWallet: string; recipientWallet: string; amountBaseUnits: bigint; extras?: TransferExtras },
 ): Promise<DirectUsdcPrepared | Failure> {
   const { rpc, config } = deps;
   let payerAccount;
@@ -86,16 +86,22 @@ export async function prepareDirectUsdcTransfer(
     payerAccount.amount >= p.amountBaseUnits;
   if (!spendable) return fail(422, "insufficient_usdc", "Your wallet does not have enough USDC for this payment.");
 
-  const built = await buildUsdcTransfer({
-    sender: p.payerWallet,
-    recipient: p.recipientWallet,
-    usdcMint: config.usdcMint,
-    usdcTokenProgram: config.usdcTokenProgram,
-    amountBaseUnits: p.amountBaseUnits,
-    decimals: USDC_DECIMALS,
-    recentBlockhash: blockhash.blockhash,
-    createRecipientAta: !recipientAtaExists,
-  });
+  let built;
+  try {
+    built = await buildUsdcTransfer({
+      sender: p.payerWallet,
+      recipient: p.recipientWallet,
+      usdcMint: config.usdcMint,
+      usdcTokenProgram: config.usdcTokenProgram,
+      amountBaseUnits: p.amountBaseUnits,
+      decimals: USDC_DECIMALS,
+      recentBlockhash: blockhash.blockhash,
+      createRecipientAta: !recipientAtaExists,
+      extras: p.extras,
+    });
+  } catch {
+    return fail(422, "amount_invalid", "The Solana Pay request is not valid.");
+  }
 
   let networkFee: bigint | null;
   try {

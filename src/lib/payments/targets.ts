@@ -6,6 +6,7 @@ import { parseSolanaAddress } from "../solana/address";
 import { RpcError } from "../solana/rpc";
 import { issueAddressReference, issueRecipientReference, verifyAddressReference, verifyRecipientReference } from "./recipient-ref";
 import type { RecipientGets } from "../account/preferences";
+import type { TransferExtras } from "../solana/transfer";
 import { createOrder, type OrderCreated, type PaymentDeps } from "./service";
 
 /** Account directory. Production reads Supabase with the service role. Tests use PGlite. */
@@ -142,6 +143,8 @@ export interface TargetOrderInput {
   inputAmountBaseUnits?: bigint;
   /** What the recipient gets for a token other than USDC. Only a username or address payment can send as is. An invoice always settles USDC. */
   recipientGets?: RecipientGets;
+  /** Solana Pay references and memo. Address payments only (direct transfers). */
+  extras?: TransferExtras;
   idempotencyKey: string;
 }
 
@@ -194,6 +197,7 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
     const owner = deps.directory.byWallet ? await deps.directory.byWallet(ref.address) : null;
     return createOrder(deps.payments, {
       ...plain,
+      extras: input.extras,
       payer: { userId: payerUserId, wallet: input.payer.wallet },
       recipient: { userId: owner?.userId ?? null, wallet: ref.address },
     });

@@ -12,6 +12,7 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
+import { WRAPPED_SOL_MINT } from "@/lib/solana/ata";
 import type { RecipientGets } from "@/lib/account/preferences";
 import { RECIPIENT_GETS_OPTIONS, showRecipientGets } from "@/lib/payments/recipient-gets";
 import {
@@ -68,6 +69,21 @@ export type CheckoutConfig = {
   backHref: string;
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
+  /**
+   * A validated Solana Pay transfer request. Recipient, token and amount are locked: the payer cannot edit them, nothing
+   * is converted, and the order is always a direct transfer of exactly this token amount with the references and memo.
+   */
+  transfer?: LockedTransfer;
+};
+
+export type LockedTransfer = {
+  mint: string;
+  symbol: string | null;
+  decimals: number;
+  amountBaseUnits: string;
+  amountText: string;
+  references: string[];
+  memo: string | null;
 };
 type Connected = { wallet: SolanaWallet; account: Parameters<typeof signOrderTransaction>[1] };
 
@@ -130,7 +146,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   }, [refresh]);
 
   useEffect(() => {
-    if (!config.fiatEntry) return;
+    if (!config.fiatEntry || config.transfer) return;
     let live = true;
     fetch("/api/fx/rates", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("rates"))))
@@ -147,8 +163,16 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     return () => {
       live = false;
     };
-  }, [config.fiatEntry]);
+  }, [config.fiatEntry, config.transfer]);
 
+  const locked = config.transfer ?? null;
+  const lockedBody = locked
+    ? {
+        ...(locked.mint === config.usdcMint ? {} : { recipientGets: "send_as_is" as const }),
+        ...(locked.references.length > 0 ? { references: locked.references } : {}),
+        ...(locked.memo ? { memo: locked.memo } : {}),
+      }
+    : null;
   const invoiceMode = config.minimumUsdcBaseUnits !== undefined && !config.fiatEntry && !config.guest;
   // USDC the payment must cover. An invoice is sized by its minimum (worst case), normal Pay by the typed amount.
   const owedUsdc: bigint | null = invoiceMode
@@ -199,7 +223,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     };
   }, [tokenMint, needText, short, attempt, config.minimumUsdcBaseUnits, sendAsIs]);
   const eligibility: EligibilityState = checkKey === null ? "idle" : elig?.key === checkKey ? elig.status : "checking";
-  const canReview = reviewEnabled({ owedUsdcBaseUnits: owedUsdc, token, eligibility, usdcMint: config.usdcMint, sendAsIs });
+  const canReview = locked !== null || reviewEnabled({ owedUsdcBaseUnits: owedUsdc, token, eligibility, usdcMint: config.usdcMint, sendAsIs });
   const boxMessage = amountBoxMessage({ owedUsdcBaseUnits: owedUsdc, token, eligibility, rejectionText: elig?.message ?? "", usdcMint: config.usdcMint, sendAsIs });
 
   function changeAmount(value: string) {
@@ -215,7 +239,20 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   // Mobile "Connect with <wallet> app": the order is created after connect, so the inputs travel in the flow record.
   const payBase = need;
   const deeplink =
-    here && token && (invoiceMode || payBase !== null)
+    here && locked
+      ? {
+          purpose: "pay" as const,
+          returnPath: here,
+          context: {
+            orderUrl: config.orderUrl,
+            target: config.target,
+            guest: false,
+            inputMint: locked.mint,
+            inputAmountBaseUnits: locked.amountBaseUnits,
+            ...lockedBody,
+          },
+        }
+      : here && token && (invoiceMode || payBase !== null)
       ? {
           purpose: "pay" as const,
           returnPath: here,
@@ -235,9 +272,10 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     setNeedWallet(false);
     setOrder(null);
     setPayment(null);
-    if (!token || token.decimals === null) return setError("Choose a token first.");
+    if (!locked && (!token || token.decimals === null)) return setError("Choose a token first.");
     // Invoice: the server calculates the input. Nothing is sent. Normal Pay: the amount is computed from the entered value.
-    const base = invoiceMode ? null : need;
+    // A transfer request: the exact requested token amount.
+    const base = locked ? BigInt(locked.amountBaseUnits) : invoiceMode ? null : need;
     if (!invoiceMode && base === null) return setError("Enter an amount first.");
     setBusy("quote");
     try {
@@ -257,8 +295,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       const res = await postJson(config.orderUrl, {
         ...config.target,
         ...(guestPayer ? { payerWallet: guestPayer } : {}),
-        inputMint: token.mint,
-        ...(showChoice ? { recipientGets } : {}),
+        inputMint: locked ? locked.mint : (token as PillToken).mint,
+        ...(lockedBody ?? (showChoice ? { recipientGets } : {})),
         ...(base === null ? {} : { inputAmountBaseUnits: base.toString() }),
         idempotencyKey: crypto.randomUUID(),
       });
@@ -267,8 +305,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         const need = res.data.detail?.requiredInputBaseUnits;
         const have = res.data.detail?.spendableBaseUnits;
         const extra =
-          need && have && token.decimals !== null
-            ? ` This invoice needs about ${fromBaseUnitsString(need, token.decimals, token.decimals)} ${token.symbol ?? "tokens"} and you can spend ${fromBaseUnitsString(have, token.decimals, token.decimals)}.`
+          need && have && token && token.decimals !== null
+            ? ` This payment needs about ${fromBaseUnitsString(need, token.decimals, token.decimals)} ${token.symbol ?? "tokens"} and you can spend ${fromBaseUnitsString(have, token.decimals, token.decimals)}.`
             : "";
         throw new Error(`${reason ?? res.data.message ?? "Could not get a quote."}${extra}`);
       }
@@ -361,6 +399,18 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>
+          {locked && (
+            <>
+              <dl className="grid grid-cols-2 gap-2 text-sm" aria-label="Solana Pay request">
+                <dt className="text-muted">Amount</dt>
+                <dd className="font-semibold tabular-nums" data-testid="locked-amount">{locked.amountText} {locked.symbol ?? "tokens"}</dd>
+                <dt className="text-muted">Token</dt>
+                <dd className="break-all font-mono text-xs">{locked.mint === config.usdcMint ? "USDC" : locked.mint === WRAPPED_SOL_MINT ? "SOL" : locked.mint}</dd>
+              </dl>
+              <p className="text-xs text-muted">This amount and token come from the request and cannot be changed. The recipient gets exactly this, sent as is. Nothing is converted.</p>
+            </>
+          )}
+          {!locked && <>
           <AmountBox
             amount={invoiceMode && config.owedUsdcBaseUnits ? `${fromBaseUnitsString(config.owedUsdcBaseUnits, 6)} USDC` : fiatAmount}
             fixedAmount={invoiceMode ? { label: "Invoice amount" } : undefined}
@@ -429,6 +479,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               <dd className="tabular-nums">{fromBaseUnitsString(config.minimumUsdcBaseUnits, 6)} USDC</dd>
             </dl>
           )}
+          </>}
           {needWallet ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (

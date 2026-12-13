@@ -10,6 +10,8 @@
  * Nothing here ever opens a URL. The result is an internal path the caller may navigate to.
  */
 import { loginUrlFor } from "../auth/return-to";
+import { parseSolanaAddress } from "../solana/address";
+import { isSolanaUri, parseTransferRequest, TRANSFER_REQUEST_MESSAGES, type TransferRequest } from "../solana/solana-pay";
 
 export const MAX_PAYLOAD_LENGTH = 512;
 
@@ -18,17 +20,28 @@ const USERNAME = /^[a-z0-9_]{3,20}$/;
 
 export type QrDestination =
   | { kind: "invoice"; reference: string; path: string }
-  | { kind: "personal"; username: string; path: string };
+  | { kind: "personal"; username: string; path: string }
+  /** A plain Solana wallet address. The Pay page checks it on chain like a pasted address. */
+  | { kind: "address"; address: string; path: string }
+  /** A Solana Pay transfer request. The Pay page asks the server to validate it and prefill a locked payment. */
+  | { kind: "transfer"; request: TransferRequest; uri: string; path: string };
 
-export type QrRejectReason = "empty" | "too_long" | "malformed" | "not_paydeck" | "unsupported";
+export type QrRejectReason = "empty" | "too_long" | "malformed" | "not_paydeck" | "unsupported" | "transaction_request" | "bad_transfer_request";
 
-export type QrParseResult = { ok: true; destination: QrDestination } | { ok: false; reason: QrRejectReason };
+export type QrParseResult =
+  | { ok: true; destination: QrDestination }
+  | { ok: false; reason: QrRejectReason; /** Specific text to show, when the reason alone is not enough. */ message?: string };
 
 export type ParseOptions = {
   /** Origins that count as Paydeck, for example `https://paydeck.example`. Compared exactly. */
   allowedOrigins: readonly string[];
   /** Manual entry may also be a bare invoice reference or a username. A scanned QR may not. */
   allowBare?: boolean;
+  /**
+   * Also accept a plain Solana wallet address and a Solana Pay transfer request (the in app scanner). Off by default so
+   * a Paydeck only caller never sees them. A Solana Pay transaction request is refused either way.
+   */
+  allowSolana?: boolean;
 };
 
 function invoice(reference: string): QrParseResult {
@@ -76,6 +89,19 @@ export function parseQrPayload(raw: unknown, options: ParseOptions): QrParseResu
     if (USERNAME.test(bare)) return personal(bare);
   }
 
+  if (options.allowSolana) {
+    const address = parseSolanaAddress(text);
+    if (address && address === text) return { ok: true, destination: { kind: "address", address, path: `/app/pay?address=${address}` } };
+  }
+  if (isSolanaUri(text)) {
+    if (!options.allowSolana) return { ok: false, reason: "not_paydeck" };
+    const r = parseTransferRequest(text);
+    if (!r.ok) {
+      return { ok: false, reason: r.error === "transaction_request" ? "transaction_request" : "bad_transfer_request", message: TRANSFER_REQUEST_MESSAGES[r.error] };
+    }
+    return { ok: true, destination: { kind: "transfer", request: r.request, uri: text, path: `/app/pay?sp=${encodeURIComponent(text)}` } };
+  }
+
   // Anything with a scheme must be an http(s) URL on an allowed origin. javascript:, data:, intent:,
   // solana: and every other scheme are not Paydeck payloads.
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(text);
@@ -106,6 +132,8 @@ export function parseQrPayload(raw: unknown, options: ParseOptions): QrParseResu
  */
 export function destinationHref(destination: QrDestination, authenticated: boolean): string {
   if (destination.kind === "invoice") return destination.path;
+  // A wallet address or transfer request is a payment from an account. It is only ever opened inside the app.
+  if (destination.kind === "address" || destination.kind === "transfer") return authenticated ? destination.path : "/login";
   const pay = `/app/pay?to=${destination.username}`;
   if (authenticated) return pay;
   return loginUrlFor("/app/pay", `?to=${destination.username}`);
@@ -117,6 +145,8 @@ const MESSAGES: Record<QrRejectReason, string> = {
   malformed: "That does not look like a valid Paydeck code.",
   not_paydeck: "That is not a Paydeck code, so it was not opened.",
   unsupported: "That Paydeck link is not a supported invoice or payment code.",
+  transaction_request: TRANSFER_REQUEST_MESSAGES.transaction_request,
+  bad_transfer_request: "That Solana Pay request is not valid, so it was not opened.",
 };
 
 export function rejectMessage(reason: QrRejectReason): string {

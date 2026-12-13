@@ -37,9 +37,9 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
 
   function handle(value: string, fromManual: boolean): boolean {
     const origins = [window.location.origin, process.env.NEXT_PUBLIC_APP_URL ?? ""].filter(Boolean);
-    const parsed = parseQrPayload(value, { allowedOrigins: origins, allowBare: fromManual });
+    const parsed = parseQrPayload(value, { allowedOrigins: origins, allowBare: fromManual, allowSolana: true });
     if (!parsed.ok) {
-      setMessage(rejectMessage(parsed.reason));
+      setMessage(parsed.message ?? rejectMessage(parsed.reason));
       return false;
     }
     controllerRef.current?.complete();
@@ -94,7 +94,7 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
   return (
     <section aria-label="QR scanner" className="space-y-3 rounded-lg border border-border p-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">Scan a Paydeck QR code</h2>
+        <h2 className="text-base font-semibold">Scan a QR code</h2>
         <button type="button" aria-label="Close scanner" className="inline-flex min-h-11 min-w-11 items-center justify-center" onClick={() => setOpen(false)}>
           <X className="size-5" aria-hidden />
         </button>
@@ -117,7 +117,7 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
       >
         <Field
           id="qr-manual"
-          label="Or paste an invoice link, invoice reference or username"
+          label="Or paste an invoice link, invoice reference, username, wallet address or Solana Pay link"
           value={manual}
           onChange={(e) => setManual(e.target.value)}
           autoComplete="off"
