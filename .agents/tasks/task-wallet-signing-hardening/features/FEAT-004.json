@@ -2,7 +2,7 @@
   "id": "FEAT-004",
   "type": "docs",
   "description": "Docs: add D-46 to DECISIONS.md; update SECURITY.md, PAYMENT_FLOWS.md, JUPITER_INTEGRATION.md, API_CONTRACTS.md, CHANGELOG.md; wallet compatibility matrix (per wallet, platform, flow: documented behavior, Paydeck handling, live tested or not) in AUTH_WALLET.md; concrete device test list per wallet, platform and flow in MAINNET_ACCEPTANCE.md. No em dashes. Honest note that undocumented wallet behavior cannot be guaranteed.",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "Edit each listed file in paydeck-spec following existing style",
     "Run final full verification with logs in /projects/sandbox/.verify-logs/"
@@ -14,5 +14,5 @@
     "grep added lines for em dash; npm run typecheck && npm run lint && npm test && npm run build && npm run pg:test"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "Docs done (D-46, SECURITY, PAYMENT_FLOWS, JUPITER, API_CONTRACTS, CHANGELOG, AUTH_WALLET matrix, MAINNET_ACCEPTANCE section W). typecheck, lint, build, pg:test (6 files, 60 tests) pass; npm test 113 files passed, 5 skipped; 1745 passed, 50 skipped. Logs .verify-logs/final-wsh-*."
 }
