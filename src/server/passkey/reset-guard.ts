@@ -15,7 +15,8 @@ export async function guardPasskeyReset(request: Request, opts: { cancel?: boole
   const g = await guardWalletChange(request, { fresh: true });
   if (g instanceof Response) return g;
   if (!g.user.email) return errors.forbidden();
-  if (!(await checkRateLimits(rateLimitStore(), [{ policy: opts.cancel ? POLICIES.passkeyResetCancel : POLICIES.passkeyResetUser, subject: g.user.id }]))) return errors.rateLimited();
+  // Cancel is not rate limited: it is idempotent, needs a fresh sign in, and a limit keyed by account would let anyone with a session lock the owner out.
+  if (!opts.cancel && !(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.passkeyResetUser, subject: g.user.id }]))) return errors.rateLimited();
   if ((await walletKindFor(g.user.id)) !== "embedded") return errors.forbidden();
   try {
     if (!(await passkeyAvailability(g.user.id)).available) return json({ error: "not_found", message: "Not available." }, 404);

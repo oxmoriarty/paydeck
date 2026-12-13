@@ -24,18 +24,16 @@ beforeEach(() => {
   store.current = new MemoryRateLimitStore();
 });
 
-describe("passkey reset cancel rate limit", () => {
-  it("other reset calls stop at 10 per window, but cancel still works afterwards", async () => {
-    for (let i = 0; i < 10; i++) expect(await guardPasskeyReset(req())).not.toBeInstanceOf(Response);
-    const blocked = await guardPasskeyReset(req());
-    expect(blocked).toBeInstanceOf(Response);
-    expect((blocked as Response).status).toBe(429);
-    const res = await cancel(req());
-    expect(res.status).toBe(200);
+describe("passkey reset cancel is not rate limited", () => {
+  it("the owner can cancel after 100 prior cancel calls", async () => {
+    for (let i = 0; i < 100; i++) expect((await cancel(req())).status).toBe(200);
+    expect((await cancel(req())).status).toBe(200);
   });
 
-  it("cancel has its own ceiling", async () => {
-    for (let i = 0; i < 30; i++) expect((await cancel(req())).status).toBe(200);
-    expect((await cancel(req())).status).toBe(429);
+  it("the owner can cancel after the shared reset bucket is filled", async () => {
+    for (let i = 0; i < 10; i++) expect(await guardPasskeyReset(req())).not.toBeInstanceOf(Response);
+    const blocked = await guardPasskeyReset(req());
+    expect((blocked as Response).status).toBe(429);
+    expect((await cancel(req())).status).toBe(200);
   });
 });
