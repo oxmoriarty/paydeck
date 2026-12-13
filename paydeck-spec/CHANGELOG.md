@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - Wallet signing hardening (branch wallet-signing-hardening, D-46)
+- Audited every flow where a user approves something in a wallet (Pay, Send as is, Convert, invoices, guest checkout, Solana Pay, refunds, SIWS, wallet link, replace, recovery) against official wallet docs. See WALLET_SIGNING_AUDIT.md.
+- Fixed: a wallet that adds ComputeBudget limit and price instructions (Phantom documents this on every platform) no longer gets "wallet changed the transaction". Accepted when the limit is at most 1,400,000 units and limit times price is at most 5,000,000 lamports, on direct transfers and aggregator swaps. Paydeck adds no budget instructions itself. JupiterZ still refuses every change.
+- Fixed: SIWS and other message signing accepts a wallet that wraps the message in the Solana off-chain header. The client sends `signedMessage`. The wrapped text must equal the server text exactly.
+- Kept: a replaced blockhash, another added program, a reordered or edited instruction and version 1 transactions are refused. Nothing is sent and the message says nothing was charged.
+- Added: `wallet_signing_refused` log with wallet name, platform, flow and rule (diagnostics only, no secrets).
+- Docs: wallet compatibility matrix in AUTH_WALLET.md, device test list in MAINNET_ACCEPTANCE.md, SIWS_DOMAIN must equal the page host.
+- Not tested on any real wallet or device. Undocumented wallet behavior cannot be guaranteed. Trust Wallet docs were unreachable.
+
 ## Unreleased - Convert to USDC works with Phantom's Lighthouse checks (branch fix-swap-lighthouse)
 - Fixed: Convert to USDC (Jupiter swap) in Phantom showed "Your wallet changed or did not sign this payment..." because Phantom added Lighthouse instructions and swaps were still compared byte for byte.
 - `compareOrderedMessage` now reads v0 messages with address lookup tables. Swaps from metis, dflow and okx are accepted when the lookup table entries are unchanged, every ordered instruction is unchanged and in order, and the only additions are read-only Lighthouse instructions. Loaded accounts are compared by table and index. See D-45.

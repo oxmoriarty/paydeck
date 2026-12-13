@@ -222,3 +222,54 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 - Decision (`chooseSendRoute`): injected wallet first. Else on a phone, a remembered wallet with a deeplink flow (Phantom, Solflare, Backpack) starts that wallet's connect then sign flow from the Send tap. Else the wallet picker. Jupiter Wallet and Trust Wallet have no documented deeplink flow and always get the picker. A failed direct start shows an error and a "Use a different wallet" link.
 - Sessions: not reused. The deeplink session token only works with the dapp keypair that made the connect, and that secret key stays in the 10 minute single use flow record. Its TTL, the single use flow id and the rotation per step are unchanged. Each Send therefore runs connect then sign with a new keypair.
 - Not tested on a real phone or wallet.
+
+## Wallet signing compatibility matrix (D-46, 2027-01-15)
+
+Sources are in WALLET_SIGNING_AUDIT.md. "Live tested" means a person ran it on a real wallet. Only one cell is live confirmed: Phantom, Send as is with SOL, with Lighthouse, confirmed by the user. Phantom Convert after D-45 is not live tested. Every other row is untested. "Docs silent" means the vendor documents nothing, so Paydeck cannot promise anything about that behavior. It handles what is documented and refuses the rest safely. A refusal sends nothing and says nothing was charged, but it can still block a payment. Wallets can change behavior without notice.
+
+Paydeck accepts these wallet changes on payments: read-only Lighthouse instructions, and ComputeBudget limit and price within caps (limit at most 1,400,000 units, limit times price at most 5,000,000 lamports). It refuses a replaced blockhash, any other program, edits, reordering and version changes. Platform names: extension (desktop browser), in-app (wallet app browser on Android or iOS), deeplink (browser to wallet app and back), embedded (Paydeck wallet).
+
+| Wallet | Platform | Flow | Documented behavior | Paydeck handling | Live tested |
+|---|---|---|---|---|---|
+| Phantom | Extension | Pay and Send as is (transfer) | May add Lighthouse assertions and priority fee instructions to unsigned dapp transactions, on all platforms (docs list extension, in-app, deeplinks) | Accepts read-only Lighthouse and ComputeBudget within caps (D-44, D-46). Anything else refused, nothing sent | Yes, extension or app: Send as is SOL with Lighthouse, user confirmed. Other cells No |
+| Phantom | Extension | Convert (swap) | Same as above. Docs silent on lookup table swaps | Accepts Lighthouse (D-45) and ComputeBudget within caps. JupiterZ refuses any change and re-routes | No (Convert after D-45 not live tested) |
+| Phantom | Extension | Message signing (SIWS, link, replace, recovery) | Parses SIWS text and rejects a domain that is not the page host (error -32000, no prompt). Off-chain header: docs silent | Exact text or off-chain header wrapped exact text accepted (D-46). SIWS_DOMAIN must equal page host | No |
+| Phantom | In-app browser | Pay and Send as is (transfer) | May add Lighthouse assertions and priority fee instructions to unsigned dapp transactions, on all platforms (docs list extension, in-app, deeplinks) | Accepts read-only Lighthouse and ComputeBudget within caps (D-44, D-46). Anything else refused, nothing sent | Yes, extension or app: Send as is SOL with Lighthouse, user confirmed. Other cells No |
+| Phantom | In-app browser | Convert (swap) | Same as above. Docs silent on lookup table swaps | Accepts Lighthouse (D-45) and ComputeBudget within caps. JupiterZ refuses any change and re-routes | No (Convert after D-45 not live tested) |
+| Phantom | In-app browser | Message signing (SIWS, link, replace, recovery) | Parses SIWS text and rejects a domain that is not the page host (error -32000, no prompt). Off-chain header: docs silent | Exact text or off-chain header wrapped exact text accepted (D-46). SIWS_DOMAIN must equal page host | No |
+| Phantom | Deeplink | Pay and Send as is (transfer) | May add Lighthouse assertions and priority fee instructions to unsigned dapp transactions, on all platforms (docs list extension, in-app, deeplinks) | Accepts read-only Lighthouse and ComputeBudget within caps (D-44, D-46). Anything else refused, nothing sent | No |
+| Phantom | Deeplink | Convert (swap) | Same as above. Docs silent on lookup table swaps | Accepts Lighthouse (D-45) and ComputeBudget within caps. JupiterZ refuses any change and re-routes | No (Convert after D-45 not live tested) |
+| Phantom | Deeplink | Message signing (SIWS, link, replace, recovery) | Parses SIWS text and rejects a domain that is not the page host (error -32000, no prompt). Off-chain header: docs silent | Exact text or off-chain header wrapped exact text accepted (D-46). SIWS_DOMAIN must equal page host | No |
+| Phantom | Extension, in-app | Refund | Wallet standard `solana:signAndSendTransaction` recommended | Chain verification, extra instructions ignored, different blockhash goes to review | No |
+| Phantom | Deeplink | Refund | `signAndSendTransaction` deeplink deprecated | Unsupported, explained to the user | No |
+| Solflare | Extension | Pay, Send as is, Convert | Docs describe signTransaction, signAndSendTransaction and signMessage. Docs silent on added instructions, fees, blockhash or version | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Solflare | Extension | Message signing | Docs describe signTransaction, signAndSendTransaction and signMessage. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Solflare | In-app browser | Pay, Send as is, Convert | Docs describe signTransaction, signAndSendTransaction and signMessage. Docs silent on added instructions, fees, blockhash or version | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Solflare | In-app browser | Message signing | Docs describe signTransaction, signAndSendTransaction and signMessage. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Solflare | Deeplink | Pay, Send as is, Convert | Docs describe signTransaction, signAndSendTransaction and signMessage. Docs silent on added instructions, fees, blockhash or version | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Solflare | Deeplink | Message signing | Docs describe signTransaction, signAndSendTransaction and signMessage. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Solflare | Extension, in-app, deeplink | Refund | signAndSendTransaction documented (deeplink) | Chain verification, different blockhash goes to review | No |
+| Backpack | Extension | Pay, Send as is, Convert | Deeplink docs only. Extension and in-app behavior docs silent. Added instructions, fees, blockhash, version docs silent | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Backpack | Extension | Message signing | Deeplink docs only. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Backpack | In-app browser | Pay, Send as is, Convert | Deeplink docs only. Extension and in-app behavior docs silent. Added instructions, fees, blockhash, version docs silent | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Backpack | In-app browser | Message signing | Deeplink docs only. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Backpack | Deeplink | Pay, Send as is, Convert | Deeplink docs only. Extension and in-app behavior docs silent. Added instructions, fees, blockhash, version docs silent | Exact bytes, or Lighthouse and ComputeBudget within caps if the wallet adds them. Any other change refused, nothing sent | No |
+| Backpack | Deeplink | Message signing | Deeplink docs only. Off-chain header: docs silent | Exact text or off-chain wrapped exact text accepted | No |
+| Backpack | Extension, in-app, deeplink | Refund | signAndSendTransaction documented (deeplink) | Chain verification, different blockhash goes to review | No |
+| Jupiter Wallet | Extension | Pay, Send as is, Convert | Integration guide only (wallet adapter). Docs silent on modification | Exact bytes, or accepted additions within caps. Anything else refused | No |
+| Jupiter Wallet | Extension | Message signing | Docs silent | Exact or off-chain wrapped exact text | No |
+| Jupiter Wallet | Extension | Refund | Docs silent | Needs `solana:signAndSendTransaction`, otherwise explained | No |
+| Jupiter Wallet | In-app browser | Pay, Send as is, Convert | Integration guide only (wallet adapter). Docs silent on modification | Exact bytes, or accepted additions within caps. Anything else refused | No |
+| Jupiter Wallet | In-app browser | Message signing | Docs silent | Exact or off-chain wrapped exact text | No |
+| Jupiter Wallet | In-app browser | Refund | Docs silent | Needs `solana:signAndSendTransaction`, otherwise explained | No |
+| Jupiter Wallet | Deeplink | All flows | No Paydeck deeplink support | Not offered | n/a |
+| Trust Wallet | Extension | Pay, Send as is, Convert | Docs unreachable (developer.trustwallet.com redirects off site, docs.trustwallet.com does not resolve). No claim made | Exact bytes, or accepted additions within caps. Anything else refused | No |
+| Trust Wallet | Extension | Message signing | Docs unreachable | Exact or off-chain wrapped exact text | No |
+| Trust Wallet | Extension | Refund | Docs unreachable | Needs `solana:signAndSendTransaction`, otherwise explained | No |
+| Trust Wallet | In-app browser | Pay, Send as is, Convert | Docs unreachable (developer.trustwallet.com redirects off site, docs.trustwallet.com does not resolve). No claim made | Exact bytes, or accepted additions within caps. Anything else refused | No |
+| Trust Wallet | In-app browser | Message signing | Docs unreachable | Exact or off-chain wrapped exact text | No |
+| Trust Wallet | In-app browser | Refund | Docs unreachable | Needs `solana:signAndSendTransaction`, otherwise explained | No |
+| Trust Wallet | Deeplink | All flows | No Paydeck deeplink support | Not offered | n/a |
+| Paydeck wallet (Openfort) | Embedded | Pay, Send as is, Convert, Solana Pay | Sign only, Paydeck controls the signer, nothing added | Same comparison as external wallets, server submits | No |
+| Paydeck wallet (Openfort) | Embedded | Message signing | Openfort `signMessage` | Exact text only | No |
+| Paydeck wallet (Openfort) | Embedded | Refund | Sign only | Exact bytes of the server built refund | No |

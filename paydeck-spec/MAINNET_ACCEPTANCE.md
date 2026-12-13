@@ -189,3 +189,16 @@ Prerequisites: setup steps in DEPLOYMENT.md done, both migrations applied, a sma
 10. Replace the wallet type with funds moved out first. Expected: warning shown, recovery request returns 403 for the embedded wallet.
 11. Check the browser console for Content Security Policy violations on every step above.
 12. The 402 behaviour (plan limit reached) cannot be tested cheaply. It is listed as unverified.
+
+## W. Wallet signing device tests (D-46, untested)
+Run with small amounts on Mainnet, one row per wallet, platform and flow. Record wallet and version, OS, browser, and result. Expected result everywhere: after the user approves in the wallet, the payment ends Confirmed or shows a clear message that nothing was charged. Never a charge without a Paydeck result, never two payments.
+1. Wallets: Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet. Platforms: desktop extension, Android in-app browser, iOS in-app browser, Android deeplink return, iOS deeplink return (Phantom, Solflare, Backpack only), embedded wallet. Skip combinations a wallet does not offer and write "not offered".
+2. For each combination run these flows: (a) Pay a USDC invoice, (b) Send as is with SOL, (c) Send as is with an SPL token, (d) Convert to USDC with a swap, (e) guest invoice checkout, (f) Solana Pay transfer, (g) SIWS login, (h) wallet link, (i) refund as merchant (needs `solana:signAndSendTransaction`; Phantom deeplink refund is unsupported and must be explained).
+3. Before each run set `SIWS_DOMAIN` to the exact page host including port (no scheme or path) and `SIWS_URI` to the origin. Open the app on that host, sign in, and expect the wallet prompt. Then check a preview or alternate host with a mismatched value: Phantom should refuse with error -32000 and Paydeck should show a retryable error. Fix the value, do not weaken the check.
+4. Phantom extension and app: repeat (a), (b) and (d) several times. Expected: Lighthouse and priority fee additions are accepted, no "wallet changed" message. Record in the server log the `wallet_signing_refused` entries (should be none) and `execute_wallet_additions_accepted`.
+5. Solflare, Backpack, Jupiter Wallet, Trust Wallet: after approval, expected Confirmed. If refused, copy the `wallet_signing_refused` log (wallet, platform, flow, rule) so the rule can be reviewed. Do not loosen the rule without a documented reason.
+6. Message signing: if a wallet wraps the message, login still succeeds. If it fails, record whether the wallet shows a different text from the Paydeck text.
+7. Failure safety: reject the prompt in the wallet (expect no charge and a retry button), close the app before returning (expect Pending or recoverable from the payment page, no second payment), and pay with a nearly empty SOL balance (expect the shortfall block before signing).
+8. Convert with JupiterZ: if a wallet adds checks and the payment is refused, the message says the wallet added extra checks, and a retry uses another route.
+9. After each run check the explorer: one transaction, correct amount and recipient, and the Paydeck status matches the chain.
+10. Report results in the results table. Any case where the user approved and Paydeck ended in an unexplained state is a defect.
