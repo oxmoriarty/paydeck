@@ -10,6 +10,9 @@ import { TokenSelector } from "@/features/tokens/token-selector";
 import { usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { EmbeddedMount } from "@/features/embedded/embedded-mount";
+import { embeddedErrorMessage } from "@/lib/embedded/errors";
+import { signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import { WRAPPED_SOL_MINT } from "@/lib/solana/ata";
@@ -346,19 +349,31 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     setNeedWallet(false);
     setBusy("sign");
     try {
-      if (!connected.current) {
-        // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
-        connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
-        if (!connected.current) {
-          setNeedWallet(true);
-          return;
+      // A signed in account whose wallet is a Paydeck wallet (Openfort) signs inside Paydeck, sign-only. Everyone else, including
+      // every guest, signs with the external wallet exactly as before.
+      const embedded = await usesEmbeddedSigner({ guest: Boolean(config.guest) });
+      let signed: string;
+      if (embedded) {
+        try {
+          signed = await signOrderWithEmbedded(order.payerWallet, order.transaction);
+        } catch (e) {
+          throw new Error(embeddedErrorMessage(e, "Signing was cancelled or failed."));
         }
+      } else {
+        if (!connected.current) {
+          // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
+          connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
+          if (!connected.current) {
+            setNeedWallet(true);
+            return;
+          }
+        }
+        if (connected.current.account.address !== order.payerWallet) {
+          connected.current = null;
+          throw new Error(WRONG_WALLET_MESSAGE);
+        }
+        signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       }
-      if (connected.current.account.address !== order.payerWallet) {
-        connected.current = null;
-        throw new Error(WRONG_WALLET_MESSAGE);
-      }
-      const signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       const res = await postJson("/api/payments/execute", {
         reference: order.payment.reference,
         requestId: order.requestId,
@@ -396,6 +411,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
 
   return (
     <div className="space-y-5">
+      {!config.guest && <EmbeddedMount />}
       {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
       {!order && !payment && (
         <>

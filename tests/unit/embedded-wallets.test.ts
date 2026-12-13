@@ -205,6 +205,16 @@ describe("Openfort is lazy and inert when disabled (source scan)", () => {
   it("the guest invoice checkout never touches the embedded signer", () => {
     expect(read("src/features/payments/guest-invoice-checkout.tsx")).not.toMatch(/embedded/i);
   });
+  it("every payment flow signs through the one Checkout path: embedded only for members, then the same execute endpoint", () => {
+    const checkout = read("src/features/payments/checkout.tsx");
+    expect(checkout).toContain("usesEmbeddedSigner({ guest: Boolean(config.guest) })");
+    expect(checkout.indexOf("signOrderWithEmbedded(order.payerWallet, order.transaction)")).toBeGreaterThan(0);
+    expect(checkout.indexOf("signOrderWithEmbedded")).toBeLessThan(checkout.indexOf('"/api/payments/execute"'));
+    // normal pay, address pay, Send as is and transfer requests all render Checkout; none of them signs on its own
+    for (const p of ["src/features/payments/pay-form.tsx", "src/features/payments/invoice-checkout.tsx"]) {
+      expect(read(p), p).not.toMatch(/signOrderTransaction|signOrderWithEmbedded|\/api\/payments\/execute/);
+    }
+  });
   it("the info and link routes answer disabled or 404 without configuration", () => {
     expect(read("src/app/api/wallet/embedded/info/route.ts")).toContain("if (!cfg.enabled) return json({ enabled: false });");
     expect(read("src/app/api/wallet/embedded/link/route.ts")).toContain("if (!cfg.enabled ||");

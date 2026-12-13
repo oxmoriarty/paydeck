@@ -91,6 +91,11 @@ export const createRefundSchema = z
   .strict()
   .refine((v) => (v.amount !== undefined) !== (v.full === true), { message: "Provide either an amount or full." });
 
+/** The browser sends only the signed transaction (base64). Everything else is decided by the server. */
+export const submitSignedRefundSchema = z
+  .object({ signedTransaction: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(100).max(2000) })
+  .strict();
+
 export const verifyRefundSchema = z
   .object({ signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/).optional() })
   .strict();
