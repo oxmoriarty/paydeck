@@ -1,0 +1,12 @@
+{
+  "task_id": "task-wallet-signing-hardening",
+  "task_description": "Audit every wallet signing flow, research documented behavior of Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet per platform, fix gaps (ComputeBudget, blockhash, version, message signing formats), make failures safe and logged, add tests and docs (D-46).",
+  "status": "in_progress",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004"
+  ],
+  "blocked_reason": null
+}

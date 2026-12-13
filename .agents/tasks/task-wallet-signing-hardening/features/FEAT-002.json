@@ -1,0 +1,21 @@
+{
+  "id": "FEAT-002",
+  "type": "docs",
+  "description": "Inventory and research. Write paydeck-spec/WALLET_SIGNING_AUDIT.md (or a section in AUTH_WALLET.md) with (a) inventory of every signing flow: Normal Pay direct USDC, Send as is SOL and SPL, Convert swaps, authenticated invoice direct and swap, guest invoice checkout, Solana Pay transfer requests with references and memo, refunds (external signAndSendTransaction, embedded sign-only via src/app/api/refunds/[reference]/submit-signed), message signing (SIWS login, link, replace with both wallets, lost-wallet recovery proof, embedded link proof); for each the server check that refuses modified txs/messages, and platforms. Confirm guest invoice and Solana Pay go through D-44/D-45 comparison in message-compare.ts; list any path still requiring exact bytes. (b) Research with web_fetch from current official docs for Phantom (extension, mobile in-app, deeplinks), Solflare, Backpack, Jupiter Wallet, Trust Wallet and Wallet Standard spec: added instructions (Lighthouse/guards), ComputeBudget add/override, blockhash replacement, version re-serialization, memos, reorder, partial-signing, signAndSendTransaction deprecation, message signing formats (Solana off-chain message header, Ledger). Record every finding with URL; mark silent docs.",
+  "status": "completed",
+  "steps": [
+    "Read service.ts executePayment, message-compare.ts, siws.ts, solana-pay.ts, verify-refund.ts, deeplink/payment-flows.ts, embedded-signer.ts, wallet-standard.ts, refund submit-signed route, guest invoice checkout route",
+    "grep all call sites of signTransaction, signAndSendTransaction, signMessage",
+    "Fetch official docs and write the audit file with URLs",
+    "List concrete gaps to fix, in findings"
+  ],
+  "acceptance_criteria": [
+    "Audit doc exists, every flow has a row with refusal check and platforms, every wallet has findings with URLs or 'docs silent'",
+    "Gap list recorded in findings"
+  ],
+  "verification": [
+    "Review doc for completeness; no em dashes"
+  ],
+  "blocked_reason": null,
+  "findings": "Audit written to paydeck-spec/WALLET_SIGNING_AUDIT.md. Guest invoice and Solana Pay both end in executePayment (single caller src/app/api/payments/execute/route.ts), so they use the D-44/D-45 comparison. Exact bytes still required only for embedded refund and message signing. Trust Wallet docs unreachable (developer.trustwallet.com redirects off origin, docs.trustwallet.com no DNS); Backpack, Solflare, Jupiter Wallet docs silent on tx modification. Gaps: G1 ComputeBudget (Phantom priority-fee injection documented, currently refused; caps needed), G2 signMessage signedMessage may differ/off-chain header (accept raw or header-wrapped exact text, client sends signedMessage), G3 blockhash replacement keep refusing, G4 refund blockhash_mismatch keep and document, G5 log wallet name/platform/flow/rule on refusals, G6 failure-safety copy and tests, G7 SIWS_DOMAIN must equal page host incl. port (Phantom -32000), G8 v1 txs rejected, document only."
+}
