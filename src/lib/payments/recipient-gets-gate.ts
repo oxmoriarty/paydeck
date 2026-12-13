@@ -4,12 +4,11 @@ export type RecipientGetsGate = { ok: true; recipientGets: RecipientGets | undef
 
 /**
  * Send as is stores token units in `output_usdc_value`, which only the readers from the embedded wallets migration understand.
- * Before that migration is applied every order therefore converts to USDC, whatever the client asks for. A request that can only
- * be a direct transfer (references or a memo) cannot fall back and is refused.
+ * The payer's choice is never changed silently: when Send as is is requested and not available (the migration is not applied or
+ * the check failed), the request is refused and nothing is built. The caller answers 409 `send_as_is_unavailable`.
  */
-export async function gateRecipientGets(requested: RecipientGets | undefined, hasExtras: boolean, sendAsIsAvailable: () => Promise<boolean>): Promise<RecipientGetsGate> {
+export async function gateRecipientGets(requested: RecipientGets | undefined, sendAsIsAvailable: () => Promise<boolean>): Promise<RecipientGetsGate> {
   if (requested !== "send_as_is") return { ok: true, recipientGets: requested };
   if (await sendAsIsAvailable()) return { ok: true, recipientGets: requested };
-  if (hasExtras) return { ok: false };
-  return { ok: true, recipientGets: "convert_usdc" };
+  return { ok: false };
 }

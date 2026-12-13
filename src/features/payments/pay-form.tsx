@@ -30,7 +30,7 @@ type TransferInfo = {
   message: string | null;
 };
 
-export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "convert_usdc", usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
+export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "convert_usdc", sendAsIsAvailable = false, usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; sendAsIsAvailable?: boolean; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,9 +158,11 @@ export function PayForm({ initialUsername = "", initialTransferUri = "", default
           fiatEntry: true,
           defaultCurrency,
           defaultRecipientGets,
+          sendAsIsAvailable,
           usdcMint,
           usdcImageUrl,
           transfer: transfer ? { ...transfer.token, amountBaseUnits: transfer.amountBaseUnits, amountText: transfer.amountText, references: transfer.references, memo: transfer.memo } : undefined,
+          summarySendAsIs: transfer ? undefined : recipient.address ? "Paid straight to this address. The recipient gets the exact token you send." : "Paid straight to their own wallet. The recipient gets the exact token you send.",
           summary: transfer ? "Solana Pay request. Paid straight to this address." : recipient.address ? "Paid straight to this address. Paying in USDC sends USDC." : "Paid straight to their own wallet. Paying in USDC sends USDC.",
         }}
       />

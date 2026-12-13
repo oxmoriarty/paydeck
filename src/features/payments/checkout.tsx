@@ -68,10 +68,14 @@ export type CheckoutConfig = {
   defaultCurrency?: "USD" | "NGN" | "EUR";
   /** The account's default for what the recipient gets when a token other than USDC is used. Send as is when unset. */
   defaultRecipientGets?: RecipientGets;
+  /** Whether the server can create Send as is orders. When false the "Recipient gets" control is hidden and Convert to USDC is used. */
+  sendAsIsAvailable?: boolean;
   /** Where "Back" on the review screen goes: /app/pay for pay a user, /i/<reference> for an invoice. */
   backHref: string;
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
+  /** Replaces the summary while Send as is is the chosen mode. */
+  summarySendAsIs?: string;
   /**
    * A validated Solana Pay transfer request. Recipient, token and amount are locked: the payer cannot edit them, nothing
    * is converted, and the order is always a direct transfer of exactly this token amount with the references and memo.
@@ -95,6 +99,8 @@ async function postJson(url: string, body: unknown) {
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }
+
+const SEND_AS_IS_UNAVAILABLE_TEXT = "Send as is isn't available right now. Choose Convert to USDC or try again later.";
 
 const STATUS_TEXT: Record<string, string> = {
   awaiting_signature: "Waiting for your signature",
@@ -187,8 +193,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const defaultToken: PillToken | null = portfolio.data ? defaultUsdcToken(config.usdcMint, usdcRow, config.usdcImageUrl) : null;
   const token = chosen ?? defaultToken;
   // The control exists only for a plain payment in a token other than USDC. An invoice always settles USDC.
-  const showChoice = !config.guest && showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode });
-  const recipientGets: RecipientGets = recipientChoice ?? config.defaultRecipientGets ?? "convert_usdc";
+  const choiceApplies = !config.guest && showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode });
+  // The control is shown only when the server can create Send as is orders.
+  const showChoice = choiceApplies && config.sendAsIsAvailable === true;
+  const recipientGets: RecipientGets = showChoice ? (recipientChoice ?? config.defaultRecipientGets ?? "convert_usdc") : "convert_usdc";
+  // Always explicit for a plain payment in another token, so the server never applies a default the payer did not see.
+  const choiceBody = choiceApplies ? { recipientGets } : {};
   const sendAsIs = showChoice && recipientGets === "send_as_is";
   const sendMode = { sendAsIs };
   // Convert to USDC: a suggestion with a slippage buffer, the server checks the real quote. Send as is: the exact amount at the CoinGecko price.
@@ -264,7 +274,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             target: config.target,
             guest: config.guest,
             inputMint: token.mint,
-            ...(showChoice ? { recipientGets } : {}),
+            ...choiceBody,
             ...(invoiceMode || payBase === null ? {} : { inputAmountBaseUnits: payBase.toString() }),
           },
         }
@@ -299,11 +309,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         ...config.target,
         ...(guestPayer ? { payerWallet: guestPayer } : {}),
         inputMint: locked ? locked.mint : (token as PillToken).mint,
-        ...(lockedBody ?? (showChoice ? { recipientGets } : {})),
+        ...(lockedBody ?? choiceBody),
         ...(base === null ? {} : { inputAmountBaseUnits: base.toString() }),
         idempotencyKey: crypto.randomUUID(),
       });
       if (!res.ok) {
+        if (res.data.error === "send_as_is_unavailable") throw new Error(SEND_AS_IS_UNAVAILABLE_TEXT);
         const reason = res.data.reasons?.[0]?.message;
         const need = res.data.detail?.requiredInputBaseUnits;
         const have = res.data.detail?.spendableBaseUnits;
@@ -416,7 +427,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   return (
     <div className="space-y-5">
       {!config.guest && <EmbeddedMount />}
-      {config.summary && <p className="text-sm text-muted">{config.summary}</p>}
+      {(sendAsIs ? (config.summarySendAsIs ?? config.summary) : config.summary) && <p className="text-sm text-muted">{sendAsIs ? (config.summarySendAsIs ?? config.summary) : config.summary}</p>}
       {!order && !payment && (
         <>
           {locked && (

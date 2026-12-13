@@ -36,10 +36,9 @@ export async function POST(request: Request) {
       ? { kind: "address", reference: d.addressReference }
       : { kind: "invoice", reference: d.invoiceReference as string };
 
-  const hasExtras = !!(d.references?.length || d.memo);
   try {
-    const gate = await gateRecipientGets(d.recipientGets, hasExtras, () => sendAsIsAvailable(user.id));
-    if (!gate.ok) return json({ error: "not_available", message: "This payment is not available yet." }, 409);
+    const gate = await gateRecipientGets(d.recipientGets, () => sendAsIsAvailable(user.id));
+    if (!gate.ok) return json({ error: "send_as_is_unavailable", message: "Send as is isn't available right now. Choose Convert to USDC or try again later." }, 409);
     const result = await createTargetOrder(targetDeps(), {
       payer: { userId: payer.userId, wallet: payer.wallet },
       target,

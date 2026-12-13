@@ -26,7 +26,7 @@ export const supabaseRpc: DbRpc = async (fn, args) => {
   const { data, error } = await adminClient().rpc(fn, args);
   if (error) {
     logError("payment_db_error", { fn, code: error.code });
-    throw new StoreError(error.code === "23505" ? "unique_violation" : "db_error");
+    throw new StoreError(error.code === "23505" ? "unique_violation" : "db_error", error.code);
   }
   return data;
 };

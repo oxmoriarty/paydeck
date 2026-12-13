@@ -191,6 +191,7 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 - `GET /api/wallet/embedded/info`: returns `{ enabled: false }` unless both Openfort env keys are valid and the migration is applied. Otherwise returns the public keys, the cluster, `browserRpcUrl`, the account's wallet `kind` and `passkeyCheck` (`true`, `false` or `null` when not applicable or unknown).
 - `POST /api/recipients/resolve` `{ address }`: returns `adr_` reference, address, username if a Paydeck wallet. `503` when the safety check cannot run.
 - `POST /api/payments/order`: `addressReference` (exactly one target), `recipientGets` (`send_as_is` or `convert_usdc`, absent keeps swap, refused with invoices), `references` and `memo` for address transfers. Quote carries `sendAsIs`.
+- `POST /api/payments/order` error `409 send_as_is_unavailable`: `recipientGets=send_as_is` was requested but Send as is is not available (migration not applied or check failed). Nothing is built and the order is never converted to USDC. The client tells the payer: "Send as is isn't available right now. Choose Convert to USDC or try again later." The server logs `send_as_is_unavailable` with reason `migration_missing` or `database_error`.
 - `POST /api/payments/transfer-request`: resolves a Solana Pay transfer request.
 - `POST /api/tokens/eligibility`: accepts `recipientGets=send_as_is` (price and mint policy only).
 - `GET|PATCH /api/account/preferences`: `recipientGets` added next to `currency`. `PATCH` returns `503` when the migration is not applied.

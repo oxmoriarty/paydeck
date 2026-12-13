@@ -102,6 +102,37 @@ describe("the choice control", () => {
     expect(pay).toContain("recipientGetsDefault(user.id)");
   });
 
+  it("hides the control unless the server says Send as is is available, and never lets the server pick a default", () => {
+    const src = readFileSync(path.resolve(__dirname, "../../src/features/payments/checkout.tsx"), "utf8");
+    expect(src).toContain("const showChoice = choiceApplies && config.sendAsIsAvailable === true;");
+    expect(src).toContain('showChoice ? (recipientChoice ?? config.defaultRecipientGets ?? "convert_usdc") : "convert_usdc"');
+    expect(src).toContain("const choiceBody = choiceApplies ? { recipientGets } : {};");
+    expect(src).toContain("Send as is isn't available right now. Choose Convert to USDC or try again later.");
+    const pay = readFileSync(path.resolve(__dirname, "../../src/app/app/pay/page.tsx"), "utf8");
+    expect(pay).toContain("sendAsIsAvailable={await sendAsIsAvailable(user.id)}");
+  });
+
+  it("the Send as is review shows the exact token and none of the swap rows", () => {
+    const src = readFileSync(path.resolve(__dirname, "../../src/features/payments/checkout.tsx"), "utf8");
+    const start = src.indexOf("{!reviewRows && q.sendAsIs && (");
+    const end = src.indexOf("{!reviewRows && !q.sendAsIs && (");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const block = src.slice(start, end);
+    expect(block).toContain("Recipient gets</dt>");
+    expect(block).toContain("q.sendAsIs.receivedBaseUnits");
+    expect(block).toContain('q.sendAsIs.symbol ?? "tokens"');
+    for (const swapRow of ["Slippage", "Price impact", "Swap fee", "Route", "Minimum after slippage", "Fee token", "Recipient USDC account", "USDC"]) expect(block).not.toContain(swapRow);
+    // The swap cost details are hidden for Send as is too.
+    expect(src).toContain("{!reviewRows && !q.direct && !q.sendAsIs && (");
+  });
+
+  it("the summary text follows the chosen mode", () => {
+    const form = readFileSync(path.resolve(__dirname, "../../src/features/payments/pay-form.tsx"), "utf8");
+    expect(form).toContain("Paid straight to this address. The recipient gets the exact token you send.");
+    expect(form).toContain("Paid straight to this address. Paying in USDC sends USDC.");
+  });
+
   it("Settings hides the control when the database cannot store it", () => {
     const src = readFileSync(path.resolve(__dirname, "../../src/app/app/settings/page.tsx"), "utf8");
     expect(src).toContain("recipientGetsAvailable");

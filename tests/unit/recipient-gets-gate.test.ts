@@ -3,21 +3,17 @@ import { gateRecipientGets } from "@/lib/payments/recipient-gets-gate";
 
 describe("gateRecipientGets", () => {
   it("keeps Send as is when the migration is applied", async () => {
-    expect(await gateRecipientGets("send_as_is", false, async () => true)).toEqual({ ok: true, recipientGets: "send_as_is" });
+    expect(await gateRecipientGets("send_as_is", async () => true)).toEqual({ ok: true, recipientGets: "send_as_is" });
   });
 
-  it("converts to USDC when the migration is not applied", async () => {
-    expect(await gateRecipientGets("send_as_is", false, async () => false)).toEqual({ ok: true, recipientGets: "convert_usdc" });
-  });
-
-  it("refuses a direct only request (references or memo) when the migration is not applied", async () => {
-    expect(await gateRecipientGets("send_as_is", true, async () => false)).toEqual({ ok: false });
+  it("refuses instead of converting to USDC when Send as is is not available", async () => {
+    expect(await gateRecipientGets("send_as_is", async () => false)).toEqual({ ok: false });
   });
 
   it("does not probe for convert_usdc or an absent choice", async () => {
     const probe = vi.fn(async () => false);
-    expect(await gateRecipientGets("convert_usdc", false, probe)).toEqual({ ok: true, recipientGets: "convert_usdc" });
-    expect(await gateRecipientGets(undefined, false, probe)).toEqual({ ok: true, recipientGets: undefined });
+    expect(await gateRecipientGets("convert_usdc", probe)).toEqual({ ok: true, recipientGets: "convert_usdc" });
+    expect(await gateRecipientGets(undefined, probe)).toEqual({ ok: true, recipientGets: undefined });
     expect(probe).not.toHaveBeenCalled();
   });
 });
@@ -60,8 +56,15 @@ describe("order route without the migration", () => {
     return POST(new Request("https://app.example/api/payments/order", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.example" }, body: JSON.stringify(b) }));
   };
 
-  it("creates a convert_usdc order when a crafted client asks for send_as_is", async () => {
-    await call(body({ recipientGets: "send_as_is" }));
+  it("returns 409 send_as_is_unavailable and builds nothing when a client asks for send_as_is", async () => {
+    const res = await call(body({ recipientGets: "send_as_is" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("send_as_is_unavailable");
+    expect(state.seen).toBeNull();
+  });
+
+  it("still builds a convert_usdc order when asked for it", async () => {
+    await call(body({ recipientGets: "convert_usdc" }));
     expect(state.seen).toMatchObject({ recipientGets: "convert_usdc" });
   });
 
@@ -71,9 +74,10 @@ describe("order route without the migration", () => {
     expect(state.seen).toMatchObject({ recipientGets: "send_as_is" });
   });
 
-  it("refuses a transfer request with references or a memo", async () => {
+  it("refuses a transfer request with references or a memo, with the same code", async () => {
     const res = await call({ ...body({ recipientGets: "send_as_is", memo: "hi" }), recipientReference: undefined, addressReference: `adr_${"a".repeat(24)}.${"b".repeat(24)}` });
     expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("send_as_is_unavailable");
     expect(state.seen).toBeNull();
   });
 });

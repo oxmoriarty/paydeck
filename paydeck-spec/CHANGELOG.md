@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Send as is is never converted silently (branch fix-send-as-is-gate)
+- Fixed: choosing Send as is for SOL could show a review where the recipient gets USDC. When the server could not confirm Send as is (for example the embedded wallets migration was not applied), the order route quietly built a Jupiter swap to USDC.
+- `POST /api/payments/order` now refuses with 409 `send_as_is_unavailable` and builds nothing. The reason (`migration_missing` or `database_error`) is logged without secrets.
+- The "Recipient gets" control is shown only when the server reports Send as is as available. Otherwise Convert to USDC is used and sent explicitly. If the server still refuses, the payer sees "Send as is isn't available right now. Choose Convert to USDC or try again later." with no automatic fallback.
+- The Pay summary now matches the chosen mode. Verification, Jupiter logic and invoice rules are unchanged.
+
 ## Unreleased - Native SOL in the token list and search (branch fix-native-sol)
 - Fixed: SOL deposited to a wallet did not appear in the token selector and was missing from search results for "SOL" and "Solana". The portfolio was built only from SPL token accounts, and native SOL is the wallet's lamport balance, not a token account.
 - The portfolio now adds a SOL row from `getBalance`, priced by CoinGecko through the wrapped SOL mint (`So111...112`) like any other token. The full balance is shown. The spendable amount is the balance less the existing 10,000 lamport SOL safety margin (`SOL_SAFETY_MARGIN_LAMPORTS`), and that amount drives "Balance is not enough for this payment." and the eligibility balance check. Zero SOL is not listed.

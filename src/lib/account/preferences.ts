@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FIAT, type Fiat } from "../market/fx";
-import type { DbRpc } from "../payments/store";
+import { logWarn } from "../log";
+import { StoreError, type DbRpc } from "../payments/store";
 
 /** The currency every account starts with, and the fallback when no account value exists. */
 export const DEFAULT_CURRENCY: Fiat = "USD";
@@ -63,8 +64,13 @@ export class PreferenceStore {
   async recipientGetsAvailable(userId: string): Promise<boolean> {
     try {
       const v = await this.rpc("get_recipient_gets_default", { p_user: userId });
+      if (!isRecipientGets(v)) logWarn("send_as_is_unavailable", { reason: "unexpected_value" });
       return isRecipientGets(v);
-    } catch {
+    } catch (e) {
+      // 42883 (Postgres) or PGRST202 (PostgREST) mean the function is missing, so the migration is not applied.
+      const code = e instanceof StoreError ? e.detail : undefined;
+      const missing = code === "42883" || code === "PGRST202";
+      logWarn("send_as_is_unavailable", { reason: missing ? "migration_missing" : "database_error", dbCode: code ?? null });
       return false;
     }
   }
