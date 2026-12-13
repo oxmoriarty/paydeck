@@ -6,7 +6,7 @@
 --   convert_usdc    the token is swapped to USDC through Jupiter first
 -- The column is not in the authenticated role's column grants (see foundation), so it is only changed
 -- through the server function below, which re-validates the value. The application treats a missing
--- column or function as 'send_as_is', so it keeps working before this file is applied.
+-- column or function as 'convert_usdc' and refuses Send as is, so it keeps working before this file is applied.
 -- Later parts of the same release append their objects to this file before it is applied.
 
 alter table public.profiles
@@ -344,3 +344,61 @@ $$;
 
 revoke all on function public.replace_wallet_with_kind(uuid, uuid, text, uuid, text, text, text, text, text, timestamptz) from public, anon, authenticated;
 grant execute on function public.replace_wallet_with_kind(uuid, uuid, text, uuid, text, text, text, text, text, timestamptz) to service_role;
+
+-- create_refund: a Send as is payment (direct_token) stores token units in output_usdc_value, so it can never be refunded as USDC.
+-- The application already blocks it. This repeats the rule in the function as defense in depth. Same signature, so grants are kept.
+create or replace function public.create_refund(
+  p_original_reference text,
+  p_merchant uuid,
+  p_amount numeric,
+  p_reference text,
+  p_blockhash text,
+  p_last_valid numeric,
+  p_expires_at timestamptz
+)
+returns jsonb
+language plpgsql
+as $$
+declare
+  pay public.payments;
+  created public.refunds;
+  refundable numeric;
+begin
+  select * into pay from public.payments where reference = p_original_reference for update;
+  if not found or pay.recipient_user_id is distinct from p_merchant then
+    return jsonb_build_object('rejected', 'not_found');
+  end if;
+  if pay.payment_status <> 'confirmed' or pay.verification_status <> 'verified'
+     or pay.output_usdc_value is null or pay.output_usdc_value <= 0
+     or pay.jupiter_router = 'direct_token' then
+    return jsonb_build_object('rejected', 'not_refundable');
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    return jsonb_build_object('rejected', 'invalid_amount');
+  end if;
+
+  -- Release unsigned refunds whose signing window has passed.
+  update public.refunds
+     set status = 'failed', failure_code = 'order_expired'
+   where original_payment_id = pay.id and status = 'pending' and order_expires_at <= now();
+
+  refundable := pay.output_usdc_value - public.refund_reserved(pay.id);
+  if p_amount > refundable then
+    return jsonb_build_object('rejected', 'exceeds_refundable', 'refundable', greatest(refundable, 0)::text);
+  end if;
+
+  insert into public.refunds (
+    reference, original_payment_id, merchant_user_id, recipient_wallet_address, amount_usdc_base_units,
+    status, recent_blockhash, last_valid_block_height, order_expires_at
+  ) values (
+    p_reference, pay.id, p_merchant, pay.payer_wallet_address, p_amount,
+    'pending', p_blockhash, p_last_valid, p_expires_at
+  ) returning * into created;
+
+  return jsonb_build_object(
+    'refund', public.refund_json(created),
+    'signer_wallet_address', pay.recipient_wallet_address,
+    'refundable_after', (refundable - p_amount)::text
+  );
+end;
+$$;

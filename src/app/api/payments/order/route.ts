@@ -3,6 +3,8 @@ import { serverEnv } from "@/lib/env";
 import { orderRequestSchema } from "@/lib/payments/schemas";
 import { createTargetOrder, type OrderTarget } from "@/lib/payments/targets";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
+import { sendAsIsAvailable } from "@/server/account";
+import { gateRecipientGets } from "@/lib/payments/recipient-gets-gate";
 import { PaymentsNotConfigured, walletForUser } from "@/server/payments";
 import { targetDeps } from "@/server/invoices";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
@@ -34,13 +36,16 @@ export async function POST(request: Request) {
       ? { kind: "address", reference: d.addressReference }
       : { kind: "invoice", reference: d.invoiceReference as string };
 
+  const hasExtras = !!(d.references?.length || d.memo);
   try {
+    const gate = await gateRecipientGets(d.recipientGets, hasExtras, () => sendAsIsAvailable(user.id));
+    if (!gate.ok) return json({ error: "not_available", message: "This payment is not available yet." }, 409);
     const result = await createTargetOrder(targetDeps(), {
       payer: { userId: payer.userId, wallet: payer.wallet },
       target,
       inputMint: d.inputMint,
       inputAmountBaseUnits: d.inputAmountBaseUnits === undefined ? undefined : BigInt(d.inputAmountBaseUnits),
-      recipientGets: d.recipientGets,
+      recipientGets: gate.recipientGets,
       extras: d.references?.length || d.memo ? { references: d.references, memo: d.memo } : undefined,
       idempotencyKey: d.idempotencyKey,
     });

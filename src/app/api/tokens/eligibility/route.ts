@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { errors, json, sameOrigin } from "@/lib/api/respond";
+import { sendAsIsAvailable } from "@/server/account";
 import { serverEnv } from "@/lib/env";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
 import { JupiterError } from "@/lib/jupiter/client";
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
         marketFetchedAt: null,
       });
     }
-    if (parsed.data.recipientGets === "send_as_is" && !parsed.data.minimumUsdcBaseUnits) {
+    if (parsed.data.recipientGets === "send_as_is" && !parsed.data.minimumUsdcBaseUnits && (await sendAsIsAvailable(user.id))) {
       // Nothing is swapped, so there is no route, liquidity or price impact check. Only a current CoinGecko price and the token rules.
       let deps;
       try {

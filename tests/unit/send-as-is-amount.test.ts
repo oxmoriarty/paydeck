@@ -90,7 +90,7 @@ describe("the choice control", () => {
 
   it("checkout renders it under the Amount box from the account default, and never for invoices or guests", () => {
     const src = readFileSync(path.resolve(__dirname, "../../src/features/payments/checkout.tsx"), "utf8");
-    expect(src).toContain("config.defaultRecipientGets ?? \"send_as_is\"");
+    expect(src).toContain("config.defaultRecipientGets ?? \"convert_usdc\"");
     expect(src).toContain("showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode })");
     expect(src).toContain("!config.guest && showRecipientGets");
     const invoiceCheckout = readFileSync(path.resolve(__dirname, "../../src/features/payments/invoice-checkout.tsx"), "utf8");

@@ -12,7 +12,12 @@ export function preferredCurrency(userId: string): Promise<Fiat> {
   return preferenceStore().getCurrency(userId);
 }
 
-/** The account's default for what the recipient gets (send as is unless saved otherwise or the column is missing). */
+/** The account's default for what the recipient gets (send as is unless saved otherwise, convert to USDC while the migration is not applied). */
 export function recipientGetsDefault(userId: string): Promise<RecipientGets> {
   return preferenceStore().getRecipientGets(userId);
+}
+
+/** Whether Send as is may be used: false until the embedded wallets migration is applied. Checked on the server for every order. */
+export function sendAsIsAvailable(userId: string): Promise<boolean> {
+  return preferenceStore().recipientGetsAvailable(userId);
 }

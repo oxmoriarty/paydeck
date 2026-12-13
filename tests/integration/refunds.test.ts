@@ -302,3 +302,20 @@ describe("refund database guarantees", () => {
     expect(await as(db, other, "select * from refunds")).toHaveLength(0);
   });
 });
+
+describe("create_refund on a Send as is payment (database)", () => {
+  it("rejects a direct_token payment as not_refundable even when called directly", async () => {
+    fresh();
+    const reference = await confirmedPayment(5_000_000n, { jupiter_router: "direct_token" });
+    const r = await refunds.create({
+      originalReference: reference,
+      merchantUserId: IDS.recipient,
+      amount: 1n,
+      reference: "refund_direct_token_1",
+      blockhash: BLOCKHASH,
+      lastValidBlockHeight: 1n,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(r).toEqual({ rejected: "not_refundable" });
+  });
+});
