@@ -207,3 +207,5 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 - `POST /api/refunds/[reference]/submit-signed`: embedded merchant wallets only, rate limited, same origin. Body: the signed transaction, plus `passkey` when the check is on. Errors: `502 send_failed`, `403 passkey_required`, `403 passkey_failed`, `503` when the passkey state cannot be read.
 - `POST /api/payments/execute`: accepts a `passkey` body field. With the check on for an embedded wallet account: missing returns `403 passkey_required`, invalid returns `403 passkey_failed`, state unreadable returns `503` (fail closed). Before the migration nothing is enforced.
 - All passkey routes are session only and same origin.
+
+- `POST /api/passkey/confirm`: body is an assertion for a challenge of purpose `enable`. Single use, no side effect. `200 { ok: true }` or the same refusal as other passkey routes. Used right before Export key shows the key.

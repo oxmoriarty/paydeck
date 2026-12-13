@@ -182,7 +182,7 @@ Prerequisites: setup steps in DEPLOYMENT.md done, both migrations applied, a sma
 4. Open Deposit. Send a small amount to the address. Expected: QR and copy work, balance appears.
 5. Pay with a swap, a direct USDC payment, Send as is, and a Solana Pay transfer. Expected: each signs once and the server submits. Check network fees come from the wallet.
 6. As an embedded merchant, refund a confirmed USDC payment. Expected: submit-signed succeeds and finalized verification confirms it.
-7. Settings, Export key. Expected: Openfort verification first, key shown 60 seconds. Check the network tab shows no key sent to Paydeck.
+7. Settings, Export key. Expected: key hidden until Reveal; with the passkey check on, a passkey prompt first, then Openfort verification; key shown 30 seconds, then removed (also on Hide, tab switch, leaving Settings). Check the network tab shows no key sent to Paydeck.
 8. Turn Passkey confirmation at Send on, pay and refund (passkey asked before the wallet signs), then turn it off. Record browsers, including one without `getPublicKey`.
 9. Log out. Expected: the Openfort session ends and a new login needs the Supabase login again.
 10. Replace the wallet type with funds moved out first. Expected: warning shown, recovery request returns 403 for the embedded wallet.

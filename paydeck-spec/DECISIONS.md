@@ -295,7 +295,7 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Binding:** SIWS signature check, `wallet_kind = 'embedded'`. Paydeck has no Openfort server credential, so it cannot confirm the address with Openfort. The signature proves key control and a false marking only changes the owner's own signer.
 - **Hidden UI:** the Openfort prebuilt UI is never used (source scan test). The SDK modal is mounted by the provider but never opened, verified by scan only.
 - **Fees and limits:** no fee sponsorship, no spending limits, users pay network fees. Openfort free plan 2,000 operations a month with a hard 402 stop, accepted by the user. A 402 or 429 shows a fixed message with no fallback signer.
-- **Deposit and export:** a Deposit screen with QR. Export key returns the key to the page code in the browser (shown 60 seconds, never sent to the server). This exposure is stated in SECURITY.md.
+- **Deposit and export:** a Deposit screen with QR. Export key returns the key to the page code in the browser (shown 30 seconds after a Reveal step, see D-42, never sent to the server). This exposure is stated in SECURITY.md.
 - **Setup and CSP:** no Openfort secret key. CSP hosts only when enabled. Allowed origins must be set in the Openfort dashboard.
 - **Unverified:** nothing ran with a real Openfort project (TESTING.md).
 
@@ -331,3 +331,9 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Fix:** for Send as is, `payments.output_usdc_value` holds token base units, not USDC (the column name is historical). `merchant_sales` and the activity and admin review functions now return `output_mint`, exclude Send as is from USDC totals and count them in `sent_as_is_payments`. The UI formats the amount by its token.
 - **Refunds:** the app layer refuses refunds for a non-USDC `output_mint`.
 - **Refund rule in SQL:** `create_refund` also refuses a Send as is (`direct_token`) payment, as defense in depth next to the app check. The same migration file carries it.
+
+## D-42: Export key keeps Paydeck's own screen with a Reveal step (2027-01-12)
+- **Question:** does Openfort offer an export screen that shows the key inside its own iframe so Paydeck's page code never sees it?
+- **Evidence:** the docs page `wallet/actions/export-key` says `exportPrivateKey` returns `privateKey` to the calling code. In `@openfort/react` 2.2.0, `useUI().openExportKey` opens the `EXPORT_KEY` route, whose component (`build/components/Pages/ExportKey/index.js`) calls `exportPrivateKey()` from `useSolanaEmbeddedWallet`, keeps the key in React state and renders it in the host page DOM (not an iframe). It also exports on mount, before its 5 second hold button is used. The modal is reached through Profile and has back navigation into the other screens (Send, Receive, Deposit), and using it needs `useUI`, which the source scan forbids.
+- **Decision:** not isolated, so not used. Send and Add funds stay hidden. Paydeck keeps its own panel with a Reveal step: key absent until Reveal, cleared on Hide, hidden tab, unmount and after 30 seconds. Fresh passkey confirmation (Paydeck check) right before the export when it is on; Openfort verification runs in the export itself.
+- **Trade-off:** the page code still sees the key for up to 30 seconds. The confirmation endpoint reuses the `enable` purpose to avoid a migration change. A script already running in the page could skip the browser steps, since Openfort gives the key to the page in any case.
