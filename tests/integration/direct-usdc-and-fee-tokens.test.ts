@@ -10,8 +10,9 @@ import { createGuestInvoiceOrder } from "@/lib/payments/guest-invoice";
 import { invoiceReviewRows } from "@/lib/payments/invoice-review";
 import { createOrder, DIRECT_ROUTER, executePayment, reconcilePayment, type PaymentDeps } from "@/lib/payments/service";
 import { PaymentStore } from "@/lib/payments/store";
+import { issueAddressReference } from "@/lib/payments/recipient-ref";
 import { createTargetOrder, type Directory, type TargetDeps } from "@/lib/payments/targets";
-import { deriveAta } from "@/lib/solana/ata";
+import { ASSOCIATED_TOKEN_PROGRAM, deriveAta } from "@/lib/solana/ata";
 import { TOKEN_2022_PROGRAM } from "@/lib/solana/mint-policy";
 import { RpcError } from "@/lib/solana/rpc";
 import { parseTransaction } from "@/lib/solana/transaction";
@@ -471,3 +472,65 @@ describe("decisions 3 and 4 through the payment service: swap sizing and Token-2
 
 // Keep the unused import honest: WSOL is the fixture default mint for swap tests elsewhere.
 void WSOL;
+
+describe("address recipients (Normal Pay, direct USDC)", () => {
+  const ADDRESS = addr(55);
+  const payAddress = (address = ADDRESS, over: Partial<Parameters<typeof createTargetOrder>[1]> = {}) =>
+    createTargetOrder(
+      { ...deps, addressChain: { getAccountOwnerInfo: async () => null } },
+      { payer: { userId: IDS.payer, wallet: PAYER }, target: { kind: "address", reference: issueAddressReference(deps.secret, address, Date.now()) }, inputMint: USDC, inputAmountBaseUnits: 2_500_000n, idempotencyKey: key(), ...over },
+    );
+
+  beforeEach(async () => {
+    build();
+    await fund(PAYER);
+  });
+
+  it("sends to the ATA derived from the supplied address, funds a missing ATA idempotently from the payer, and shows the rent", async () => {
+    rpc.ataExists = false;
+    const r = ok(await payAddress());
+    const keys = parseTransaction(r.transaction as string).accountKeys;
+    expect(keys[0]).toBe(PAYER);
+    expect(keys).toContain(ADDRESS);
+    expect(keys).toContain(await deriveAta(ADDRESS, TOKEN_PROGRAM, USDC));
+    expect(keys).toContain(ASSOCIATED_TOKEN_PROGRAM);
+    expect(transferAmount(r.transaction as string)).toBe(2_500_000n);
+    expect(r.quote?.ata).toMatchObject({ recipientUsdcAccountExists: false, rentLamports: ATA_RENT.toString(), senderPays: true });
+    const row = await payments.get(r.payment.reference);
+    expect(row).toMatchObject({ recipient_wallet_address: ADDRESS, recipient_user_id: null, payer_user_id: IDS.payer, jupiter_router: DIRECT_ROUTER });
+  });
+
+  it("builds no create-account instruction and no rent when the ATA exists", async () => {
+    rpc.ataExists = true;
+    const r = ok(await payAddress());
+    expect(parseTransaction(r.transaction as string).accountKeys).not.toContain(ASSOCIATED_TOKEN_PROGRAM);
+    expect(r.quote?.ata).toMatchObject({ recipientUsdcAccountExists: true, rentLamports: "0" });
+  });
+
+  it("links the payment to the Paydeck account that owns the address", async () => {
+    const owned: Directory = { ...deps.directory, byWallet: async (a) => (a === ADDRESS ? { userId: IDS.recipient, username: "shop", displayName: null, accountType: "merchant", businessName: "Shop Ltd", wallet: ADDRESS } : null) };
+    const r = ok(await createTargetOrder({ ...deps, directory: owned, addressChain: { getAccountOwnerInfo: async () => null } }, { payer: { userId: IDS.payer, wallet: PAYER }, target: { kind: "address", reference: issueAddressReference(deps.secret, ADDRESS, Date.now()) }, inputMint: USDC, inputAmountBaseUnits: 1_000_000n, idempotencyKey: key() }));
+    expect(await payments.get(r.payment.reference)).toMatchObject({ recipient_wallet_address: ADDRESS, recipient_user_id: IDS.recipient });
+  });
+
+  it("refuses the payer's own wallet and an unreadable chain", async () => {
+    expect(await payAddress(PAYER)).toMatchObject({ ok: false, error: "self_payment" });
+    const down = await createTargetOrder(
+      { ...deps, addressChain: { getAccountOwnerInfo: async () => { throw new RpcError("unavailable"); } } },
+      { payer: { userId: IDS.payer, wallet: PAYER }, target: { kind: "address", reference: issueAddressReference(deps.secret, ADDRESS, Date.now()) }, inputMint: USDC, inputAmountBaseUnits: 1n, idempotencyKey: key() },
+    );
+    expect(down).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("verification is bound to the exact address: funds that reached another wallet never settle the payment", async () => {
+    rpc.ataExists = true;
+    const r = ok(await payAddress());
+    const row = await payments.get(r.payment.reference);
+    expect(row?.recipient_wallet_address).toBe(ADDRESS);
+    const other = addr(56);
+    const tx = await finalizedTx({ signature: SIG, recipient: other, payer: PAYER, inputMint: USDC });
+    const { analyzeFinalizedTransaction } = await import("@/lib/solana/verify-payment");
+    const res = await analyzeFinalizedTransaction(tx, { signature: SIG, payerWallet: PAYER, recipientWallet: ADDRESS, usdcMint: USDC, usdcTokenProgram: TOKEN_PROGRAM, inputMint: USDC, inputAmountBaseUnits: 2_500_000n, recentBlockhash: null });
+    expect(res).toMatchObject({ kind: "mismatch" });
+  });
+});

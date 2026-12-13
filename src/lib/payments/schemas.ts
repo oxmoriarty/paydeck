@@ -6,6 +6,7 @@ export const idempotencyKeySchema = z.string().min(8).max(100).regex(/^[A-Za-z0-
 const amountBaseUnits = z.string().regex(/^[1-9]\d{0,38}$/);
 
 export const recipientReferenceSchema = z.string().regex(/^rcp_[A-Za-z0-9_-]{20,300}\.[A-Za-z0-9_-]{20,64}$/);
+export const addressReferenceSchema = z.string().regex(/^adr_[A-Za-z0-9_-]{20,300}\.[A-Za-z0-9_-]{20,64}$/);
 export const invoiceReferenceSchema = z.string().regex(/^inv_[A-Za-z0-9_-]{20,40}$/);
 
 /**
@@ -15,16 +16,17 @@ export const invoiceReferenceSchema = z.string().regex(/^inv_[A-Za-z0-9_-]{20,40
 export const orderRequestSchema = z
   .object({
     recipientReference: recipientReferenceSchema.nullish(),
+    addressReference: addressReferenceSchema.nullish(),
     invoiceReference: invoiceReferenceSchema.nullish(),
     inputMint: walletAddressSchema,
     inputAmountBaseUnits: amountBaseUnits.optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()
-  .refine((v) => [v.recipientReference, v.invoiceReference].filter(Boolean).length === 1, {
+  .refine((v) => [v.recipientReference, v.addressReference, v.invoiceReference].filter(Boolean).length === 1, {
     message: "Provide exactly one target.",
   })
-  .refine((v) => !v.recipientReference || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." });
+  .refine((v) => !(v.recipientReference || v.addressReference) || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." });
 
 /**
  * Guest invoice checkout. The guest names only their own wallet. The mint (when present) must be USDC,
@@ -40,7 +42,11 @@ export const guestInvoiceOrderSchema = z
   })
   .strict();
 
-export const resolveRequestSchema = z.object({ username: z.string().max(41).transform((v) => v.replace(/^@/, "")).pipe(usernameSchema) }).strict();
+const resolveUsernameSchema = z.object({ username: z.string().max(41).transform((v) => v.replace(/^@/, "")).pipe(usernameSchema) }).strict();
+/** A pasted wallet address. Length and alphabet only here; the 32 byte decode and the chain check run in the service. */
+const resolveAddressSchema = z.object({ address: walletAddressSchema }).strict();
+/** Exactly one of a username or a wallet address. */
+export const resolveRequestSchema = z.union([resolveUsernameSchema, resolveAddressSchema]);
 
 export const executeRequestSchema = z.object({
   reference: z.string().regex(/^pay_[A-Za-z0-9_-]{20,40}$/),

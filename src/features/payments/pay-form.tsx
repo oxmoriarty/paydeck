@@ -4,9 +4,21 @@ import { useEffect, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
 import { Checkout } from "./checkout";
 
-type Recipient = { reference: string; username: string; displayName: string | null; accountType: "personal" | "merchant"; businessName: string | null };
+import { parseSolanaAddress } from "@/lib/solana/address";
 
-/** Pay by username: look the recipient up (server issued reference), then check out. */
+type Recipient = {
+  reference: string;
+  username: string | null;
+  displayName: string | null;
+  accountType: "personal" | "merchant" | null;
+  businessName: string | null;
+  /** Set when the recipient was a pasted wallet address. The full address, shown to the payer. */
+  address?: string;
+};
+
+export const ADDRESS_WARNING = "Transfers to an address can't be reversed. Check it carefully.";
+
+/** Pay by username or wallet address: look the recipient up (server issued reference), then check out. */
 export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMint, usdcImageUrl = null }: { initialUsername?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
@@ -17,17 +29,19 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMin
     setError("");
     setBusy(true);
     try {
+      // A wallet address is base58 of 32 bytes (32 to 44 characters). A username is 3 to 20 characters, so the two never overlap.
+      const address = parseSolanaAddress(name);
       const res = await fetch("/api/recipients/resolve", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: name.trim().replace(/^@/, "") }),
+        body: JSON.stringify(address ? { address } : { username: name.trim().replace(/^@/, "") }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(res.status === 429 ? "Too many lookups. Try again in a minute." : (data.message ?? "That recipient cannot receive payments."));
       setRecipient(data.recipient);
     } catch (e) {
       setRecipient(null);
-      setError(e instanceof Error ? e.message : "Could not look up that username.");
+      setError(e instanceof Error ? e.message : "Could not look up that recipient.");
     } finally {
       setBusy(false);
     }
@@ -50,7 +64,7 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMin
           void lookup(username);
         }}
       >
-        <Field id="recipient" label="Recipient username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+        <Field id="recipient" label="Recipient username or wallet address" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
         <Button type="submit" loading={busy} disabled={!username.trim()}>
           Find recipient
         </Button>
@@ -62,10 +76,28 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMin
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-border p-3 text-sm">
-        <p className="font-semibold">{recipient.businessName ?? recipient.displayName ?? `@${recipient.username}`}</p>
-        <p className="text-muted">
-          @{recipient.username}, {recipient.accountType === "merchant" ? "Merchant" : "Personal"} account
-        </p>
+        {recipient.address ? (
+          <>
+            {recipient.username && (
+              <>
+                <p className="font-semibold">{recipient.businessName ?? recipient.displayName ?? `@${recipient.username}`}</p>
+                <p className="text-muted">
+                  @{recipient.username}, {recipient.accountType === "merchant" ? "Merchant" : "Personal"} account on Paydeck
+                </p>
+              </>
+            )}
+            <p className="mt-2 text-muted">Wallet address</p>
+            <p className="break-all font-mono" data-testid="recipient-address">{recipient.address}</p>
+            <p className="mt-2 font-semibold" role="note">{ADDRESS_WARNING}</p>
+          </>
+        ) : (
+          <>
+            <p className="font-semibold">{recipient.businessName ?? recipient.displayName ?? `@${recipient.username}`}</p>
+            <p className="text-muted">
+              @{recipient.username}, {recipient.accountType === "merchant" ? "Merchant" : "Personal"} account
+            </p>
+          </>
+        )}
         <button type="button" className="mt-2 min-h-11 text-sm underline" onClick={() => setRecipient(null)}>
           Change recipient
         </button>
@@ -73,14 +105,14 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMin
       <Checkout
         config={{
           orderUrl: "/api/payments/order",
-          target: { recipientReference: recipient.reference },
+          target: recipient.address ? { addressReference: recipient.reference } : { recipientReference: recipient.reference },
           guest: false,
           backHref: "/app/pay",
           fiatEntry: true,
           defaultCurrency,
           usdcMint,
           usdcImageUrl,
-          summary: "The recipient receives USDC in their own wallet.",
+          summary: recipient.address ? "The recipient receives USDC at this address." : "The recipient receives USDC in their own wallet.",
         }}
       />
     </div>

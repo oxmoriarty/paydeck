@@ -30,7 +30,9 @@ export async function POST(request: Request) {
 
   const target: OrderTarget = d.recipientReference
     ? { kind: "recipient", reference: d.recipientReference }
-    : { kind: "invoice", reference: d.invoiceReference as string };
+    : d.addressReference
+      ? { kind: "address", reference: d.addressReference }
+      : { kind: "invoice", reference: d.invoiceReference as string };
 
   try {
     const result = await createTargetOrder(targetDeps(), {

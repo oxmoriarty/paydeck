@@ -192,6 +192,15 @@ export class HttpSolanaRpc implements SolanaRpc {
     return r.data.value !== null;
   }
 
+  /** Owner program and executable flag only (no account data). Null when the account does not exist. Used to vet address recipients. */
+  async getAccountOwnerInfo(address: string): Promise<{ owner: string; executable: boolean } | null> {
+    const r = z
+      .object({ value: z.object({ owner: z.string(), executable: z.boolean() }).nullable() })
+      .safeParse(await this.call("getAccountInfo", [address, { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 0, length: 0 } }]));
+    if (!r.success) throw new RpcError("malformed");
+    return r.data.value;
+  }
+
   async getMinimumBalanceForRentExemption(dataSize: number): Promise<bigint> {
     const r = z.number().int().nonnegative().safeParse(await this.call("getMinimumBalanceForRentExemption", [dataSize]));
     if (!r.success) throw new RpcError("malformed");

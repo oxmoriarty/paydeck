@@ -106,7 +106,7 @@ export interface CreateOrderInput {
   /** userId is null for guest invoice checkout. The guest wallet is the payer identity for this payment only. */
   payer: { userId: string | null; wallet: string };
   /** Resolved server side from the verified wallet table. Never taken from the client. */
-  recipient: { userId: string; wallet: string };
+  recipient: { userId: string | null; wallet: string };
   inputMint: string;
   /**
    * Payer chosen input amount. Required for a plain payment. IGNORED when `requirement` is set: an invoice
