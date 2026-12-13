@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-12 - Dependabot configuration (branch add-dependabot)
+- Added `.github/dependabot.yml`: weekly checks for npm and github-actions at `/`, minor and patch npm updates grouped into one pull request, major updates separate, limit of 5 open pull requests per ecosystem entry. No auto-merge, no workflow changes, no application code changes.
+- `DEPLOYMENT.md` explains that Dependabot only opens pull requests, and that the owner must turn on "Dependabot alerts" and "Dependabot security updates" in Settings > Code security.
+
 ## 2027-01-11 - Openfort embedded wallets and Paydeck passkey check (branch openfort-wallets)
 - Optional embedded wallets from Openfort (`@openfort/react` 2.2.0), logged in through Supabase third party auth. Onboarding: Create a wallet, OR, Connect my wallet. Passkey recovery by default, password fallback. Privy was evaluated and set aside (needs the Scale plan for its own login). The `embedded-wallets` branch stays unmerged.
 - Sign-only signing in every payment flow. New `POST /api/refunds/[reference]/submit-signed` for embedded merchants (server submit).

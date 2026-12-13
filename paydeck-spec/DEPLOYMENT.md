@@ -233,3 +233,11 @@ Content Security Policy: when enabled, `frame-src` and `child-src` add `https://
 Plan limit: at 2,000 operations a month Openfort answers 402 and Paydeck shows "Paydeck wallet signing is unavailable right now. Try again later."
 
 Passkey check note: the WebAuthn rpId is the host of `NEXT_PUBLIC_APP_URL`. Passkeys registered on production do not work on preview deployments or other hosts.
+
+## Dependabot
+
+`.github/dependabot.yml` configures Dependabot version updates. Every week it checks the npm dependencies and the GitHub Actions used by `.github/workflows/reconcile.yml`. Minor and patch npm updates are grouped into one pull request. Each major npm update gets its own pull request. At most 5 npm pull requests are open at a time.
+
+Dependabot only opens pull requests. It never changes `main` by itself, and nothing is auto-merged. Review each pull request and let CI run before merging.
+
+Action required from the repository owner: in GitHub, open Settings > Code security and turn on "Dependabot alerts" and "Dependabot security updates". These are repository settings, and the bot token cannot change them.
