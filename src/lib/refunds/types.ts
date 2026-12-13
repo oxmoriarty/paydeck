@@ -28,6 +28,7 @@ export interface RefundRow {
 
 export interface PaymentRefunds {
   received_usdc_base_units: string | null;
+  output_mint?: string | null;
   refunded_usdc_base_units: string;
   refundable_usdc_base_units: string;
   refunds: RefundRow[];

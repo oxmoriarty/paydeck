@@ -3,8 +3,10 @@ import Link from "next/link";
 import { Card, PageShell } from "@/components/ui";
 import { RecoveryReview } from "@/features/admin/recovery-review";
 import { ACTION_LABEL } from "@/lib/admin/review";
+import { receivedAmountText } from "@/lib/format/received-amount";
 import { usdc } from "@/lib/format/usdc";
 import { adminReviewStore, requireAdminPage } from "@/server/admin";
+import { usdcMint } from "@/server/payments";
 
 export const metadata: Metadata = { title: "Admin review", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -37,7 +39,7 @@ export default async function AdminReviewPage() {
                   <dd>{short(i.recipient)}</dd>
                   <dt className="text-muted">Expected / detected</dt>
                   <dd className="tabular-nums">
-                    {i.expected_usdc_base_units ? usdc(i.expected_usdc_base_units) : "n/a"} / {i.detected_usdc_base_units ? usdc(i.detected_usdc_base_units) : "none"}
+                    {i.expected_usdc_base_units ? usdc(i.expected_usdc_base_units) : "n/a"} / {i.detected_usdc_base_units ? receivedAmountText(i.detected_usdc_base_units, { output_mint: i.settlement_mint, output_symbol: i.settlement_symbol, output_decimals: i.settlement_decimals }, usdcMint()) : "none"}
                   </dd>
                   <dt className="text-muted">Token to settlement</dt>
                   <dd>

@@ -44,3 +44,246 @@ $$;
 
 revoke all on function public.get_recipient_gets_default(uuid) from public, anon, authenticated;
 revoke all on function public.set_recipient_gets_default(uuid, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Send as is amounts are token base units, not USDC
+--
+-- payments.output_usdc_value holds the verified amount the recipient received. For a swap or a direct USDC
+-- transfer that is USDC (6 decimals). For a Send as is payment (jupiter_router = 'direct_token') it is the
+-- exact token amount in that token's own base units, and output_mint is that token. The functions below
+-- used to present it as USDC and to add it into USDC totals. They now:
+--   * return output_mint (plus output_symbol and output_decimals for Send as is, from the stored quote)
+--     so a reader can format the amount by its token,
+--   * leave Send as is payments out of every USDC total (they are counted separately),
+--   * refuse to offer a refund as USDC for a Send as is payment.
+-- Field names are unchanged, so the application works the same before and after this part is applied.
+-- It treats a missing output_mint as USDC.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.list_user_payments(p_user uuid, p_limit integer default 50)
+returns jsonb
+language sql
+stable
+as $$
+  select coalesce(jsonb_agg(r order by r.created_at desc), '[]'::jsonb) from (
+    select p.reference,
+           p.payment_status,
+           p.created_at,
+           case when p.payer_user_id = p_user then 'sent' else 'received' end as direction,
+           p.output_usdc_value::text as received_usdc_base_units,
+           p.output_mint,
+           case when p.jupiter_router = 'direct_token' then p.quote->'sendAsIs'->>'symbol' else null end as output_symbol,
+           case when p.jupiter_router = 'direct_token' and (p.quote->'sendAsIs'->>'decimals') ~ '^[0-9]{1,2}$' then (p.quote->'sendAsIs'->>'decimals')::integer else null end as output_decimals,
+           p.input_mint,
+           p.input_amount_base_units::text as input_amount_base_units,
+           (select i.reference from public.invoices i where i.id = p.invoice_id) as invoice_reference,
+           (select x.username from public.profiles x
+             where x.id = case when p.payer_user_id = p_user then p.recipient_user_id else p.payer_user_id end) as counterparty_username
+      from public.payments p
+     where (p.payer_user_id = p_user or p.recipient_user_id = p_user)
+       and p.payment_status <> 'initiated'
+     order by p.created_at desc
+     limit p_limit
+  ) r
+$$;
+
+-- Same as before, except the USDC total skips Send as is payments, which are reported in
+-- sent_as_is_payments. Invoice rows also carry output_mint.
+create or replace function public.merchant_sales(p_merchant uuid, p_limit integer default 50)
+returns jsonb
+language plpgsql
+as $$
+declare
+  summary jsonb;
+  items jsonb;
+begin
+  update public.invoices set status = 'expired'
+   where merchant_user_id = p_merchant and status = 'open' and expires_at <= now();
+
+  select jsonb_build_object(
+    'received_usdc_base_units', coalesce(sum(p.output_usdc_value) filter (
+      where p.payment_status = 'confirmed' and p.jupiter_router is distinct from 'direct_token'), 0)::text,
+    'confirmed_payments', count(*) filter (where p.payment_status = 'confirmed'),
+    'sent_as_is_payments', count(*) filter (where p.payment_status = 'confirmed' and p.jupiter_router = 'direct_token'),
+    'needs_review', count(*) filter (where p.payment_status = 'requires_review'),
+    'paid_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = 'paid'),
+    'underpaid_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = 'underpaid'),
+    'open_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = any (array['open', 'processing'])),
+    'draft_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = 'draft'),
+    'expired_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = 'expired'),
+    'cancelled_invoices', (select count(*) from public.invoices i where i.merchant_user_id = p_merchant and i.status = 'cancelled')
+  ) into summary
+  from public.payments p where p.recipient_user_id = p_merchant;
+
+  select coalesce(jsonb_agg(r order by r.created_at desc), '[]'::jsonb) into items from (
+    select i.reference,
+           i.description,
+           i.amount_minor::text as amount_minor,
+           i.currency_code,
+           i.status,
+           i.expires_at,
+           i.created_at,
+           i.settlement_target_usdc_base_units::text as settlement_target_usdc_base_units,
+           p.reference as payment_reference,
+           p.output_usdc_value::text as received_usdc_base_units,
+           p.output_mint,
+           case when p.output_usdc_value is not null
+             then greatest(p.output_usdc_value - i.settlement_target_usdc_base_units, 0)::text else null end as excess_usdc_base_units
+      from public.invoices i
+      left join public.payments p on p.id = i.consumed_by_payment_id
+     where i.merchant_user_id = p_merchant
+     order by i.created_at desc
+     limit p_limit
+  ) r;
+
+  return jsonb_build_object('summary', summary, 'invoices', items);
+end;
+$$;
+
+-- Same as before, except a Send as is payment has nothing refundable as USDC, and output_mint is returned.
+create or replace function public.payment_refunds(p_payment_reference text)
+returns jsonb
+language plpgsql
+stable
+as $$
+declare
+  pay public.payments;
+  items jsonb;
+begin
+  select * into pay from public.payments where reference = p_payment_reference;
+  if not found then
+    return null;
+  end if;
+  select coalesce(jsonb_agg(public.refund_json(r) order by r.created_at desc), '[]'::jsonb) into items
+    from public.refunds r where r.original_payment_id = pay.id;
+  return jsonb_build_object(
+    'received_usdc_base_units', pay.output_usdc_value::text,
+    'output_mint', pay.output_mint,
+    'refunded_usdc_base_units', (
+      select coalesce(sum(r.amount_usdc_base_units), 0)::text from public.refunds r
+       where r.original_payment_id = pay.id and r.status = 'confirmed'),
+    'refundable_usdc_base_units', case
+      when pay.payment_status = 'confirmed' and pay.verification_status = 'verified' and pay.output_usdc_value is not null
+           and pay.jupiter_router is distinct from 'direct_token'
+        then greatest(pay.output_usdc_value - public.refund_reserved(pay.id), 0)::text else '0' end,
+    'refunds', items
+  );
+end;
+$$;
+
+-- Admin review: settlement_mint was already returned; the symbol and decimals of a Send as is token are added so
+-- detected_usdc_base_units can be shown in the token it is measured in.
+
+create or replace function public.admin_review_queue(p_admin uuid, p_limit integer default 50)
+returns jsonb
+language plpgsql
+stable
+as $$
+begin
+  perform public.assert_payment_admin(p_admin);
+  return (
+    select coalesce(jsonb_agg(r order by r.updated_at), '[]'::jsonb) from (
+      select p.reference,
+             p.transaction_signature as signature,
+             p.payer_wallet_address as sender,
+             p.recipient_wallet_address as recipient,
+             p.required_target_usdc_base_units::text as expected_usdc_base_units,
+             p.required_minimum_usdc_base_units::text as minimum_usdc_base_units,
+             p.output_usdc_value::text as detected_usdc_base_units,
+             p.input_mint,
+             p.input_amount_base_units::text as input_amount_base_units,
+             p.output_mint as settlement_mint,
+             case when p.jupiter_router = 'direct_token' then p.quote->'sendAsIs'->>'symbol' else null end as settlement_symbol,
+             case when p.jupiter_router = 'direct_token' and (p.quote->'sendAsIs'->>'decimals') ~ '^[0-9]{1,2}$' then (p.quote->'sendAsIs'->>'decimals')::integer else null end as settlement_decimals,
+             case when p.invoice_id is not null then 'invoice' else 'username' end as payment_type,
+             p.verification_status,
+             p.failure_code as review_reason,
+             p.last_attempt_at,
+             p.last_error as last_attempt_outcome,
+             p.reconcile_attempts,
+             p.updated_at,
+             d.action as latest_decision
+        from public.payments p
+        left join lateral (
+          select x.action from public.payment_review_decisions x where x.payment_id = p.id order by x.created_at desc limit 1
+        ) d on true
+       where p.payment_status = 'requires_review'
+       order by p.updated_at
+       limit least(greatest(p_limit, 1), 200)
+    ) r
+  );
+end;
+$$;
+
+create or replace function public.admin_review_detail(p_admin uuid, p_reference text)
+returns jsonb
+language plpgsql
+stable
+as $$
+declare
+  p public.payments;
+begin
+  perform public.assert_payment_admin(p_admin);
+  select * into p from public.payments where reference = p_reference;
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'payment', jsonb_build_object(
+      'reference', p.reference,
+      'status', p.payment_status,
+      'verification_status', p.verification_status,
+      'signature', p.transaction_signature,
+      'sender', p.payer_wallet_address,
+      'recipient', p.recipient_wallet_address,
+      'input_mint', p.input_mint,
+      'input_amount_base_units', p.input_amount_base_units::text,
+      'settlement_mint', p.output_mint,
+      'settlement_symbol', case when p.jupiter_router = 'direct_token' then p.quote->'sendAsIs'->>'symbol' else null end,
+      'settlement_decimals', case when p.jupiter_router = 'direct_token' and (p.quote->'sendAsIs'->>'decimals') ~ '^[0-9]{1,2}$' then (p.quote->'sendAsIs'->>'decimals')::integer else null end,
+      'detected_usdc_base_units', p.output_usdc_value::text,
+      'minimum_usdc_base_units', p.required_minimum_usdc_base_units::text,
+      'target_usdc_base_units', p.required_target_usdc_base_units::text,
+      'payment_type', case when p.invoice_id is not null then 'invoice' else 'username' end,
+      'review_reason', p.failure_code,
+      'jupiter_request_id', p.jupiter_request_id,
+      'jupiter_router', p.jupiter_router,
+      'execute_evidence', p.execute_evidence,
+      'settlement_evidence', p.settlement_evidence,
+      'submitted_at', p.submitted_at,
+      'finalized_at', p.finalized_at,
+      'created_at', p.created_at,
+      'updated_at', p.updated_at,
+      'reconcile_state', p.reconcile_state,
+      'reconcile_attempts', p.reconcile_attempts,
+      'last_attempt_at', p.last_attempt_at,
+      'last_error', p.last_error
+    ),
+    'events', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'event_type', e.event_type, 'from_status', e.from_status, 'to_status', e.to_status,
+        'metadata', e.metadata, 'created_at', e.created_at) order by e.created_at, e.id), '[]'::jsonb)
+        from public.payment_events e where e.payment_id = p.id
+    ),
+    'attempts', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'attempt_no', a.attempt_no, 'trigger_source', a.trigger_source, 'outcome', a.outcome,
+        'retryable', a.retryable, 'detail', a.detail, 'created_at', a.created_at) order by a.attempt_no), '[]'::jsonb)
+        from public.payment_reconcile_attempts a where a.payment_id = p.id
+    ),
+    'decisions', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'admin_user_id', d.admin_user_id, 'action', d.action, 'previous_status', d.previous_status,
+        'resulting_status', d.resulting_status, 'review_reason', d.review_reason, 'explanation', d.explanation,
+        'evidence_refs', d.evidence_refs, 'detail', d.detail, 'created_at', d.created_at) order by d.created_at, d.id), '[]'::jsonb)
+        from public.payment_review_decisions d where d.payment_id = p.id
+    )
+  );
+end;
+$$;
+
+revoke all on function public.list_user_payments(uuid, integer) from public, anon, authenticated;
+revoke all on function public.merchant_sales(uuid, integer) from public, anon, authenticated;
+revoke all on function public.payment_refunds(text) from public, anon, authenticated;
+revoke all on function public.admin_review_queue(uuid, integer) from public, anon, authenticated;
+revoke all on function public.admin_review_detail(uuid, text) from public, anon, authenticated;

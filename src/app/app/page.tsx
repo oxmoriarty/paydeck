@@ -5,11 +5,13 @@ import { Card, PageShell } from "@/components/ui";
 import { UpgradeForm } from "@/features/account/upgrade-form";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { QrScanner } from "@/features/scanner/qr-scanner";
-import { sumUsdcUnits, usdcToPreferred } from "@/lib/account/currency-display";
+import { usdcToPreferred } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
+import { sumUsdcOutputs } from "@/lib/format/received-amount";
 import { usdc } from "@/lib/format/usdc";
 import { preferredCurrency } from "@/server/account";
 import { invoiceStore } from "@/server/invoices";
+import { usdcMint } from "@/server/payments";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
@@ -23,7 +25,10 @@ export default async function AppHome() {
   const state = await onboardingState(user);
   if (state.stage !== "complete") redirect("/signup");
   const [currency, activity, rates] = await Promise.all([preferredCurrency(user.id), invoiceStore().activity(user.id, 100), usdRatesOrNull()]);
-  const received = sumUsdcUnits(activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => a.received_usdc_base_units));
+  const received = sumUsdcOutputs(
+    activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => ({ ...a, amount: a.received_usdc_base_units })),
+    usdcMint(),
+  );
   const receivedValue = usdcToPreferred(received, currency, rates, nowMs());
   const short = `${state.walletAddress.slice(0, 4)}...${state.walletAddress.slice(-4)}`;
 

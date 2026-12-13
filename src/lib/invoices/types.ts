@@ -101,6 +101,8 @@ export interface SalesView {
   summary: {
     received_usdc_base_units: string;
     confirmed_payments: number;
+    /** Confirmed Send as is payments, which are not in received_usdc_base_units. Missing before the embedded wallets migration. */
+    sent_as_is_payments?: number;
     needs_review: number;
     paid_invoices: number;
     underpaid_invoices: number;
@@ -164,7 +166,11 @@ export interface ActivityItem {
   payment_status: string;
   created_at: string;
   direction: "sent" | "received";
+  /** In the token named by output_mint (USDC when the field is missing). Base units of that token for Send as is. */
   received_usdc_base_units: string | null;
+  output_mint?: string | null;
+  output_symbol?: string | null;
+  output_decimals?: number | null;
   input_mint: string;
   input_amount_base_units: string | null;
   invoice_reference: string | null;
