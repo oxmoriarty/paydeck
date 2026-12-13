@@ -1,10 +1,14 @@
 import { tokenAmountForUsdc } from "./estimate";
+import { isNativeSolMint, tokenBaseUnitsForUsdc } from "./recipient-gets";
 
 /**
  * Framework free rules for the combined Amount box (amount, token pill, token modal, Review payment).
  * Everything here is a display or enablement decision. The server still checks eligibility, balance
  * and the quote when the order is created.
  */
+
+/** `sendAsIs`: the recipient gets the exact token (no swap), so the amount has no slippage buffer. */
+export type SendAsIsOpt = { sendAsIs?: boolean };
 
 export type PillToken = {
   mint: string;
@@ -22,6 +26,9 @@ export type EligibilityState = "idle" | "checking" | "eligible" | "rejected" | "
 
 export const NO_BALANCE_CHOOSE_ANOTHER = (symbol: string | null) => `Not enough ${symbol ?? "tokens"}. Choose another token.`;
 
+export const NO_PRICE_SEND_AS_IS = (symbol: string | null) =>
+  `No current price for ${symbol ?? "this token"}, so it cannot be sent as is. Choose another token.`;
+
 /**
  * Token base units that cover `owedUsdcBaseUnits`. USDC is a direct transfer, so it needs exactly the
  * USDC amount. Any other token gets the usual estimate with a slippage buffer. Null when the amount or price is unusable.
@@ -30,10 +37,13 @@ export function requiredTokenUnits(
   token: { mint: string; decimals: number | null; priceUsd: string | null },
   owedUsdcBaseUnits: bigint | null,
   usdcMint: string,
+  opts: SendAsIsOpt = {},
 ): bigint | null {
   if (owedUsdcBaseUnits === null || owedUsdcBaseUnits <= 0n) return null;
   if (usdcMint && token.mint === usdcMint) return owedUsdcBaseUnits;
   if (token.decimals === null || !token.priceUsd) return null;
+  // Send as is: exactly the token amount the fiat amount is worth at the CoinGecko price, with no swap buffer.
+  if (opts.sendAsIs) return tokenBaseUnitsForUsdc(owedUsdcBaseUnits, token.priceUsd, token.decimals);
   return tokenAmountForUsdc(owedUsdcBaseUnits, token.priceUsd, token.decimals);
 }
 
@@ -56,8 +66,10 @@ export function pillPressAction(owedUsdcBaseUnits: bigint | null, portfolioReady
 }
 
 /** True when the token's known balance cannot cover the payment. Unknown prices are left to the server. */
-export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | null, usdcMint: string): boolean {
-  const need = requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint);
+export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | null, usdcMint: string, opts: SendAsIsOpt = {}): boolean {
+  // Native SOL is not a token account. Its balance and the fee reserve are checked by the server.
+  if (opts.sendAsIs && isNativeSolMint(token.mint)) return false;
+  const need = requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint, opts);
   return need !== null && BigInt(token.spendableBaseUnits) < need;
 }
 
@@ -69,9 +81,10 @@ export function tokenAfterAmountChange(
   chosen: PillToken | null,
   owedUsdcBaseUnits: bigint | null,
   usdcMint: string,
+  opts: SendAsIsOpt = {},
 ): "keep" | "revert_to_usdc" {
   if (!chosen || chosen.mint === usdcMint) return "keep";
-  return balanceTooSmall(chosen, owedUsdcBaseUnits, usdcMint) ? "revert_to_usdc" : "keep";
+  return balanceTooSmall(chosen, owedUsdcBaseUnits, usdcMint, opts) ? "revert_to_usdc" : "keep";
 }
 
 /** Review payment is active only with a valid amount and a selected token that passed the eligibility check. */
@@ -80,10 +93,13 @@ export function reviewEnabled(input: {
   token: PillToken | null;
   eligibility: EligibilityState;
   usdcMint: string;
+  sendAsIs?: boolean;
 }): boolean {
   const { owedUsdcBaseUnits, token, eligibility, usdcMint } = input;
   if (!pillEnabled(owedUsdcBaseUnits) || !token) return false;
-  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint)) return false;
+  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint, { sendAsIs: input.sendAsIs })) return false;
+  // Send as is needs a current price to turn the amount into tokens.
+  if (input.sendAsIs && token.mint !== usdcMint && requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint, { sendAsIs: true }) === null) return false;
   return eligibility === "eligible";
 }
 
@@ -94,10 +110,12 @@ export function amountBoxMessage(input: {
   eligibility: EligibilityState;
   rejectionText: string;
   usdcMint: string;
+  sendAsIs?: boolean;
 }): string | null {
   const { owedUsdcBaseUnits, token, eligibility, rejectionText, usdcMint } = input;
   if (!pillEnabled(owedUsdcBaseUnits) || !token) return null;
-  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint)) return NO_BALANCE_CHOOSE_ANOTHER(token.symbol);
+  if (input.sendAsIs && token.mint !== usdcMint && requiredTokenUnits(token, owedUsdcBaseUnits, usdcMint, { sendAsIs: true }) === null) return NO_PRICE_SEND_AS_IS(token.symbol);
+  if (balanceTooSmall(token, owedUsdcBaseUnits, usdcMint, { sendAsIs: input.sendAsIs })) return NO_BALANCE_CHOOSE_ANOTHER(token.symbol);
   if (eligibility === "rejected" || eligibility === "error") return rejectionText || "This token cannot be used for this payment.";
   return null;
 }

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { Card, PageShell } from "@/components/ui";
 import { CurrencyPreference } from "@/features/account/currency-preference";
+import { RecipientGetsPreference } from "@/features/account/recipient-gets-preference";
 import { RecoverWallet, type RecoverySummary } from "@/features/account/recover-wallet";
 import { ReplaceWallet } from "@/features/account/replace-wallet";
-import { preferredCurrency } from "@/server/account";
+import { preferenceStore, preferredCurrency } from "@/server/account";
 import { supabaseRpc } from "@/server/payments";
 import { requireAccount } from "@/server/services/page-auth";
 
@@ -14,6 +15,9 @@ export default async function SettingsPage() {
   const { user, state } = await requireAccount();
   const recovery = (await supabaseRpc("latest_wallet_recovery", { p_user_id: user.id })) as RecoverySummary;
   const currency = await preferredCurrency(user.id);
+  const store = preferenceStore();
+  // Hidden until the database can store it (the embedded wallets migration). Send as is is used meanwhile.
+  const recipientGets = (await store.recipientGetsAvailable(user.id)) ? await store.getRecipientGets(user.id) : null;
   const short = `${state.walletAddress.slice(0, 4)}...${state.walletAddress.slice(-4)}`;
   return (
     <PageShell>
@@ -21,6 +25,7 @@ export default async function SettingsPage() {
         <h1 className="text-2xl font-semibold">Settings</h1>
         <h2 className="text-lg font-semibold">Preferences</h2>
         <CurrencyPreference initial={currency} />
+        {recipientGets && <RecipientGetsPreference initial={recipientGets} />}
         <h2 className="text-lg font-semibold">Wallet</h2>
         <p className="text-sm text-muted">
           Connected wallet: <span className="tabular-nums">{short}</span>

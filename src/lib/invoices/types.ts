@@ -136,6 +136,7 @@ export interface ReceiptView {
     input_mint: string;
     input_amount_base_units: string | null;
     output_usdc_value: string | null;
+    output_mint: string;
     transaction_signature: string | null;
     created_at: string;
     submitted_at: string | null;

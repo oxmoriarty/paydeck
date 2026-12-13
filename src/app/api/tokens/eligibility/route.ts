@@ -11,7 +11,9 @@ import { adminClient } from "@/lib/supabase/admin";
 import { marketService, portfolioService } from "@/server/market";
 import { onboardingState } from "@/server/services/onboarding";
 import { marketFailure } from "@/server/market/http";
-import { jupiterClient, usdcMint } from "@/server/payments";
+import { jupiterClient, PaymentsNotConfigured, paymentDeps, usdcMint } from "@/server/payments";
+import { inspectSendAsIs } from "@/lib/payments/send-as-is";
+import { isNativeSolMint } from "@/lib/payments/recipient-gets";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { logError } from "@/lib/log";
@@ -21,6 +23,8 @@ const bodySchema = z.object({
   amountBaseUnits: z.string().regex(/^[1-9]\d{0,38}$/),
   /** USDC base units the payment must settle (advisory here, enforced again when the order is created). */
   minimumUsdcBaseUnits: z.string().regex(/^[1-9]\d{0,38}$/).optional(),
+  /** Send as is: check the token for a direct transfer (current price and token rules) instead of a swap to USDC. */
+  recipientGets: z.enum(["send_as_is", "convert_usdc"]).optional(),
 });
 
 /**
@@ -51,6 +55,29 @@ export async function POST(request: Request) {
         mint: parsed.data.mint,
         status: enough ? "eligible" : "rejected",
         reasons: enough ? [] : [{ code: "INSUFFICIENT_BALANCE", message: REASON_TEXT.INSUFFICIENT_BALANCE }],
+        warnings: [],
+        freshness: "fresh",
+        notionalUsd: null,
+        marketFetchedAt: null,
+      });
+    }
+    if (parsed.data.recipientGets === "send_as_is" && !parsed.data.minimumUsdcBaseUnits) {
+      // Nothing is swapped, so there is no route, liquidity or price impact check. Only a current CoinGecko price and the token rules.
+      let deps;
+      try {
+        deps = paymentDeps();
+      } catch (e) {
+        if (e instanceof PaymentsNotConfigured) return json({ error: "not_configured", message: "Payments are not available yet." }, 503);
+        throw e;
+      }
+      const checked = await inspectSendAsIs(deps, parsed.data.mint);
+      if (!checked.ok && checked.unavailable) return json({ error: "market_unavailable", message: "Token data is unavailable right now. Try again shortly." }, 503);
+      // Native SOL is not a token account: its balance and fee reserve are checked when the order is created.
+      const reasons = checked.ok ? (isNativeSolMint(parsed.data.mint) || balance.spendable >= amountBaseUnits ? [] : (["INSUFFICIENT_BALANCE"] as const)) : checked.reasons;
+      return json({
+        mint: parsed.data.mint,
+        status: reasons.length === 0 ? "eligible" : "rejected",
+        reasons: reasons.map((code) => ({ code, message: REASON_TEXT[code] })),
         warnings: [],
         freshness: "fresh",
         notionalUsd: null,

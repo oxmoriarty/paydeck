@@ -5,16 +5,33 @@ import { Card, Notice, PageShell } from "@/components/ui";
 import { formatMinor } from "@/lib/invoices/currency";
 import { usdc } from "@/lib/format/usdc";
 import { signupUrlFor } from "@/lib/auth/return-to";
+import { WRAPPED_SOL_MINT } from "@/lib/solana/ata";
 import { canView } from "@/lib/payments/access";
 import { referenceSchema } from "@/lib/payments/schemas";
 import { RefundPanel } from "@/features/refunds/refund-panel";
 import { refundFailureText, REFUND_STATUS_LABEL } from "@/lib/refunds/types";
+import { fromBaseUnitsString } from "@/lib/payments/amount";
 import { invoiceStore } from "@/server/invoices";
+import { marketService } from "@/server/market";
+import { usdcMint } from "@/server/payments";
 import { refundStore } from "@/server/refunds";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Receipt", robots: { index: false } };
 export const dynamic = "force-dynamic";
+
+/** The received token amount with its symbol, from CoinGecko token details. Falls back to plain wording when they are unavailable. */
+async function tokenAmountText(mint: string, units: string | null): Promise<string> {
+  if (!units) return "the token amount sent";
+  try {
+    const snap = await marketService().snapshot(mint, 24 * 60 * 60 * 1000);
+    const decimals = mint === WRAPPED_SOL_MINT ? 9 : snap?.decimals ?? null;
+    if (decimals !== null) return `${fromBaseUnitsString(units, decimals, decimals)} ${snap?.symbol ?? "tokens"}`;
+  } catch {
+    // Fall through to the plain wording.
+  }
+  return "the exact token amount sent";
+}
 
 const short = (a: string) => `${a.slice(0, 4)}...${a.slice(-4)}`;
 
@@ -27,7 +44,10 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
   if (!r || !canView(r.payment, user?.id ?? null)) notFound();
   const p = r.payment;
   const confirmed = p.payment_status === "confirmed" && p.verification_status === "verified";
-  const refundSummary = confirmed ? await refundStore().forPayment(p.reference).catch(() => null) : null;
+  // A Send as is payment delivered the exact token, so the received amount is in that token, not USDC, and it has no refund.
+  const sentAsIs = p.output_mint !== usdcMint();
+  const receivedText = confirmed && sentAsIs ? await tokenAmountText(p.output_mint, p.output_usdc_value) : usdc(p.output_usdc_value);
+  const refundSummary = confirmed && !sentAsIs ? await refundStore().forPayment(p.reference).catch(() => null) : null;
   const isRecipient = user !== null && p.recipient_user_id === user.id;
   const refundable = refundSummary?.refundable_usdc_base_units ?? "0";
   const isParticipant = user !== null && (p.payer_user_id === user.id || p.recipient_user_id === user.id);
@@ -36,7 +56,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Receipt</h1>
         <Notice tone={confirmed ? "success" : "info"}>
-          {confirmed ? `Payment confirmed. Received ${usdc(p.output_usdc_value)}.` : "This payment is not confirmed yet. Amounts appear after Solana finalizes the transaction."}
+          {confirmed ? `Payment confirmed. Received ${receivedText}.` : "This payment is not confirmed yet. Amounts appear after Solana finalizes the transaction."}
         </Notice>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <dt className="text-muted">To</dt>

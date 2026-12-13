@@ -20,13 +20,16 @@ export const orderRequestSchema = z
     invoiceReference: invoiceReferenceSchema.nullish(),
     inputMint: walletAddressSchema,
     inputAmountBaseUnits: amountBaseUnits.optional(),
+    /** Normal Pay only: what the recipient gets for a token other than USDC. Absent keeps the swap to USDC. An invoice always settles USDC. */
+    recipientGets: z.enum(["send_as_is", "convert_usdc"]).optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()
   .refine((v) => [v.recipientReference, v.addressReference, v.invoiceReference].filter(Boolean).length === 1, {
     message: "Provide exactly one target.",
   })
-  .refine((v) => !(v.recipientReference || v.addressReference) || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." });
+  .refine((v) => !(v.recipientReference || v.addressReference) || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." })
+  .refine((v) => !v.invoiceReference || v.recipientGets !== "send_as_is", { message: "An invoice always settles in USDC." });
 
 /**
  * Guest invoice checkout. The guest names only their own wallet. The mint (when present) must be USDC,

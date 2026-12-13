@@ -32,6 +32,11 @@ export interface QuoteBreakdown {
     senderPays: boolean;
   };
   totalSenderCost: { inputMint: string; inputAmountBaseUnits: string; solLamports: string };
+  /**
+   * Present for a Send as is payment: the recipient gets exactly this token (not USDC). `receivedBaseUnits` is what must reach the
+   * recipient (net of any token fee), and is what verification checks on chain.
+   */
+  sendAsIs?: { mint: string; symbol: string | null; decimals: number; native: boolean; hasTransferFee: boolean; receivedBaseUnits: string };
   /** True for a direct USDC transfer: no swap provider, no route, slippage or price impact. */
   direct?: true;
   /** Direct USDC only: the payer's SOL against what the transaction needs (network fee, account rent, safety margin). */

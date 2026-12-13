@@ -7,6 +7,9 @@ const state = {
   stage: "complete",
   stored: "USD",
   sets: [] as string[],
+  /** Null stands for a database where the migration has not been applied: the function does not exist. */
+  recipientGets: "send_as_is" as string | null,
+  recipientSets: [] as string[],
 };
 vi.mock("@/server/services/session", () => ({ currentUser: async () => state.user }));
 vi.mock("@/server/services/onboarding", () => ({ onboardingState: async () => ({ stage: state.stage }) }));
@@ -19,12 +22,22 @@ vi.mock("@/server/payments", () => ({
       state.stored = String(args.p_currency);
       return { outcome: "updated" };
     }
+    if (fn === "get_recipient_gets_default") {
+      if (state.recipientGets === null) throw new Error("function does not exist");
+      return state.recipientGets;
+    }
+    if (fn === "set_recipient_gets_default") {
+      if (state.recipientGets === null) throw new Error("function does not exist");
+      state.recipientSets.push(String(args.p_value));
+      state.recipientGets = String(args.p_value);
+      return { outcome: "updated" };
+    }
     throw new Error(`unexpected ${fn}`);
   },
 }));
 
 import { GET, PATCH } from "@/app/api/account/preferences/route";
-import { preferredCurrency } from "@/server/account";
+import { preferenceStore, preferredCurrency, recipientGetsDefault } from "@/server/account";
 import { preferencesSchema } from "@/lib/account/preferences";
 
 const patch = (body: unknown, origin = "https://app.example") =>
@@ -35,6 +48,8 @@ beforeEach(() => {
   state.stage = "complete";
   state.stored = "USD";
   state.sets = [];
+  state.recipientGets = "send_as_is";
+  state.recipientSets = [];
 });
 
 describe("preferences route", () => {
@@ -50,7 +65,7 @@ describe("preferences route", () => {
   });
 
   it("reads the stored currency and updates it", async () => {
-    expect(await (await GET()).json()).toEqual({ currency: "USD" });
+    expect(await (await GET()).json()).toEqual({ currency: "USD", recipientGets: "send_as_is" });
     const res = await PATCH(patch({ currency: "NGN" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ currency: "NGN" });
@@ -64,6 +79,39 @@ describe("preferences route", () => {
     expect((await PATCH(patch({ currency: "EUR" }, "https://evil.example"))).status).toBe(403);
     expect(state.sets).toEqual([]);
     expect(preferencesSchema.safeParse({ currency: "EUR" }).success).toBe(true);
+  });
+
+  it("saves the recipient-gets default and returns it", async () => {
+    const res = await PATCH(patch({ recipientGets: "convert_usdc" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ recipientGets: "convert_usdc" });
+    expect(await recipientGetsDefault("u1")).toBe("convert_usdc");
+    expect(await (await GET()).json()).toEqual({ currency: "USD", recipientGets: "convert_usdc" });
+    const both = await PATCH(patch({ currency: "EUR", recipientGets: "send_as_is" }));
+    expect(await both.json()).toEqual({ currency: "EUR", recipientGets: "send_as_is" });
+  });
+
+  it("rejects an unknown recipient-gets value and an empty body", async () => {
+    for (const body of [{ recipientGets: "swap" }, { recipientGets: "" }, { recipientGets: 1 }, {}]) {
+      expect((await PATCH(patch(body))).status).toBe(400);
+    }
+    expect(state.recipientSets).toEqual([]);
+  });
+
+  it("works with the migration not applied: reads default to send as is, saving says unavailable", async () => {
+    state.recipientGets = null;
+    expect(await recipientGetsDefault("u1")).toBe("send_as_is");
+    expect(await (await GET()).json()).toEqual({ currency: "USD", recipientGets: "send_as_is" });
+    expect(await preferenceStore().recipientGetsAvailable("u1")).toBe(false);
+    const res = await PATCH(patch({ recipientGets: "convert_usdc" }));
+    expect(res.status).toBe(503);
+    // The currency preference is unaffected.
+    expect((await PATCH(patch({ currency: "NGN" }))).status).toBe(200);
+  });
+
+  it("falls back to send as is when the stored value is unrecognised", async () => {
+    state.recipientGets = "weird";
+    expect(await recipientGetsDefault("u1")).toBe("send_as_is");
   });
 
   it("falls back to USD when the stored value is unrecognised", async () => {

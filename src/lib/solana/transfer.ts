@@ -77,3 +77,30 @@ export async function buildUsdcTransfer(p: UsdcTransferParams): Promise<{ transa
   const tx = Buffer.from([...compact(1), ...new Uint8Array(64), ...message]);
   return { transactionBase64: tx.toString("base64"), sourceAta, destinationAta };
 }
+
+export interface SolTransferParams {
+  /** Payer wallet. Fee payer, source and the only signer. */
+  sender: string;
+  recipient: string;
+  lamports: bigint;
+  recentBlockhash: string;
+}
+
+/**
+ * Builds an unsigned legacy transaction with one System Program `Transfer` from the sender to the recipient wallet.
+ * The destination is the recipient wallet itself (server resolved, never taken from a client).
+ */
+export function buildSolTransfer(p: SolTransferParams): { transactionBase64: string } {
+  if (p.sender === p.recipient) throw new Error("same_wallet");
+  if (p.lamports <= 0n || p.lamports > 0xffff_ffff_ffff_ffffn) throw new Error("invalid_amount");
+  const keys = [p.sender, p.recipient, SYSTEM_PROGRAM];
+  const data = Buffer.alloc(12);
+  data.writeUInt32LE(2, 0); // SystemInstruction::Transfer
+  data.writeBigUInt64LE(p.lamports, 4);
+  const instruction = [2, ...compact(2), 0, 1, ...compact(data.length), ...data];
+  const message: number[] = [1, 0, 1, ...compact(keys.length)];
+  for (const k of keys) message.push(...bs58.decode(k));
+  message.push(...bs58.decode(p.recentBlockhash), ...compact(1), ...instruction);
+  const tx = Buffer.from([...compact(1), ...new Uint8Array(64), ...message]);
+  return { transactionBase64: tx.toString("base64") };
+}

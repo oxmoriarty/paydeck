@@ -10,6 +10,8 @@ import { knownSignature, parseTransaction, sameBytes, signedBy, TxParseError } f
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { FRESH_MAX_MS } from "../market/config";
 import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
+import { DIRECT_TOKEN_ROUTER, inspectSendAsIs, prepareSendAsIsTransfer, sendAsIsRejectionText } from "./send-as-is";
+import type { RecipientGets } from "../account/preferences";
 import { calculateInvoiceInput, netExpectedUsdc, worstCaseOutput } from "./invoice-calc";
 import { ORDER_REJECTION_TEXT, validateOrder, type OrderRejection } from "./order";
 import { buildQuote, type InvoiceQuote, type QuoteBreakdown } from "./quote";
@@ -22,7 +24,7 @@ export interface PaymentDeps {
   store: PaymentStore;
   jupiter: Pick<JupiterClient, "getOrder" | "execute">;
   rpc: SolanaRpc;
-  market: Pick<MarketService, "checkEligibility">;
+  market: Pick<MarketService, "checkEligibility"> & Partial<Pick<MarketService, "snapshot" | "inspectMints">>;
   /** Payer spendable and frozen balance for a mint (RPC). When set, an insufficient balance rejects the order server side. */
   balanceOf?: (wallet: string, mint: string) => Promise<{ spendable: bigint; frozen: bigint }>;
   config: {
@@ -36,7 +38,10 @@ export interface PaymentDeps {
   now?: () => number;
 }
 
-export { DIRECT_ROUTER };
+export { DIRECT_ROUTER, DIRECT_TOKEN_ROUTER };
+
+/** A direct transfer (USDC or Send as is): signed by the payer, broadcast through RPC, no swap provider. */
+const isDirectRouter = (router: string | null) => router === DIRECT_ROUTER || router === DIRECT_TOKEN_ROUTER;
 
 export type Failure = {
   ok: false;
@@ -114,6 +119,11 @@ export interface CreateOrderInput {
    */
   inputAmountBaseUnits?: bigint;
   idempotencyKey: string;
+  /**
+   * What the recipient gets when the payer pays with a token other than USDC. `send_as_is` transfers the exact token (no swap).
+   * Anything else, and always for an invoice, keeps the Jupiter conversion to USDC. Ignored for USDC.
+   */
+  recipientGets?: RecipientGets;
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
   requirement?: Requirement;
@@ -151,8 +161,16 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
   }
 
   const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
+  const sendAsIs = wantsSendAsIs(deps, input);
   const hash = sha256(
-    JSON.stringify([input.recipient.wallet, input.inputMint, input.requirement ? "calculated" : (input.inputAmountBaseUnits ?? 0n).toString(), input.invoiceId ?? null]),
+    JSON.stringify([
+      input.recipient.wallet,
+      input.inputMint,
+      input.requirement ? "calculated" : (input.inputAmountBaseUnits ?? 0n).toString(),
+      input.invoiceId ?? null,
+      // Added only for Send as is, so a retry of an older request keeps the hash it had.
+      ...(sendAsIs ? ["send_as_is"] : []),
+    ]),
   );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
   if (!claim.created) {
@@ -186,6 +204,11 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
     await release();
     throw e;
   }
+}
+
+/** Send as is applies to a plain payment in a token other than USDC. An invoice always settles USDC. */
+function wantsSendAsIs(deps: PaymentDeps, input: CreateOrderInput): boolean {
+  return input.recipientGets === "send_as_is" && !input.requirement && input.inputMint !== deps.config.usdcMint;
 }
 
 function isExpired(deps: PaymentDeps, p: PaymentRow): boolean {
@@ -277,9 +300,67 @@ async function buildDirectOrder(deps: PaymentDeps, input: CreateOrderInput): Pro
   };
 }
 
+/**
+ * A signed in payer sending a token other than USDC as is: a direct transfer of exactly that token to the recipient.
+ * No Jupiter, no route, liquidity or price impact checks. It needs a current CoinGecko price and a token the Token-2022
+ * policy accepts. Settlement happens only after independent verification of the finalized transaction.
+ */
+async function buildSendAsIsOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
+  const { store, config } = deps;
+  const amount = input.inputAmountBaseUnits as bigint;
+  if (amount <= 0n || amount > 0xffff_ffff_ffff_ffffn) return fail(422, "amount_invalid", "The amount is not valid.");
+  const inspected = await inspectSendAsIs(deps, input.inputMint);
+  if (!inspected.ok) {
+    if (inspected.unavailable) return fail(503, "market_unavailable", "Token data is unavailable right now. Try again shortly.");
+    return fail(
+      422,
+      "token_ineligible",
+      "This token cannot be sent as is.",
+      inspected.reasons.map((code) => ({ code, message: sendAsIsRejectionText([code]) })),
+    );
+  }
+  const token = inspected.token;
+  const prepared = await prepareSendAsIsTransfer(deps, token, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount });
+  if (!prepared.ok) return prepared;
+
+  const requestId = `direct_${randomBytes(15).toString("base64url")}`;
+  const expiresAt = new Date(nowOf(deps) + config.orderExpirySeconds * 1000);
+  const program = token.program ?? TOKEN_PROGRAM;
+  let payment: PaymentRow;
+  try {
+    payment = await store.createPayment({
+      reference: newReference(),
+      payer_user_id: input.payer.userId,
+      payer_wallet_address: input.payer.wallet,
+      recipient_user_id: input.recipient.userId,
+      recipient_wallet_address: input.recipient.wallet,
+      invoice_id: null,
+      input_mint: token.mint,
+      input_token_program: program,
+      input_amount_base_units: prepared.grossBaseUnits.toString(),
+      output_mint: token.mint,
+      output_token_program: program,
+      jupiter_request_id: requestId,
+      jupiter_router: DIRECT_TOKEN_ROUTER,
+      recent_blockhash: prepared.blockhash,
+      last_valid_block_height: prepared.lastValidBlockHeight.toString(),
+      order_expires_at: expiresAt.toISOString(),
+      order_transaction: prepared.transactionBase64,
+      quote: prepared.quote,
+      required_target_usdc_base_units: null,
+      required_minimum_usdc_base_units: null,
+    });
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "rejected") return fail(409, "target_unavailable", "This payment can no longer be made.");
+    throw e;
+  }
+  return { ok: true, replayed: false, payment: toView(payment), transaction: prepared.transactionBase64, requestId, quote: prepared.quote };
+}
+
 async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<OrderCreated | Failure> {
   const { jupiter, rpc, store, config } = deps;
   if (input.inputMint === config.usdcMint) return buildDirectOrder(deps, input);
+  if (wantsSendAsIs(deps, input)) return buildSendAsIsOrder(deps, input);
   const invoiceReq = input.requirement;
   // A plain payment uses the payer's amount. An invoice order gates at one base unit (market and mint rules do not
   // depend on size) and re-runs the size dependent rules on the calculated amount below.
@@ -573,7 +654,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
 
   // Final revalidation before anything is sent: an invoice swap must still be a quote that meets the minimum.
   // The invoice itself (status, expiry, recipient snapshot) is re-checked atomically by record_submission below.
-  if (payment.jupiter_router !== DIRECT_ROUTER && payment.invoice_id) {
+  if (!isDirectRouter(payment.jupiter_router) && payment.invoice_id) {
     const needed = payment.required_minimum_usdc_base_units ? BigInt(payment.required_minimum_usdc_base_units) : null;
     // The worst case within the slippage limit must still meet the minimum. A quote without that figure is refused.
     const worst = (payment.quote as QuoteBreakdown | null)?.invoice?.worstCaseUsdcBaseUnits;
@@ -619,7 +700,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   await store.completeIdempotency(scope, input.idempotencyKey, payment.reference);
 
   const ref = payment.reference;
-  if (payment.jupiter_router === DIRECT_ROUTER) {
+  if (isDirectRouter(payment.jupiter_router)) {
     // Direct USDC transfer: broadcast through RPC. The node's answer is a hint, never proof. Settlement
     // only happens in reconcile after independent finalized verification, exactly as for swaps.
     try {
@@ -744,12 +825,21 @@ export async function reconcilePayment(deps: PaymentDeps, reference: string): Pr
       return { ok: true, payment: await view(), temporary: "no_signature" };
     }
 
+    // Send as is: the token and program stored with the order stand in for USDC, and the exact amount the recipient must get comes from the quote.
+    const sendAsIsQuote = p.jupiter_router === DIRECT_TOKEN_ROUTER ? (p.quote as QuoteBreakdown | null)?.sendAsIs : undefined;
+    if (p.jupiter_router === DIRECT_TOKEN_ROUTER && !sendAsIsQuote) {
+      await markReview(deps, p, "verification_insufficient_missing_instructions");
+      return { ok: true, payment: await view() };
+    }
     const expectation: VerificationExpectation = {
       signature,
       payerWallet: p.payer_wallet_address,
       recipientWallet: p.recipient_wallet_address,
-      usdcMint: config.usdcMint,
-      usdcTokenProgram: config.usdcTokenProgram,
+      usdcMint: sendAsIsQuote ? p.output_mint : config.usdcMint,
+      usdcTokenProgram: sendAsIsQuote ? p.output_token_program : config.usdcTokenProgram,
+      ...(sendAsIsQuote
+        ? { sendAsIs: { native: sendAsIsQuote.native, receivedBaseUnits: BigInt(sendAsIsQuote.receivedBaseUnits), exactReceived: !sendAsIsQuote.hasTransferFee } }
+        : {}),
       inputMint: p.input_mint,
       // The order's authorized input. The verified swap input may never exceed it.
       inputAmountBaseUnits: BigInt(p.input_amount_base_units ?? "0"),
