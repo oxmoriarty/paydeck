@@ -19,7 +19,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   return (
     <PageShell>
       <Card className="space-y-4">
-        <h1 className="text-2xl font-semibold">Pay by username</h1>
+        <h1 className="text-2xl font-semibold">Pay a username or address</h1>
         <PayForm initialUsername={to} defaultCurrency={await preferredCurrency(user.id)} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
         <QrScanner authenticated />
       </Card>

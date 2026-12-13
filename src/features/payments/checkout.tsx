@@ -41,7 +41,7 @@ type OrderPayload = {
 export type CheckoutConfig = {
   /** Endpoint that creates the order. */
   orderUrl: string;
-  /** Extra body fields that name the target (a server issued reference). Never a wallet address for the recipient. */
+  /** Extra body fields that name the target (a server issued reference). Never a plain wallet address for the recipient: an address recipient is a signed, expiring addressReference issued by the server. */
   target: Record<string, string>;
   /** Guest checkout: the connected wallet is the payer. Account checkout: it must match the verified wallet. */
   guest: boolean;
@@ -441,8 +441,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               <>
                 <dt className="text-muted">Network fee</dt>
                 <dd className="tabular-nums">{sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)} SOL</dd>
-                <dt className="text-muted">Recipient USDC account rent</dt>
-                <dd className="tabular-nums">{q.ata.recipientUsdcAccountExists ? "Not needed (account exists)" : `${sol(q.ata.rentLamports)} SOL paid by you`}</dd>
+                {!q.ata.recipientUsdcAccountExists && (
+                  <>
+                    <dt className="text-muted">Recipient USDC account rent</dt>
+                    <dd className="tabular-nums">{sol(q.ata.rentLamports)} SOL paid by you</dd>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -456,6 +460,12 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
                 )}
                 <dt className="text-muted">Network and account costs (est.)</dt>
                 <dd className="tabular-nums">{sol(q.totalSenderCost.solLamports)} SOL</dd>
+                {!q.ata.recipientUsdcAccountExists && (
+                  <>
+                    <dt className="text-muted">Recipient USDC account rent</dt>
+                    <dd className="tabular-nums">{sol(q.ata.rentLamports)} SOL paid by you</dd>
+                  </>
+                )}
               </>
             )}
           </dl>

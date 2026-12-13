@@ -1,7 +1,10 @@
 import type { Failure, InvoiceDeps } from "../invoices/service";
 import type { InvoiceRow } from "../invoices/types";
 import { normalizeUsername } from "../validation/username";
-import { issueRecipientReference, verifyRecipientReference } from "./recipient-ref";
+import { classifyRecipientAddress, ADDRESS_REJECTION_MESSAGES, type AddressInfoReader } from "../solana/address-safety";
+import { parseSolanaAddress } from "../solana/address";
+import { RpcError } from "../solana/rpc";
+import { issueAddressReference, issueRecipientReference, verifyAddressReference, verifyRecipientReference } from "./recipient-ref";
 import { createOrder, type OrderCreated, type PaymentDeps } from "./service";
 
 /** Account directory. Production reads Supabase with the service role. Tests use PGlite. */
@@ -18,12 +21,16 @@ export interface DirectoryEntry {
 export interface Directory {
   byUsername(normalized: string): Promise<DirectoryEntry | null>;
   byUserId(userId: string): Promise<DirectoryEntry | null>;
+  /** The account whose verified wallet is this address. Optional: without it an address payment has no Paydeck recipient. */
+  byWallet?(address: string): Promise<DirectoryEntry | null>;
 }
 
 export interface TargetDeps {
   payments: PaymentDeps;
   invoices: InvoiceDeps;
   directory: Directory;
+  /** Chain reader used to vet pasted wallet addresses. Without it address payments are unavailable. */
+  addressChain?: AddressInfoReader;
   /** Server secret the recipient reference key is derived from. */
   secret: string;
   now?: () => number;
@@ -65,8 +72,61 @@ export async function resolveRecipient(
   };
 }
 
+export interface ResolvedAddressRecipient {
+  reference: string;
+  /** The full address that was checked. Shown to the payer in full. */
+  address: string;
+  /** The Paydeck account that owns this wallet, when there is one. */
+  username: string | null;
+  displayName: string | null;
+  accountType: "personal" | "merchant" | null;
+  businessName: string | null;
+  expiresInSeconds: number;
+}
+
+const CHAIN_BUSY = () => fail(503, "chain_unavailable", "The network is busy. Try again shortly.");
+
+/**
+ * Signed in payers only. Validates a pasted wallet address (base58, 32 bytes), asks the chain whether it is a
+ * plain wallet (programs, executable accounts and token accounts are refused), and issues a short lived signed
+ * reference naming exactly that address. Fails closed when the chain cannot be read.
+ */
+export async function resolveAddressRecipient(
+  deps: Pick<TargetDeps, "directory" | "addressChain" | "secret" | "now">,
+  payer: { userId: string; wallet: string | null },
+  rawAddress: string,
+): Promise<{ ok: true; recipient: ResolvedAddressRecipient } | Failure> {
+  const address = parseSolanaAddress(rawAddress);
+  if (!address) return fail(422, "address_invalid", "That is not a valid Solana wallet address.");
+  if (payer.wallet !== null && address === payer.wallet) return fail(422, "self_payment", "You cannot pay your own wallet.");
+  if (!deps.addressChain) return fail(503, "chain_unavailable", "Paying an address is not available right now.");
+  try {
+    const safety = await classifyRecipientAddress(deps.addressChain, address);
+    if (!safety.ok) return fail(422, `address_${safety.reason}`, ADDRESS_REJECTION_MESSAGES[safety.reason]);
+  } catch (e) {
+    if (e instanceof RpcError) return CHAIN_BUSY();
+    throw e;
+  }
+  const owner = deps.directory.byWallet ? await deps.directory.byWallet(address) : null;
+  const own = owner !== null && owner.userId === payer.userId;
+  if (own) return fail(422, "self_payment", "You cannot pay your own wallet.");
+  return {
+    ok: true,
+    recipient: {
+      reference: issueAddressReference(deps.secret, address, nowOf(deps)),
+      address,
+      username: owner?.username ?? null,
+      displayName: owner?.displayName ?? null,
+      accountType: owner?.accountType ?? null,
+      businessName: owner && owner.accountType === "merchant" ? owner.businessName : null,
+      expiresInSeconds: 600,
+    },
+  };
+}
+
 export type OrderTarget =
   | { kind: "recipient"; reference: string }
+  | { kind: "address"; reference: string }
   | { kind: "invoice"; reference: string };
 
 export interface TargetOrderInput {
@@ -118,6 +178,20 @@ export async function createTargetOrder(deps: TargetDeps, input: TargetOrderInpu
         targetUsdcBaseUnits: BigInt(inv.settlement_target_usdc_base_units),
         minimumUsdcBaseUnits: BigInt(inv.minimum_settlement_usdc_base_units),
       },
+    });
+  }
+
+  if (input.target.kind === "address") {
+    const ref = verifyAddressReference(deps.secret, input.target.reference, now);
+    if (!ref) return fail(422, "recipient_reference_invalid", "This recipient link expired. Enter the address again.");
+    // The chain is read again here: the account may have changed since the lookup (for example it was created as a token account).
+    const checked = await resolveAddressRecipient(deps, { userId: payerUserId, wallet: input.payer.wallet }, ref.address);
+    if (!checked.ok) return checked;
+    const owner = deps.directory.byWallet ? await deps.directory.byWallet(ref.address) : null;
+    return createOrder(deps.payments, {
+      ...base,
+      payer: { userId: payerUserId, wallet: input.payer.wallet },
+      recipient: { userId: owner?.userId ?? null, wallet: ref.address },
     });
   }
 
