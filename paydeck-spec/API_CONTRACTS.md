@@ -188,9 +188,22 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 `POST /api/payments/order` (and the guest order) can also return: `422 insufficient_usdc` (USDC payer without enough USDC), `422 insufficient_sol` (not enough SOL for network fee and rent), `422 quote_unprotected` (the quote has no worst case figure), `422 token_ineligible` with `EXT_TRANSFER_FEE` for a fee token while `TOKEN_2022_TRANSFER_FEE_SUPPORT` is off, `503 chain_unavailable`. A signed in USDC order returns a direct transfer (router `direct_usdc`) with no Jupiter fields.
 
 ## Embedded wallets, recipients and transfer requests (2027-01-10)
-- `GET /api/wallet/embedded/info`: whether embedded wallets are on (env set and `wallets.wallet_kind` exists) and the account's wallet kind. Everything stays hidden otherwise.
+- `GET /api/wallet/embedded/info`: returns `{ enabled: false }` unless both Openfort env keys are valid and the migration is applied. Otherwise returns the public keys, the cluster, `browserRpcUrl`, the account's wallet `kind` and `passkeyCheck` (`true`, `false` or `null` when not applicable or unknown).
 - `POST /api/recipients/resolve` `{ address }`: returns `adr_` reference, address, username if a Paydeck wallet. `503` when the safety check cannot run.
 - `POST /api/payments/order`: `addressReference` (exactly one target), `recipientGets` (`send_as_is` or `convert_usdc`, absent keeps swap, refused with invoices), `references` and `memo` for address transfers. Quote carries `sendAsIs`.
 - `POST /api/payments/transfer-request`: resolves a Solana Pay transfer request.
 - `POST /api/tokens/eligibility`: accepts `recipientGets=send_as_is` (price and mint policy only).
 - `GET|PATCH /api/account/preferences`: `recipientGets` added next to `currency`. `PATCH` returns `503` when the migration is not applied.
+
+## Openfort and passkey check routes (2027-01-11)
+- `POST /api/wallet/embedded/link`: needs a session, a verified email and no existing wallet. Body carries the address and the SIWS signature over the existing challenge (purpose signup). The server verifies Ed25519 over the message against the address and inserts the wallet with `wallet_kind = 'embedded'`. Paydeck has no Openfort server credential, so it cannot ask Openfort whether the address is an Openfort wallet. The signature proves control of the key. Marking an external wallet as embedded only changes the owner's own signer and fails closed.
+- `POST /api/wallet/replace`: takes `newWalletKind` (`external` or `embedded`) and uses `replace_wallet_with_kind`.
+- `POST /api/wallet/recovery/request`: returns `403` for embedded wallets. The 48 hour Paydeck recovery is for external wallets only.
+- `GET /api/passkey/state`: returns `{ available: false }` for non-embedded accounts or when the feature is not usable, otherwise `{ available: true, enabled, credentials }`.
+- `POST /api/passkey/challenge`: issues a server challenge for a purpose (`register`, `enable`, `send` or `disable`). A `send` challenge is bound to the payment or refund reference. 32 random bytes, stored as a SHA-256 hash, single use, 180 second expiry.
+- `POST /api/passkey/register`: stores a credential (credential id, SPKI public key, counter). Maximum 3 per account.
+- `POST /api/passkey/enable`: one assertion as proof of possession, then the check is switched on.
+- `POST /api/passkey/disable`: needs a successful assertion and deletes the stored credentials.
+- `POST /api/refunds/[reference]/submit-signed`: embedded merchant wallets only, rate limited, same origin. Body: the signed transaction, plus `passkey` when the check is on. Errors: `502 send_failed`, `403 passkey_required`, `403 passkey_failed`, `503` when the passkey state cannot be read.
+- `POST /api/payments/execute`: accepts a `passkey` body field. With the check on for an embedded wallet account: missing returns `403 passkey_required`, invalid returns `403 passkey_failed`, state unreadable returns `503` (fail closed). Before the migration nothing is enforced.
+- All passkey routes are session only and same origin.

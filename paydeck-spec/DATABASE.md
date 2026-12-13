@@ -241,3 +241,12 @@ Migration `20261231000000_embedded_wallets.sql`, additive, applied after `202612
 - For Send as is (`jupiter_router = 'direct_token'`) `payments.output_usdc_value` holds token base units. `payments.recipient_user_id` is null for an address recipient with no Paydeck account.
 - `create_refund` refuses a confirmed Send as is payment (`direct_token`) in SQL too.
 - Tested on PGlite only, not on hosted Supabase. The app treats missing columns and functions as off (embedded hidden, Send as is refused, recipient gets `convert_usdc`).
+
+## Paydeck passkey check (2027-01-11)
+
+Migration `20261231010000_passkey_send_check.sql`, additive, applied after `20261231000000`. Neither migration is applied in production yet.
+- Tables `passkey_credentials` (credential id, SPKI public key, counter, per account, maximum 3), `passkey_challenges` (SHA-256 hash of the challenge, purpose, reference, expiry, consumed time) and `passkey_settings` (enabled flag per account). All are server only: RLS on and no client privileges.
+- Service role only SQL functions: `passkey_state`, `passkey_list_credentials`, `passkey_get_credential`, `passkey_issue_challenge`, `passkey_consume_challenge` (atomic single use), `passkey_add_credential`, `passkey_record_assertion`, `passkey_set_enabled` (refuses enabling without a verified credential).
+- Audit events `passkey_check_enabled` and `passkey_check_disabled`.
+- Migration `20261231000000` was kept provider neutral. Its Privy mentions were comments and were edited in place because it is unapplied.
+- Tested on PGlite and local PostgreSQL only, not hosted Supabase.

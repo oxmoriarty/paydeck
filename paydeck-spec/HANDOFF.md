@@ -585,3 +585,31 @@ Decisions D-23 to D-32 in DECISIONS.md. Done in code (doubles, PGlite and local 
 Checks (2026-12-30): typecheck and lint exit 0; `npm test` 79 files passed and 2 skipped, 1232 tests passed and 34 skipped; build exit 0; `npm run pg:test` 44 passed; `config:check` exit 1 (expected without credentials).
 
 **Open items for the owner:** MAINNET_ACCEPTANCE.md steps M to Q. Step Q decides whether `TOKEN_2022_TRANSFER_FEE_SUPPORT` may be turned on. If Jupiter's quote already includes the transfer fee, a code follow-up is needed to skip the fee add-on for that token (only the single flag exists). Hosted Supabase: apply migrations 19 and 20 as described in SUPABASE_RUNBOOK.md. NOT verified live: Jupiter `otherAmountThreshold` and `slippageBps` on real orders, CoinGecko multi address batches and credit cost, rate limiting behind the real proxy, any wallet or device.
+
+## Embedded wallets handoff (Openfort, 2027-01-11, branch openfort-wallets)
+Built: Openfort embedded wallets with Supabase third party login, Create a wallet or Connect my wallet in onboarding, passkey recovery with a password fallback, SIWS binding (`POST /api/wallet/embedded/link`), sign-only signing in all payment flows, server submitted embedded refunds (`POST /api/refunds/[reference]/submit-signed`), Deposit with QR, Export key, replacement with `newWalletKind`, and an optional Paydeck passkey confirmation at Send. Decisions D-36, D-39, D-40, D-41. The feature is hidden and inert unless the Openfort keys are set and migration 21 is applied. Privy was evaluated and set aside, and the `embedded-wallets` branch stays unmerged.
+
+**Setup steps for the owner (details in DEPLOYMENT.md):**
+1. Apply migrations `20261231000000_embedded_wallets.sql` then `20261231010000_passkey_send_check.sql` in the Supabase SQL editor.
+2. Create an Openfort project at dashboard.openfort.io (free plan, 2,000 operations a month, hard stop at 402).
+3. Copy the publishable key (`pk_test_` or `pk_live_`). No secret key is needed. Do not put one in Vercel.
+4. In Embedded wallet keys (Shield) click Create keys, store the encryption share (shown once), copy the Shield publishable key.
+5. In Providers add the Supabase provider with the project URL and the anon or publishable key (per environment).
+6. Add the production origin (https://paydeckapp.vercel.app) and each preview origin as allowed origins in Openfort.
+7. Leave gas sponsorship and fee sponsorship off.
+8. In Vercel set `NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY` and `NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY` (optional `NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL`, a public https RPC without a key).
+9. Redeploy and run `npm run config:check`.
+10. Run MAINNET_ACCEPTANCE.md step R.
+
+**Checks (2027-01-11):** `npm run typecheck` exit 0; `npm run lint` exit 0; `npm test` 100 files passed and 4 skipped, 1563 tests passed and 44 skipped; `npm run build` exit 0; `npm run pg:test` 5 files and 54 tests passed. `npm audit --omit=dev`: 10 low (elliptic via `@ethersproject/*`, no fix), 0 moderate, 0 high, 0 critical; a `ws` override was added (D-41).
+
+**Known limitations:**
+- Export key shows the key to Paydeck's page code in the browser (an XSS could read it). It is never sent to the server.
+- `OpenfortProvider` mounts the SDK modal (closed). Paydeck never opens it. Checked by source scan only.
+- If the Paydeck passkey is lost, the owner cannot send from Paydeck or turn the check off. Recovery is Export key, move funds, replace the wallet.
+- Passkeys are tied to the host of `NEXT_PUBLIC_APP_URL`, so they do not carry over to previews. Browsers without `getPublicKey` cannot enable the check.
+- Paydeck cannot ask Openfort whether an address is an Openfort wallet (no server credential). The SIWS signature proves key control.
+- At the free plan limit (402) signing stops and there is no fallback signer.
+- `config:check` still requires mainnet-beta, because the devnet test mode branch is not merged into main.
+
+**NOT verified (open items):** nothing ran in a browser, with a real Openfort project, a real wallet, a real passkey or authenticator, or live services. Specifically: the Supabase token exchange and Openfort accepting it; `connectOnLogin: false` reconnecting a returning wallet without prompts; whether the provider opens its modal by itself; passkey creation, PRF fallback detection and the PRF error shape; password recovery on a second device; `signTransaction` with v0 Jupiter message bytes and 64 or 65 byte signatures; operation counting and the 402 error shape; `exportPrivateKey` verification; CSP completeness; the Paydeck WebAuthn flows in real browsers (`getPublicKey`, RS256 on Windows Hello, counters); lazy chunk bundle size; the 10 setup steps; hosted Supabase (migrations tested on PGlite and local PostgreSQL only). The Openfort docs MCP was not reachable, docs came from the `.md` pages at https://www.openfort.io/docs/ and the package type definitions.

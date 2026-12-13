@@ -289,7 +289,36 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Privy evaluated and set aside:** Privy was built first (branch `embedded-wallets`, left unmerged). Its "use your own login" (JWT based auth) requires the Scale plan. Openfort supports Supabase login (third party auth) on its free plan, so Openfort replaces it. No Privy package, variable, CSP host or text is in the merged code.
 - **Onboarding:** two equal secondary buttons, "Create a wallet", then "OR", then "Connect my wallet". Shown only when the feature is configured and the database can store the wallet kind. Personal and Merchant accounts can use either.
 - **Lazy and gated:** the Openfort SDK is loaded by dynamic import only for an embedded account or a person who clicked Create a wallet. With the Openfort variables unset or migration `20261231000000` not applied, the feature is hidden and inert and no Openfort host is in the Content Security Policy.
-- **Replacement:** replacing a wallet (either kind) warns that funds stay in the old wallet and must be moved first.
+- **Replacement:** replacing a wallet (either kind) warns that funds stay in the old wallet and must be moved first. The replace route takes `newWalletKind`.
+- **Login:** no second login. Openfort third party auth with Supabase (`ThirdPartyOAuthProvider.SUPABASE`, token from the Supabase session). `connectOnLogin` is false.
+- **Recovery:** passkey by default. Password is the fallback (PRF unsupported, or chosen by the person after another failure). Automatic recovery is not used because its root of trust is the auth token Paydeck's server controls. The 48 hour Paydeck recovery stays for external wallets only.
+- **Binding:** SIWS signature check, `wallet_kind = 'embedded'`. Paydeck has no Openfort server credential, so it cannot confirm the address with Openfort. The signature proves key control and a false marking only changes the owner's own signer.
+- **Hidden UI:** the Openfort prebuilt UI is never used (source scan test). The SDK modal is mounted by the provider but never opened, verified by scan only.
+- **Fees and limits:** no fee sponsorship, no spending limits, users pay network fees. Openfort free plan 2,000 operations a month with a hard 402 stop, accepted by the user. A 402 or 429 shows a fixed message with no fallback signer.
+- **Deposit and export:** a Deposit screen with QR. Export key returns the key to the page code in the browser (shown 60 seconds, never sent to the server). This exposure is stated in SECURITY.md.
+- **Setup and CSP:** no Openfort secret key. CSP hosts only when enabled. Allowed origins must be set in the Openfort dashboard.
+- **Unverified:** nothing ran with a real Openfort project (TESTING.md).
+
+## D-39: Sign-only embedded signing and server submitted embedded refunds (2027-01-11)
+- Paydeck builds every transaction on the server. The browser only signs the message bytes and the signature is checked against the address and placed in the existing transaction. The message and other signature slots are left unchanged, so partially signed JupiterZ orders still work. All payment flows share the one Checkout path.
+- Alternative rejected: let the Openfort SDK build and send transactions. It would bypass Paydeck's server side amounts, fee and refund rules.
+- Embedded refunds: `POST /api/refunds/[reference]/submit-signed` accepts only a transaction whose message equals one of two messages rebuilt from the stored refund, with exactly one valid merchant signature. The server records the signature, submits through the server RPC and verification on finalized data decides. External wallets keep sign and send plus `/verify`.
+- Trade-off: a failed send leaves the refund submitted until reconciliation fails it after blockhash expiry.
+
+## D-40: Paydeck passkey check at Send, without a WebAuthn library (2027-01-11)
+- **What:** optional, off by default, embedded wallets only. A WebAuthn assertion verified on the server is required at `POST /api/payments/execute` and `POST /api/refunds/[reference]/submit-signed`. It protects the Send action in Paydeck, not the key, and is separate from Openfort's recovery passkey.
+- **No library:** Paydeck stores only the credential id, the SPKI public key and the counter, never uses attestation, and supports two algorithms (ES256, RS256) that Node crypto verifies directly. This avoids a CBOR and X.509 dependency tree.
+- **Trade-off:** registration trusts the public key reported by the browser (`getPublicKey`), so browsers without it cannot enable the check. A proof of possession assertion is required before it is switched on, and SQL refuses enabling without a verified credential.
+- **Fail closed:** unreadable state for an embedded account gives 503. Before the migration, nothing is enforced.
+- **Limitation:** a lost passkey blocks sending from Paydeck and turning the check off. Recovery is Export key, move funds, replace the wallet.
+- Migration `20261231010000_passkey_send_check.sql`. rpId is the host of `NEXT_PUBLIC_APP_URL`.
+
+## D-41: Openfort dependency notes (2027-01-11)
+- `@openfort/react` 2.2.0 needs peers that the SDK imports even for Solana, so the build fails without them: `wagmi` ^3, `@solana/kit` ^6, `@solana-program/system`, `@solana-program/token`, `@solana/kora`, `@tanstack/react-query`. They load in the lazy chunk only.
+- Peer ranges: react >=18.3.1 <20 and react-query >=5.99.2 <6. Paydeck has React 19.3.1, Next 16.5.x and react-query 5.108.x. `@solana/kit` ^6 coexists with Paydeck's `@solana/addresses` ^8.6.0 as separate nested copies.
+- A `package.json` override pins `ws` to ^8.23.1 under `@ethersproject/providers`. It cleared a high severity ws advisory (GHSA-58qx-3vcg-4xpx, GHSA-96hv-2xvq-fx4p, GHSA-37g9-w4hg-h9qr) that npm audit reported as unfixable.
+- `npm audit --omit=dev`: 10 low findings, all through `@ethersproject/*` to `elliptic` (GHSA-848j-6mx2-7j84, no fix available). 0 moderate, 0 high, 0 critical.
+
 
 ## D-37: Address recipients, Recipient gets, QR addresses and Solana Pay transfers (2027-01-10)
 - **Revision by user decision:** the earlier exclusion of Solana Pay and of QR codes carrying a raw address is revised for the scanner only. Paydeck's own QR codes still encode application URLs.

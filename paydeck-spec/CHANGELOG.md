@@ -1,5 +1,13 @@
 # Changelog
 
+## 2027-01-11 - Openfort embedded wallets and Paydeck passkey check (branch openfort-wallets)
+- Optional embedded wallets from Openfort (`@openfort/react` 2.2.0), logged in through Supabase third party auth. Onboarding: Create a wallet, OR, Connect my wallet. Passkey recovery by default, password fallback. Privy was evaluated and set aside (needs the Scale plan for its own login). The `embedded-wallets` branch stays unmerged.
+- Sign-only signing in every payment flow. New `POST /api/refunds/[reference]/submit-signed` for embedded merchants (server submit).
+- Deposit screen with QR, Export key, replace wallet with `newWalletKind`, recovery request refused (403) for embedded wallets.
+- Optional passkey confirmation at Send (WebAuthn verified on the server, no library). Routes `/api/passkey/*`. Migration `20261231010000_passkey_send_check.sql`.
+- CSP hosts, env variables and config check group added, all inert without the keys. `ws` override and peer dependencies (D-41). `npm audit --omit=dev`: 10 low, 0 moderate, 0 high, 0 critical.
+- Decisions D-36 (extended), D-39, D-40, D-41. Not verified in a browser or with a real Openfort project.
+
 ## 2027-01-10 - nodemailer 7.0.13 to 10.6.6 (security advisories)
 - Upgraded `nodemailer` to 10.6.6 to clear the high severity advisories reported by `npm audit --omit=dev` (SMTP command injection via `envelope.size` and the transport `name` option, among others). `npm audit --omit=dev` now reports 0 vulnerabilities.
 - Breaking changes reviewed (8.0: `NoAuth` error code renamed `ENOAUTH`; 9.0: remote content and OAuth2 fetches validate TLS by default; 10.0: Node 20 or newer). None affect Paydeck: it only calls `createTransport` with host, port, secure and auth, and `sendMail` with fixed from and user-visible to, subject, text. No attachments, OAuth2 or envelope options are used. No code change was needed.

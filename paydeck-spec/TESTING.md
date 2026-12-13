@@ -300,3 +300,23 @@ Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupit
   9. No UI was run in a browser (onboarding, Settings, Deposit, Pay, scanner, receipts).
   10. Solana Pay spec details (memo order, references) could not be checked, docs.solanapay.com was unreachable.
   11. Live CoinGecko and RPC behavior for Send as is.
+
+## Openfort embedded wallets and passkey check (2027-01-11, branch openfort-wallets)
+- New tests: `tests/unit/embedded-wallets.test.ts` (config gating, CSP, config check, error classification, passkey support detection, lazy loading source scans), `tests/unit/openfort-no-ui.test.ts` (forbidden Openfort UI and APIs), `tests/unit/embedded-tx.test.ts` (signature placement, partially signed, 65 to 64 byte trim), `tests/unit/passkey-webauthn.test.ts`, `tests/unit/passkey-enforce.test.ts`, `tests/integration/refunds-embedded.test.ts`, `tests/integration/passkey-check.test.ts`, `tests/pg-concurrency/passkey.test.ts`. `tests/unit/env-boundary.test.ts` covers the new variables.
+- Final run before docs: `npm run typecheck` exit 0; `npm run lint` exit 0; `npm test` 100 files passed and 4 skipped, 1563 tests passed and 44 skipped (the skipped ones are PostgreSQL concurrency files that need `PG_TEST_URL`); `npm run build` exit 0; `npm run pg:test` 5 files, 54 tests passed on real PostgreSQL.
+- **NOT verified.** Nothing was run in a browser, with a real Openfort project, a real wallet, a real passkey or authenticator, or live services. This replaces the earlier numbered unverified list for embedded wallets. Specifically:
+  1. The Supabase token exchange, and that Openfort accepts Paydeck's Supabase tokens.
+  2. Whether `connectOnLogin: false` plus `setActive` reconnects a returning wallet without extra prompts.
+  3. Whether `OpenfortProvider` ever opens its modal by itself (for example on needs-recovery).
+  4. Passkey creation, the PRF fallback detection (`getClientCapabilities`) and the exact error shape of a PRF failure.
+  5. Password recovery on a second device.
+  6. That `provider.signTransaction` accepts v0 message bytes of Jupiter orders and returns a 64 or 65 byte signature.
+  7. Openfort operation counting against the 2,000 free operations, and the exact shape of the 402 error.
+  8. `exportPrivateKey` verification behaviour.
+  9. CSP completeness in a real browser (Openfort may need hosts not in its CSP guide).
+  10. The Paydeck WebAuthn flows in real browsers (`getPublicKey` availability, RS256 on Windows Hello, counters).
+  11. Bundle size effect of the lazy chunk.
+  12. The user setup steps in DEPLOYMENT.md.
+  13. Hosted Supabase (migrations tested on PGlite and local PostgreSQL only).
+  14. The Openfort docs MCP was not reachable from the sandbox. Docs were read from the `.md` pages at https://www.openfort.io/docs/ and the installed package type definitions.
+- Earlier unverified items 9 to 11 above still apply to onboarding, Settings, Deposit, Pay, scanner and receipts.

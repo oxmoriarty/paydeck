@@ -204,3 +204,12 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 
 ## Payment execute credentials
 `POST /api/payments/execute` needs a session or the guest proof, which is the `guestWallet` body field. With neither it returns `401` before any lookup. With credentials that do not match the payment it returns the uniform `404`.
+
+## Openfort embedded wallets (2027-01-11)
+- **Login:** no second login. `OpenfortProvider` gets `thirdPartyAuth = { provider: SUPABASE, getAccessToken }`. `getAccessToken` returns the current Supabase session `access_token` (read through `auth.getSession()` of the `@supabase/ssr` browser client) or null. Openfort `signOut` runs when the Supabase session ends and from the Log out button. `connectOnLogin` is false, so a wallet exists only after Create a wallet.
+- **Chain and cluster:** Solana (SVM). The cluster comes from `NEXT_PUBLIC_SOLANA_NETWORK` (devnet only for the exact value `devnet`, otherwise mainnet-beta).
+- **Recovery:** passkey by default (`RecoveryMethod.PASSKEY`). Password recovery is the fallback. It is used automatically only when the browser reports no PRF support (`PublicKeyCredential` missing, or `getClientCapabilities` says `extension:prf` false) or Openfort returns a PRF not supported error. Any other passkey failure shows the error and offers a button for a password, never automatically. Password minimum is 12 characters. Automatic recovery is not used because its root of trust is the auth token that Paydeck's server controls. The 48 hour Paydeck recovery stays for external wallets only.
+- **Binding:** `POST /api/wallet/embedded/link` with a SIWS signature (see API_CONTRACTS). One wallet per account, uniqueness unchanged.
+- **Replacement:** the existing flow, with `newWalletKind`. Funds must be moved out first. Replacement is not gated by the passkey check.
+- **Passkey check at Send:** optional, embedded wallets only, off by default. It is separate from Openfort's recovery passkey. See SECURITY.md and D-40.
+- Not verified with a real Openfort project (see TESTING.md).

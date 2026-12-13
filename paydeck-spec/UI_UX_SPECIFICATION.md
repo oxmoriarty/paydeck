@@ -208,9 +208,21 @@ The account's preferred currency (stored server side) is the default for new inv
 
 ## Embedded wallets, address recipients, Recipient gets (2027-01-10)
 - **Onboarding:** two secondary buttons of equal weight, "Create a wallet", a separator "OR", "Connect my wallet". Shown only when embedded wallets are configured and the database migration is applied.
-- **Settings:** Embedded wallet panel (passkey MFA switch, off by default; Export key; recovery text; Deposit link). Recipient gets control (Send as is or Convert to USDC). Replace wallet warns that funds stay in the old wallet and must be moved first.
+- **Settings:** Embedded wallet panel (recovery text, Export key, Deposit link, and the Passkey confirmation at Send control, off by default; see the Openfort section below). Recipient gets control (Send as is or Convert to USDC). Replace wallet warns that funds stay in the old wallet and must be moved first.
 - **Deposit** (`/app/deposit`): wallet address, copy and QR. No fee note.
 - **Pay:** heading "Pay a username or address". An address shows in full with "Transfers to an address can't be reversed. Check it carefully." A Paydeck wallet also shows the username. A segmented control under the Amount box sets Recipient gets for the payment. Rent row shows only when the recipient USDC account is missing.
 - **Receipt and activity:** Send as is shows the token amount, not USDC, and no refund action.
 - **Scanner:** reads address and Solana Pay transfer requests, locks recipient, token and amount from the request. UI text says "Solana Pay request".
+- Not verified in a browser.
+
+## Openfort embedded wallet screens (2027-01-11)
+- **Onboarding wallet step:** "Create a wallet", a line "OR", "Connect my wallet". Neither button is highlighted. The Openfort SDK loads only after "Create a wallet" is chosen. Openfort's own wallet screens are never shown.
+- **Recovery text:** the wallet is protected by a passkey on this device and account. Paydeck cannot recover it for you.
+- **Password dialog (Paydeck's own):** minimum 12 characters, a confirm field, and a warning that Paydeck cannot reset the password. It opens automatically only when the browser reports no PRF support or Openfort returns a PRF not supported error. After any other passkey failure the error is shown with a button "Create a wallet with a password instead". It is never automatic then.
+- **Signing unavailable text:** "Paydeck wallet signing is unavailable right now. Try again later." Shown for a 402 or 429 from Openfort. No automatic retry. No password fallback is offered in onboarding in that case.
+- **Deposit** (`/app/deposit`): wallet address, QR, copy address button, no network fee note. A link is on the home page.
+- **Settings, Export key:** runs Openfort's own verification with the recovery method, then shows the key for 60 seconds. The text says the key is shown on this page and is never sent to Paydeck's server.
+- **Settings, Passkey confirmation at Send:** a control to turn on (register a passkey, then confirm it once) and turn off (needs a passkey confirmation). Text states that it protects the Send action in Paydeck, not the key, that it is separate from the wallet recovery passkey, and that if the passkey is lost the owner cannot send from Paydeck or turn it off. Hidden for external wallets and before the migration is applied. In a browser without WebAuthn the button is disabled with a note. In a browser that cannot report the passkey public key, turning it on fails with the message "This browser cannot create a passkey that Paydeck can use."
+- **Replace wallet:** warns that funds stay in the old wallet and must be moved first, for both wallet kinds, and lets the person pick the new wallet type.
+- **At Send with the passkey check on:** the browser asks for the passkey before the wallet signs.
 - Not verified in a browser.
