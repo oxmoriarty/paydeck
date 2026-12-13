@@ -250,3 +250,6 @@ Migration `20261231010000_passkey_send_check.sql`, additive, applied after `2026
 - Audit events `passkey_check_enabled` and `passkey_check_disabled`.
 - Migration `20261231000000` was kept provider neutral. Its Privy mentions were comments and were edited in place because it is unapplied.
 - Tested on PGlite and local PostgreSQL only, not hosted Supabase.
+
+### Passkey check reset
+Migration `20261231020000_passkey_reset.sql`, additive, applied after `20261231010000`. Tables `passkey_reset_email_checks` (15 minute single use proof) and `passkey_reset_requests` (status pending, cancelled, completed or superseded, `completes_at = requested_at + 48 hours` enforced by a check constraint, one pending per account by a unique partial index). Service role only functions: `passkey_reset_record_email_check`, `passkey_reset_request`, `passkey_reset_cancel`, `passkey_reset_complete`, `passkey_reset_due`, `passkey_reset_pending`, `passkey_reset_user`, `passkey_reset_set_notification`. Audit events `passkey_reset_requested`, `passkey_reset_cancelled`, `passkey_reset_completed`, `passkey_reset_superseded`. Completion also writes `passkey_check_disabled`.

@@ -209,3 +209,6 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 - All passkey routes are session only and same origin.
 
 - `POST /api/passkey/confirm`: body is an assertion for a challenge of purpose `enable`. Single use, no side effect. `200 { ok: true }` or the same refusal as other passkey routes. Used right before Export key shows the key.
+
+### Passkey check reset (D-43)
+All need same origin, a session, a verified email, a sign in within 15 minutes (403 `reauth_required`), an embedded wallet and both passkey migrations (else 404 `not_found`). `POST /api/passkey/reset/email-code` sends a code to the registered email (3 per 10 minutes). `POST .../email-verify` body `{ code }` records a 15 minute single use proof. `POST .../request` creates the pending reset: 200 `{ ok, requestId, completesAt, notification: sent|not_configured|failed, message }`, 403 `email_not_verified`, 409 `already_pending|not_enabled`. `POST .../cancel`: 200 or 409 `not_pending`. `POST .../complete`: 200 `{ ok, completed }` only after the wait, else 409 `wait_not_over|not_pending`. `GET .../state`: `{ available, pending: { completesAt, requestedAt } | null, completed }`, and completes a due reset first. The check stays on until completion.
