@@ -227,3 +227,8 @@ The account's preferred currency (stored server side) is the default for new inv
 - **Replace wallet:** warns that funds stay in the old wallet and must be moved first, for both wallet kinds, and lets the person pick the new wallet type.
 - **At Send with the passkey check on:** the browser asks for the passkey before the wallet signs.
 - Not verified in a browser.
+
+## Send with a linked wallet app (fix-send-direct-wallet)
+- On a phone with no injected wallet, tapping Send opens the wallet app the account's verified wallet uses (Phantom, Solflare or Backpack) with no wallet chooser. A short status line says "Opening <wallet>". If the user stays in the wallet app, they switch back and tap Send again.
+- The wallet picker shows only when no wallet is remembered, the remembered wallet is Jupiter Wallet or Trust Wallet, or the browser is a desktop without an extension. If opening the wallet app fails, an error shows with a small "Use a different wallet" link that opens the picker.
+- Desktop with an extension is unchanged.

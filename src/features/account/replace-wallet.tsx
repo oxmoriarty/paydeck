@@ -7,7 +7,8 @@ import { Button, Notice } from "@/components/ui";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { waitForEmbeddedApi, type EmbeddedApi } from "@/features/embedded/bridge";
-import { browserProofStash } from "@/features/wallet/deeplink/start-flow";
+import { browserProofStash, browserStorage } from "@/features/wallet/deeplink/start-flow";
+import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
@@ -77,6 +78,7 @@ export function ReplaceWallet({ userId, walletKind = "external", embeddedEnabled
         const { address, proof } = await signFor(wallet, "wallet-replace-new");
         const res = await postJson("/api/wallet/replace", { newWalletAddress: address, old: oldProof, new: proof, walletName: wallet.name });
         if (!res.ok) throw new Error(res.data.message ?? "Wallet verification failed.");
+        saveRememberedWallet(browserStorage(), { standardName: wallet.name, address, accountId: userId });
         setOldProof(null);
         browserProofStash()?.clear();
         setDone(true);

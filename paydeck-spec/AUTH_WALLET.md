@@ -215,3 +215,10 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 - Not verified with a real Openfort project (see TESTING.md).
 - **Export key:** Reveal step. Key is not requested until Reveal, is removed on Hide, tab switch, unmount and after 30 seconds, and a fresh Paydeck passkey confirmation (`POST /api/passkey/confirm`) runs first when the check is on. Openfort's own Export key screen was evaluated and not used (D-42).
 - **Passkey check reset:** lost passkey, email code to the registered email, request, 48 hour wait, completion turns the check off. Needs a fresh sign in. Cancel any time. Completed by the daily recovery sweep or on the next Settings read. See SECURITY.md and D-43.
+
+## Send opens the linked wallet app (fix-send-direct-wallet)
+- Device memory: `pd_last_wallet` in `localStorage` holds `{ walletId, address, accountId | null }`. Non secret, no expiry because it grants nothing: the wallet still approves every payment and the signer address must equal the verified wallet. A record matches only the same verified address and, when it has one, the same account id. It is saved after wallet sign in, link, replace and a verified deeplink sign in or payment, never for a guest.
+- Server fallback: `wallets.wallet_standard_name` (set at link or replace) is passed to checkout and used when the device has no record. The device record wins.
+- Decision (`chooseSendRoute`): injected wallet first. Else on a phone, a remembered wallet with a deeplink flow (Phantom, Solflare, Backpack) starts that wallet's connect then sign flow from the Send tap. Else the wallet picker. Jupiter Wallet and Trust Wallet have no documented deeplink flow and always get the picker. A failed direct start shows an error and a "Use a different wallet" link.
+- Sessions: not reused. The deeplink session token only works with the dapp keypair that made the connect, and that secret key stays in the 10 minute single use flow record. Its TTL, the single use flow id and the rotation per step are unchanged. Each Send therefore runs connect then sign with a new keypair.
+- Not tested on a real phone or wallet.

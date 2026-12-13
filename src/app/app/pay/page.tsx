@@ -5,7 +5,7 @@ import { PayForm } from "@/features/payments/pay-form";
 import { parseSolanaAddress } from "@/lib/solana/address";
 import { parseTransferRequest } from "@/lib/solana/solana-pay";
 import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
-import { preferredCurrency, recipientGetsDefault, sendAsIsAvailable } from "@/server/account";
+import { preferredCurrency, recipientGetsDefault, sendAsIsAvailable, verifiedWalletName } from "@/server/account";
 import { usdcMint } from "@/server/payments";
 import { usdcLogoUrl } from "@/server/market";
 import { requireAccount } from "@/server/services/page-auth";
@@ -25,7 +25,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay a username or address</h1>
-        <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
+        <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
         <QrScanner authenticated />
       </Card>
     </PageShell>

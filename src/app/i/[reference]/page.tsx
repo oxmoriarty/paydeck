@@ -7,7 +7,7 @@ import { toPublicInvoice } from "@/lib/invoices/types";
 import { usdc } from "@/lib/format/usdc";
 import { invoiceReferenceSchema } from "@/lib/payments/schemas";
 import { invoiceAmountView } from "@/lib/account/currency-display";
-import { preferredCurrency } from "@/server/account";
+import { preferredCurrency, verifiedWalletName } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
 import { usdcLogoUrl } from "@/server/market";
@@ -85,6 +85,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
               minimumUsdcBaseUnits={inv.minimumAcceptableUsdcBaseUnits}
               usdcMint={usdcMint()}
               usdcImageUrl={usdcImageUrl}
+              accountId={user.id}
+              linkedWalletName={await verifiedWalletName(user.id)}
             />
           </>
         ) : (

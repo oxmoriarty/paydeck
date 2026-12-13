@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { browserFlowStore, browserProofStash } from "./start-flow";
+import { browserFlowStore, browserProofStash, browserStorage } from "./start-flow";
+import { saveRememberedWallet } from "../remembered-wallet";
 import { completeSign, MESSAGES, prepareSign, processReturn, type PostJson, type ReturnOutcome } from "./return-handler";
 import { completePayment, completeRefund, preparePayment, prepareRefund, type PostAny } from "./payment-flows";
 
@@ -72,6 +73,8 @@ export function useDeeplinkReturn() {
             const back = outcome.flow.returnPath;
             const tx = outcome.flow.purpose === "pay" ? await preparePayment({ outcome, store, post: postAny, origin }) : await prepareRefund({ outcome, store, post: postAny, origin });
             if (tx.kind !== "ready") return setView({ phase: "message", tone: "error", text: tx.message, next: back });
+            // preparePayment already checked that the server bound the order to this address. For an account that is the verified wallet.
+            if (outcome.flow.purpose === "pay" && outcome.flow.context.guest === false) saveRememberedWallet(browserStorage(), { walletId: outcome.flow.walletId, address: outcome.address });
             return setView({ phase: "ready", walletName: tx.walletName, url: tx.url, summary: tx.summary });
           }
           const prepared = await prepareSign({ outcome, store, post, origin });
@@ -112,6 +115,10 @@ export function useDeeplinkReturn() {
           setView({ phase: "working" });
           const result = await completeSign({ outcome, post, stash });
           if (result.kind === "error") return setView({ phase: "message", tone: "error", text: result.message, next: result.returnPath });
+          // Verified by the server (sign in, link or replace): remember this wallet app for this address on this device.
+          if (outcome.flow.expectedAddress && (outcome.flow.purpose === "login" || outcome.flow.purpose === "link" || outcome.flow.purpose === "replace-new")) {
+            saveRememberedWallet(browserStorage(), { walletId: outcome.flow.walletId, address: outcome.flow.expectedAddress });
+          }
           if (result.notice) return setView({ phase: "done", text: result.notice, next: result.returnPath });
           router.replace(result.returnPath);
           router.refresh();

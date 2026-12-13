@@ -10,7 +10,8 @@ import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { waitForEmbeddedApi } from "@/features/embedded/bridge";
 import { fetchEmbeddedInfo } from "@/features/embedded/info";
 import { classifyEmbeddedError, EmbeddedQuotaError, embeddedErrorMessage } from "@/lib/embedded/errors";
-import { browserFlowStore } from "@/features/wallet/deeplink/start-flow";
+import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
+import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { checkUsername } from "@/lib/validation/username";
 import {
@@ -307,6 +308,7 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
         walletName: wallet.name,
       });
       if (!verified.ok) throw new Error(verified.data.message ?? "Wallet verification failed.");
+      saveRememberedWallet(browserStorage(), { standardName: wallet.name, address });
       onDone();
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "Wallet connection was cancelled or failed. Try again.");

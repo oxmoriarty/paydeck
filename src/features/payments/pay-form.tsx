@@ -30,7 +30,7 @@ type TransferInfo = {
   message: string | null;
 };
 
-export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "convert_usdc", sendAsIsAvailable = false, usdcMint, usdcImageUrl = null }: { initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; sendAsIsAvailable?: boolean; usdcMint: string; usdcImageUrl?: string | null }) {
+export function PayForm({ initialUsername = "", initialTransferUri = "", defaultCurrency = "USD", defaultRecipientGets = "convert_usdc", sendAsIsAvailable = false, accountId, linkedWalletName = null, usdcMint, usdcImageUrl = null }: { accountId?: string; linkedWalletName?: string | null; initialUsername?: string; initialTransferUri?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; sendAsIsAvailable?: boolean; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,6 +158,8 @@ export function PayForm({ initialUsername = "", initialTransferUri = "", default
           defaultCurrency,
           defaultRecipientGets,
           sendAsIsAvailable,
+          accountId,
+          linkedWalletName,
           usdcMint,
           usdcImageUrl,
           transfer: transfer ? { ...transfer.token, amountBaseUnits: transfer.amountBaseUnits, amountText: transfer.amountText, references: transfer.references, memo: transfer.memo } : undefined,

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Send opens the linked wallet app directly (branch fix-send-direct-wallet)
+- Fixed: on a phone browser with no injected wallet, Send showed a "connect wallet" chooser and the user had to tap their wallet again. Send now opens the wallet app the account's verified wallet uses, straight from the Send tap, with no chooser.
+- The device remembers the wallet app (catalog id, verified address, account id when known) in `localStorage` key `pd_last_wallet`. No keys, sessions or signatures are stored. It is saved after wallet sign in, wallet link, wallet replace and a verified deeplink sign in or payment. The server stored wallet name (`wallets.wallet_standard_name`, set when the wallet was linked or replaced) is the fallback, passed to checkout by the pay and invoice pages.
+- Send order: injected wallet (unchanged), else a remembered Phantom, Solflare or Backpack on a phone starts that wallet's deeplink connect then sign flow with a fresh key. Otherwise (nothing remembered, Jupiter Wallet, Trust Wallet, or a desktop without an extension) the wallet picker shows. If the direct start fails, an error and a "Use a different wallet" link show.
+- Session decision: no deeplink session or key is kept beyond the existing 10 minute single use flow record. The protocol needs the dapp secret key to decrypt wallet responses, so every Send does connect then sign. The wallet app opens for each step and the return page still needs one tap to open the signing step (Android needs a user gesture).
+- Verification, payment, Jupiter and eligibility logic are unchanged. The signer must still equal the verified wallet and nothing is resubmitted automatically. Not tested on a real phone or wallet.
+
 ## Unreleased - Send as is is never converted silently (branch fix-send-as-is-gate)
 - Fixed: choosing Send as is for SOL could show a review where the recipient gets USDC. When the server could not confirm Send as is (for example the embedded wallets migration was not applied), the order route quietly built a Jupiter swap to USDC.
 - `POST /api/payments/order` now refuses with 409 `send_as_is_unavailable` and builds nothing. The reason (`migration_missing` or `database_error`) is logged without secrets.

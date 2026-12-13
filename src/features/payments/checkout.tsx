@@ -9,6 +9,9 @@ import { TokenModal } from "@/features/tokens/token-modal";
 import { TokenSelector } from "@/features/tokens/token-selector";
 import { usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
+import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
+import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
+import { isMobileUserAgent, SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { useReviewHistory } from "@/features/payments/use-review-history";
@@ -71,6 +74,10 @@ export type CheckoutConfig = {
   defaultRecipientGets?: RecipientGets;
   /** Whether the server can create Send as is orders. When false the "Recipient gets" control is hidden and Convert to USDC is used. */
   sendAsIsAvailable?: boolean;
+  /** Signed in account id. Binds the remembered wallet on this device to the account. */
+  accountId?: string;
+  /** Wallet Standard name the server stored for the verified wallet (for example "Solflare"). Not a secret. */
+  linkedWalletName?: string | null;
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
   /** Replaces the summary while Send as is is the chosen mode. */
@@ -130,6 +137,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const portfolio = usePortfolio(currency);
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [needWallet, setNeedWallet] = useState(false);
+  // The direct wallet app attempt failed, so a small link offers the wallet picker.
+  const [directFailed, setDirectFailed] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState<"quote" | "sign" | null>(null);
   const [error, setError] = useState("");
   const [sessionEnded, setSessionEnded] = useState(false);
@@ -357,6 +367,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     if (!order?.transaction || !order.requestId) return;
     setError("");
     setNeedWallet(false);
+    setDirectFailed(false);
     setBusy("sign");
     try {
       // A signed in account whose wallet is a Paydeck wallet (Openfort) signs inside Paydeck, sign-only. Everyone else, including
@@ -374,6 +385,36 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         }
       } else {
         if (!connected.current) {
+          // Signed in. An injected wallet is used as before. With none (a phone browser), the wallet app this device used for the
+          // verified wallet is opened directly by this tap, with no chooser. Anything else shows the picker.
+          const injected = listPayingWallets();
+          const storage = browserStorage();
+          const rememberedId = resolveRememberedWalletId(readRememberedWalletId(storage, order.payerWallet, config.accountId ?? null), config.linkedWalletName);
+          const route = chooseSendRoute({ injectedWalletCount: injected.length, rememberedWalletId: rememberedId, mobile: isMobileUserAgent(navigator.userAgent) });
+          if (route.kind === "picker") {
+            setNeedWallet(true);
+            return;
+          }
+          if (route.kind === "deeplink") {
+            const store = browserFlowStore();
+            if (!deeplink || !store) {
+              setError("Could not open your wallet app from here.");
+              setDirectFailed(true);
+              return;
+            }
+            try {
+              // A new flow with a fresh key: connect, then sign. Nothing is resubmitted and no earlier session is reused.
+              const url = startDeeplinkFlow({ store, walletId: route.walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, context: deeplink.context, origin: window.location.origin });
+              saveRememberedWallet(storage, { walletId: route.walletId, address: order.payerWallet, accountId: config.accountId ?? null });
+              setOpening(SUPPORTED_WALLETS.find((w) => w.id === route.walletId)?.displayName ?? "your wallet");
+              // Inside the Send tap: Android does not reliably open app links from non-gesture navigation.
+              window.location.assign(url);
+            } catch {
+              setError("Could not open your wallet app from here.");
+              setDirectFailed(true);
+            }
+            return;
+          }
           // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
           connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
           if (!connected.current) {
@@ -429,6 +470,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     executeKey.current = "";
     setError("");
     setNeedWallet(false);
+    setDirectFailed(false);
+    setOpening(null);
     setOrder(null);
     setPayment(null);
   });
@@ -649,13 +692,19 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           {needWallet ? (
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <Button variant="secondary" disabled={busy !== null} onClick={goBack}>
                 Back
               </Button>
               <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
                 Send
               </Button>
+              {opening && <p className="text-sm text-muted" role="status">Opening {opening}. If you stay in the wallet app, switch back to your browser and tap Send again.</p>}
+              {directFailed && (
+                <button type="button" className="min-h-11 text-sm text-accent underline" onClick={() => { setError(""); setDirectFailed(false); setNeedWallet(true); }}>
+                  Use a different wallet
+                </button>
+              )}
             </div>
           )}
         </div>

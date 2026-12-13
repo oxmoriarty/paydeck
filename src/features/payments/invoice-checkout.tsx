@@ -12,7 +12,11 @@ export function AccountInvoiceCheckout({
   minimumUsdcBaseUnits,
   usdcMint,
   usdcImageUrl = null,
+  accountId,
+  linkedWalletName = null,
 }: {
+  accountId?: string;
+  linkedWalletName?: string | null;
   reference: string;
   usdcMint: string;
   usdcImageUrl?: string | null;
@@ -25,6 +29,8 @@ export function AccountInvoiceCheckout({
         orderUrl: "/api/payments/order",
         target: { invoiceReference: reference },
         guest: false,
+        accountId,
+        linkedWalletName,
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
         usdcMint,

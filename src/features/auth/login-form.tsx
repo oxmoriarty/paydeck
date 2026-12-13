@@ -6,7 +6,8 @@ import { Wallet } from "lucide-react";
 import { Button, Card, Field, Notice } from "@/components/ui";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
-import { browserFlowStore } from "@/features/wallet/deeplink/start-flow";
+import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
+import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listWallets, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
@@ -67,6 +68,8 @@ export function LoginForm({ linkError, returnTo = "/app" }: { linkError?: boolea
         signature,
       });
       if (!verified.ok) return setError("This wallet is not linked to an account, or verification failed.");
+      // Remember on this device which wallet app this verified wallet uses, so Send can open it directly.
+      saveRememberedWallet(browserStorage(), { standardName: wallet.name, address });
       // A new session starts clean: no order, quote or unsigned transaction from before login is kept.
       browserFlowStore()?.clearAll();
       router.replace(returnTo);
