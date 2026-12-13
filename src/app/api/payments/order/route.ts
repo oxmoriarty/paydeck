@@ -3,7 +3,8 @@ import { serverEnv } from "@/lib/env";
 import { orderRequestSchema } from "@/lib/payments/schemas";
 import { createTargetOrder, type OrderTarget } from "@/lib/payments/targets";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
-import { sendAsIsAvailable } from "@/server/account";
+import { sendAsIsAvailable, verifiedWalletName } from "@/server/account";
+import { parseOrderWallet, routingWalletFor } from "@/lib/payments/route-wallet";
 import { gateRecipientGets } from "@/lib/payments/recipient-gets-gate";
 import { PaymentsNotConfigured, walletForUser } from "@/server/payments";
 import { targetDeps } from "@/server/invoices";
@@ -39,6 +40,8 @@ export async function POST(request: Request) {
   try {
     const gate = await gateRecipientGets(d.recipientGets, () => sendAsIsAvailable(user.id));
     if (!gate.ok) return json({ error: "send_as_is_unavailable", message: "Send as is isn't available right now. Choose Convert to USDC or try again later." }, 409);
+    // Routing hint only (D-48, D-49): the wallet the client named, else the wallet app the account was linked with.
+    const signingWallet = parseOrderWallet(d.signingWallet) ?? routingWalletFor(null, await verifiedWalletName(user.id));
     const result = await createTargetOrder(targetDeps(), {
       payer: { userId: payer.userId, wallet: payer.wallet },
       target,
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
       inputAmountBaseUnits: d.inputAmountBaseUnits === undefined ? undefined : BigInt(d.inputAmountBaseUnits),
       recipientGets: gate.recipientGets,
       extras: d.references?.length || d.memo ? { references: d.references, memo: d.memo } : undefined,
-      signingWallet: d.signingWallet,
+      signingWallet: signingWallet ?? undefined,
       idempotencyKey: d.idempotencyKey,
     });
     if (!result.ok) return json({ error: result.error, message: result.message, reasons: "reasons" in result ? result.reasons : undefined, detail: "detail" in result ? result.detail : undefined }, result.status);

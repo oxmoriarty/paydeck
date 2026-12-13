@@ -30,7 +30,7 @@ describe("order route without the migration", () => {
     vi.doMock("@/server/services/rate-limit-store", () => ({ rateLimitStore: () => ({ hit: async () => true }) }));
     vi.doMock("@/lib/security/rate-limit", () => ({ checkRateLimits: async () => true, POLICIES: { paymentOrder: {} } }));
     vi.doMock("@/server/invoices", () => ({ targetDeps: () => ({}) }));
-    vi.doMock("@/server/account", () => ({ sendAsIsAvailable: async () => state.available }));
+    vi.doMock("@/server/account", () => ({ sendAsIsAvailable: async () => state.available, verifiedWalletName: async () => null }));
     vi.doMock("@/server/payments", () => ({
       PaymentsNotConfigured: class extends Error {},
       walletForUser: async () => ({ userId: "u1", wallet: "W" }),

@@ -10,14 +10,15 @@ import { TokenSelector } from "@/features/tokens/token-selector";
 import { PORTFOLIO_ERROR_TEXT, usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
-import { chooseSendRoute, parseRememberedWallet, readRememberedWalletId, REMEMBERED_WALLET_KEY, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
-import { isMobileUserAgent, SUPPORTED_WALLETS, type SupportedWalletId } from "@/features/wallet/supported-wallets";
-import { embeddedSigningContext, injectedSigningContext, orderWalletId, type SigningContext } from "@/features/wallet/signing-context";
+import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
+import { findSupportedWallet, isMobileUserAgent, SUPPORTED_WALLETS, type SupportedWalletId } from "@/features/wallet/supported-wallets";
+import { embeddedSigningContext, injectedSigningContext, type SigningContext } from "@/features/wallet/signing-context";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { useReviewHistory } from "@/features/payments/use-review-history";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
+import { decideSigningWallet, needsPhantomRequote, REQUOTE_NOTICE, signerWalletIdForSend } from "@/features/wallet/review-wallet";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import { WRAPPED_SOL_MINT } from "@/lib/solana/ata";
@@ -49,16 +50,6 @@ type OrderPayload = {
   payerWallet: string;
 };
 
-/** The device record without the address check: the address is not known before the order. Only a routing hint (D-48). */
-function localRememberedWalletId(accountId: string | null): SupportedWalletId | null {
-  try {
-    const rec = parseRememberedWallet(browserStorage()?.getItem(REMEMBERED_WALLET_KEY) ?? null);
-    return rec && (rec.accountId === null || accountId === null || rec.accountId === accountId) ? rec.walletId : null;
-  } catch {
-    return null;
-  }
-}
-
 export type CheckoutConfig = {
   /** Endpoint that creates the order. */
   orderUrl: string;
@@ -87,6 +78,8 @@ export type CheckoutConfig = {
   sendAsIsAvailable?: boolean;
   /** Signed in account id. Binds the remembered wallet on this device to the account. */
   accountId?: string;
+  /** The account's verified wallet address (public). Used to see which installed wallet already has it authorized, without a popup (D-49). */
+  verifiedWallet?: string;
   /** Wallet Standard name the server stored for the verified wallet (for example "Solflare"). Not a secret. */
   linkedWalletName?: string | null;
   /** Short label for what is being paid, shown above the form. */
@@ -157,6 +150,10 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [order, setOrder] = useState<OrderPayload | null>(null);
   const [payment, setPayment] = useState<PaymentView | null>(null);
   const connected = useRef<Connected | null>(null);
+  // The wallet chosen at Review (D-49), and whether this order is already the fresh one made for that wallet.
+  const reviewedWallet = useRef<SupportedWalletId | null>(null);
+  const requoted = useRef(false);
+  const [notice, setNotice] = useState("");
   const executeKey = useRef<string>("");
   const polling = useRef(false);
   const [here, setHere] = useState<string | null>(null);
@@ -300,11 +297,17 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         }
       : undefined;
 
-  async function getQuote() {
+  // `requoteFor`: Send found that this wallet cannot sign the order's JupiterZ route. The old order stays unused (Send is disabled
+  // while this runs and it is dropped on failure), and a fresh order without JupiterZ replaces it on success (D-49).
+  async function getQuote(requoteFor?: SupportedWalletId) {
     setError("");
     setNeedWallet(false);
-    setOrder(null);
-    setPayment(null);
+    setNotice("");
+    if (!requoteFor) {
+      setOrder(null);
+      setPayment(null);
+      requoted.current = false;
+    }
     if (!locked && (!token || token.decimals === null)) return setError("Choose a token first.");
     // Invoice: the server calculates the input. Nothing is sent. Normal Pay: the amount is computed from the entered value.
     // A transfer request: the exact requested token amount.
@@ -325,14 +328,24 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         connected.current = signer;
         guestPayer = signer.account.address;
       }
-      // The wallet this device will sign with, so the server can choose the route set (D-48). Signed in swaps only.
-      const signingWallet = config.guest
-        ? undefined
-        : orderWalletId({
-            embedded: await usesEmbeddedSigner({ guest: false }),
+      // The wallet that will sign, found without any popup, so the server can choose the route set (D-48, D-49). Signed in only.
+      // Nothing from the client means the server uses the wallet app the account was linked with.
+      let signingWallet: SupportedWalletId | "embedded" | undefined;
+      if (!config.guest) {
+        if (requoteFor) signingWallet = requoteFor;
+        else if (await usesEmbeddedSigner({ guest: false })) signingWallet = "embedded";
+        else if (config.verifiedWallet) {
+          const storage = browserStorage();
+          const decision = decideSigningWallet({
             injected: listPayingWallets(),
-            rememberedId: resolveRememberedWalletId(localRememberedWalletId(config.accountId ?? null), config.linkedWalletName),
+            address: config.verifiedWallet,
+            rememberedId: readRememberedWalletId(storage, config.verifiedWallet, config.accountId ?? null),
           });
+          reviewedWallet.current = decision.id;
+          if (decision.id && decision.source === "authorized") saveRememberedWallet(storage, { walletId: decision.id, address: config.verifiedWallet, accountId: config.accountId ?? null });
+          signingWallet = decision.id ?? undefined;
+        }
+      }
       const res = await postJson(config.orderUrl, {
         ...config.target,
         ...(signingWallet ? { signingWallet } : {}),
@@ -358,7 +371,18 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       executeKey.current = crypto.randomUUID();
       setOrder(data);
       setPayment(data.payment);
+      if (requoteFor) {
+        reviewedWallet.current = requoteFor;
+        requoted.current = true;
+        setNotice(REQUOTE_NOTICE);
+      }
     } catch (e) {
+      if (requoteFor) {
+        // The old order is never reused, even when the fresh quote fails.
+        executeKey.current = "";
+        setOrder(null);
+        setPayment(null);
+      }
       setError(e instanceof Error && e.message ? e.message : "Could not get a quote.");
     } finally {
       setBusy(null);
@@ -386,6 +410,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   async function signAndPay() {
     if (!order?.transaction || !order.requestId) return;
     setError("");
+    setNotice("");
     setNeedWallet(false);
     setDirectFailed(false);
     setBusy("sign");
@@ -406,6 +431,17 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           throw new Error(embeddedErrorMessage(e, "Signing was cancelled or failed."));
         }
       } else {
+        // Before any wallet opens (extension, wallet app link or connect): Phantom cannot sign a JupiterZ order. Request a fresh order
+        // without JupiterZ and wait for the next Send. The wallet is not called and nothing is signed or submitted (D-49).
+        if (!config.guest && !connected.current) {
+          const rememberedNow = resolveRememberedWalletId(readRememberedWalletId(browserStorage(), order.payerWallet, config.accountId ?? null), config.linkedWalletName);
+          const walletId = signerWalletIdForSend({ reviewedId: reviewedWallet.current, injected: listPayingWallets(), address: order.payerWallet, rememberedId: rememberedNow });
+          if (needsPhantomRequote({ walletId, router: order.quote?.router, alreadyRequoted: requoted.current })) {
+            setBusy(null);
+            await getQuote("phantom");
+            return;
+          }
+        }
         if (!connected.current) {
           // Signed in. An injected wallet is used as before. With none (a phone browser), the wallet app this device used for the
           // verified wallet is opened directly by this tap, with no chooser. Anything else shows the picker.
@@ -447,6 +483,13 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         if (connected.current.account.address !== order.payerWallet) {
           connected.current = null;
           throw new Error(WRONG_WALLET_MESSAGE);
+        }
+        // The signer was only known after connecting (several wallets, nothing remembered), or was connected earlier. Same rule, still before signing.
+        if (!config.guest && needsPhantomRequote({ walletId: findSupportedWallet(connected.current.wallet.name)?.id ?? null, router: order.quote?.router, alreadyRequoted: requoted.current })) {
+          connected.current = null;
+          setBusy(null);
+          await getQuote("phantom");
+          return;
         }
         signing = injectedSigningContext(connected.current.wallet, navigator.userAgent);
         signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
@@ -493,6 +536,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const goBack = useReviewHistory(reviewing, () => {
     executeKey.current = "";
     setError("");
+    setNotice("");
     setNeedWallet(false);
     setDirectFailed(false);
     setOpening(null);
@@ -726,6 +770,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
             <div className="flex flex-wrap items-center gap-3">
+              {notice && <Notice tone="info">{notice}</Notice>}
               <Button variant="secondary" disabled={busy !== null} onClick={goBack}>
                 Back
               </Button>

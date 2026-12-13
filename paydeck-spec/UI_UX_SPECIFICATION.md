@@ -232,3 +232,6 @@ The account's preferred currency (stored server side) is the default for new inv
 - On a phone with no injected wallet, tapping Send opens the wallet app the account's verified wallet uses (Phantom, Solflare or Backpack) with no wallet chooser. A short status line says "Opening <wallet>". If the user stays in the wallet app, they switch back and tap Send again.
 - The wallet picker shows only when no wallet is remembered, the remembered wallet is Jupiter Wallet or Trust Wallet, or the browser is a desktop without an extension. If opening the wallet app fails, an error shows with a small "Use a different wallet" link that opens the picker.
 - Desktop with an extension is unchanged.
+
+## Wallet detected at Review, quote updated at Send (D-49)
+- Review payment finds the signing wallet without a wallet popup. At Send, if the wallet is Phantom and the quote used a route Phantom cannot sign, the wallet does not open. The review is replaced with a fresh quote and the info notice "The quote was updated for your wallet. Review it and press Send." is shown above the Back and Send buttons. The payer presses Send again. The notice clears on the next Send or when leaving review.

@@ -14,9 +14,11 @@ export function AccountInvoiceCheckout({
   usdcImageUrl = null,
   accountId,
   linkedWalletName = null,
+  verifiedWallet,
 }: {
   accountId?: string;
   linkedWalletName?: string | null;
+  verifiedWallet?: string;
   reference: string;
   usdcMint: string;
   usdcImageUrl?: string | null;
@@ -31,6 +33,7 @@ export function AccountInvoiceCheckout({
         guest: false,
         accountId,
         linkedWalletName,
+        verifiedWallet,
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
         usdcMint,

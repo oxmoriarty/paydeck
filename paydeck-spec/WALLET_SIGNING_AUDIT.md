@@ -107,3 +107,6 @@ No real wallet, device or browser was exercised. Behavior of Solflare, Backpack,
 
 ## 8. Phantom skips JupiterZ from the start (D-48)
 - Finding: with D-45 alone the first Phantom Convert could be routed to JupiterZ, refused after signing, and only then re-routed. The `signingWallet` hint (catalog id, untrusted) lets the server request Phantom orders with `excludeRouters=jupiterz` up front. The post-failure exclusion remains as a fallback. No check, tolerance or verification changed. Not live tested.
+
+## 9. Wallet detection at Review and a Send check (D-49)
+- Finding: D-48 left a case (several extensions, none remembered) where Phantom could still get a JupiterZ order. Review now detects the wallet from already authorized accounts (no popup), the server falls back to the linked wallet name, and Send refuses to open Phantom for a `jupiterz` order. It requests a fresh order instead and waits for a second Send. No signing check, message comparison or tolerance changed. The signer address must still equal the verified wallet. Not live tested.

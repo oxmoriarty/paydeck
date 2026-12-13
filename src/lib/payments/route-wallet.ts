@@ -1,4 +1,4 @@
-import { SUPPORTED_WALLETS } from "../../features/wallet/supported-wallets";
+import { findSupportedWallet, SUPPORTED_WALLETS } from "../../features/wallet/supported-wallets";
 
 /**
  * The wallet the payer says it will sign with, sent with a Jupiter order request (D-48). Untrusted: it is only used to
@@ -17,4 +17,15 @@ export function parseOrderWallet(value: unknown): OrderWalletId | null {
 /** Only Phantom is skipped from the start. Every other wallet keeps all routes. */
 export function excludesJupiterzFor(wallet: OrderWalletId | null): boolean {
   return wallet === "phantom";
+}
+
+/**
+ * The wallet used as the routing hint for an order. The wallet the client sent wins when it is valid. Otherwise the wallet app
+ * the account was linked with (the Wallet Standard name the server stored, mapped to a catalog id) is used. Both are only hints
+ * that can narrow the route set (D-49), never a trust decision. An unknown or missing linked name gives null (all routes).
+ */
+export function routingWalletFor(requested: unknown, linkedWalletName: string | null | undefined): OrderWalletId | null {
+  const sent = parseOrderWallet(requested);
+  if (sent) return sent;
+  return linkedWalletName ? (findSupportedWallet(linkedWalletName)?.id ?? null) : null;
 }

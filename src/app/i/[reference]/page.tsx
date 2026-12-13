@@ -11,7 +11,7 @@ import { preferredCurrency, verifiedWalletName } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
 import { usdcLogoUrl } from "@/server/market";
-import { usdcMint } from "@/server/payments";
+import { usdcMint, walletForUser } from "@/server/payments";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Invoice", robots: { index: false } };
@@ -87,6 +87,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
               usdcImageUrl={usdcImageUrl}
               accountId={user.id}
               linkedWalletName={await verifiedWalletName(user.id)}
+              verifiedWallet={(await walletForUser(user.id))?.wallet}
             />
           </>
         ) : (

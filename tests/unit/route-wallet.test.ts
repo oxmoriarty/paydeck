@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { excludesJupiterzFor, parseOrderWallet } from "@/lib/payments/route-wallet";
-import { orderWalletId } from "@/features/wallet/signing-context";
+import { readFileSync } from "node:fs";
+import { excludesJupiterzFor, parseOrderWallet, routingWalletFor } from "@/lib/payments/route-wallet";
 import { orderRequestSchema } from "@/lib/payments/schemas";
 
 const base = { inputMint: "So11111111111111111111111111111111111111112", recipientReference: `rcp_${"a".repeat(24)}.${"b".repeat(24)}`, inputAmountBaseUnits: "100", idempotencyKey: "idem-key-12345" };
@@ -25,17 +25,27 @@ describe("order request schema", () => {
   });
 });
 
-describe("orderWalletId (client)", () => {
-  const w = (name: string) => ({ name });
-  it("embedded wins", () => expect(orderWalletId({ embedded: true, injected: [w("Phantom")], rememberedId: null })).toBe("embedded"));
-  it("one injected catalog wallet", () => expect(orderWalletId({ embedded: false, injected: [w("Phantom")], rememberedId: null })).toBe("phantom"));
-  it("an unlisted injected wallet is left out", () => expect(orderWalletId({ embedded: false, injected: [w("Other")], rememberedId: null })).toBeUndefined());
-  it("several injected wallets use the remembered one, else none", () => {
-    expect(orderWalletId({ embedded: false, injected: [w("Phantom"), w("Solflare")], rememberedId: "solflare" })).toBe("solflare");
-    expect(orderWalletId({ embedded: false, injected: [w("Phantom"), w("Solflare")], rememberedId: null })).toBeUndefined();
+describe("routingWalletFor (server fallback, D-49)", () => {
+  it("a valid wallet from the client wins over the linked name", () => {
+    expect(routingWalletFor("solflare", "Phantom")).toBe("solflare");
+    expect(routingWalletFor("embedded", "Phantom")).toBe("embedded");
   });
-  it("no injected wallet uses the remembered wallet (deeplink)", () => {
-    expect(orderWalletId({ embedded: false, injected: [], rememberedId: "phantom" })).toBe("phantom");
-    expect(orderWalletId({ embedded: false, injected: [], rememberedId: null })).toBeUndefined();
+  it("without a valid client wallet the linked wallet name is mapped to a catalog id", () => {
+    expect(routingWalletFor(undefined, "Phantom")).toBe("phantom");
+    expect(routingWalletFor("junk", "Solflare")).toBe("solflare");
+    expect(routingWalletFor(null, "Backpack")).toBe("backpack");
+  });
+  it("an unknown, look-alike or missing linked name gives no hint (all routes)", () => {
+    for (const n of ["phantom", "PHANTOM", "Phantom Wallet", "Paydeck wallet", "", null, undefined]) expect(routingWalletFor(undefined, n)).toBeNull();
+  });
+  it("only narrows: the hint can exclude jupiterz for Phantom and nothing else", () => {
+    expect(excludesJupiterzFor(routingWalletFor(undefined, "Phantom"))).toBe(true);
+    expect(excludesJupiterzFor(routingWalletFor(undefined, "Solflare"))).toBe(false);
+    expect(excludesJupiterzFor(routingWalletFor(undefined, null))).toBe(false);
+  });
+  it("the order route applies it with the account's linked name and passes only the hint on", () => {
+    const src = readFileSync("src/app/api/payments/order/route.ts", "utf8");
+    expect(src).toContain("routingWalletFor(null, await verifiedWalletName(user.id))");
+    expect(src).toContain("signingWallet: signingWallet ?? undefined");
   });
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Detect the signing wallet at Review, re-quote at Send for Phantom (branch phantom-route-detect, D-49)
+- Review payment now checks, with no popup, which installed wallet already has the account's verified address authorized (the Wallet Standard accounts list only, no connect call). Exactly one match is the signing wallet: it is sent as `signingWallet` and used again at Send. With none or several, the remembered wallet for that address is used, otherwise nothing is sent.
+- The order route falls back to the wallet app the account was linked with (`wallets.wallet_standard_name` mapped to a catalog id) when the request has no valid `signingWallet`. Same untrusted, narrowing-only use as D-48. Embedded stays embedded.
+- Send checks before any wallet opens (extension connect, deeplink navigation, or signing). If the signer is Phantom and the order's router is `jupiterz`, the wallet is not called. A fresh order with `signingWallet=phantom` replaces the old one (never reused), and the notice "The quote was updated for your wallet. Review it and press Send." is shown. The payer presses Send again. Nothing is signed or submitted automatically, and a fresh order is re-quoted at most once per Review.
+- New `verifiedWallet` (public address) config on checkout. The 10 minute post-failure fallback stays.
+- Unchanged: verification, message comparison, settlement, tolerance, eligibility, provider boundaries.
+- Not tested with a real browser, extension or Phantom wallet.
+
 ## Unreleased - Skip JupiterZ for Phantom from the start (branch phantom-skip-jupiterz, D-48)
 - Convert to USDC, authenticated invoice swaps and the deeplink return flow now send the wallet id (catalog id or `embedded`) with the order request. For Phantom the server requests the order with `excludeRouters=jupiterz`, so the first Convert is no longer routed to a JupiterZ order that Phantom's added Lighthouse instructions would break. metis, dflow and okx stay eligible.
 - The value is untrusted and can only remove one router for the payer's own order. Unknown or missing values keep all routes. The 10 minute post-failure exclusion stays as a fallback for any wallet.

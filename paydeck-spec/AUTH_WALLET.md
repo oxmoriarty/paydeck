@@ -276,3 +276,5 @@ Paydeck accepts these wallet changes on payments: read-only Lighthouse instructi
 
 ## Wallet id sent with Jupiter orders (D-48)
 - Convert to USDC, authenticated invoice swaps and the deeplink return flow send the catalog id of the wallet that will sign (injected Wallet Standard wallet, remembered wallet for deeplinks, or `embedded`). The server uses it only to request Phantom orders without the JupiterZ router. It is untrusted, never used for authentication or any check, and an unknown value is ignored. Guest checkout (USDC direct transfer) sends none. With several injected wallets and none remembered, none is sent.
+
+Update (D-49): Review detects the signing wallet from already authorized accounts (no popup), the remembered wallet, then the server's linked wallet name. See DECISIONS.md D-49.
