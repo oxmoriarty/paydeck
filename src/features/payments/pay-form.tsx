@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
 import { Checkout } from "./checkout";
 
+import type { RecipientGets } from "@/lib/account/preferences";
 import { parseSolanaAddress } from "@/lib/solana/address";
 
 type Recipient = {
@@ -19,7 +20,7 @@ type Recipient = {
 export const ADDRESS_WARNING = "Transfers to an address can't be reversed. Check it carefully.";
 
 /** Pay by username or wallet address: look the recipient up (server issued reference), then check out. */
-export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMint, usdcImageUrl = null }: { initialUsername?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; usdcMint: string; usdcImageUrl?: string | null }) {
+export function PayForm({ initialUsername = "", defaultCurrency = "USD", defaultRecipientGets = "send_as_is", usdcMint, usdcImageUrl = null }: { initialUsername?: string; defaultCurrency?: "NGN" | "USD" | "EUR"; defaultRecipientGets?: RecipientGets; usdcMint: string; usdcImageUrl?: string | null }) {
   const [username, setUsername] = useState(initialUsername);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [busy, setBusy] = useState(false);
@@ -110,9 +111,10 @@ export function PayForm({ initialUsername = "", defaultCurrency = "USD", usdcMin
           backHref: "/app/pay",
           fiatEntry: true,
           defaultCurrency,
+          defaultRecipientGets,
           usdcMint,
           usdcImageUrl,
-          summary: recipient.address ? "The recipient receives USDC at this address." : "The recipient receives USDC in their own wallet.",
+          summary: recipient.address ? "Paid straight to this address. Paying in USDC sends USDC." : "Paid straight to their own wallet. Paying in USDC sends USDC.",
         }}
       />
     </div>

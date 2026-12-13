@@ -48,6 +48,9 @@ export async function createRefund(
     return fail(409, "not_refundable", "Only a confirmed, verified payment can be refunded.");
   }
 
+  // A Send as is payment delivered another token. Refunds are USDC transfers, so they are not offered for it.
+  if (payment.output_mint !== config.usdcMint) return fail(409, "not_refundable", "Only a USDC payment can be refunded here.");
+
   let amount: bigint;
   if (input.amountBaseUnits === "full") {
     const summary = await refunds.forPayment(input.paymentReference);

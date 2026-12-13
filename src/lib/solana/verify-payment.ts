@@ -1,4 +1,5 @@
 import { deriveAta, WRAPPED_SOL_MINT } from "./ata";
+import { TOKEN_2022_PROGRAM } from "./mint-policy";
 import type { ParsedTx, SolanaRpc } from "./rpc";
 import { analyzePayerSide, DEFAULT_TOKEN_ACCOUNT_RENT, type EvidenceInsufficient, type EvidenceMismatch, type PayerEvidence } from "./tx-evidence";
 
@@ -19,7 +20,17 @@ export interface VerificationExpectation {
   ownedAccountRentLamports?: bigint;
   /** Blockhash of the order transaction, binds the on-chain transaction to this order. */
   recentBlockhash: string | null;
+  /**
+   * Send as is (a direct transfer of the exact token, no swap). `usdcMint` and `usdcTokenProgram` then name the token and its
+   * program, `inputMint` the same token and `inputAmountBaseUnits` the most the payer may be debited (amount plus token fee).
+   * `receivedBaseUnits` is what must reach the recipient. With `exactReceived` it must match exactly. A transfer fee token
+   * (`exactReceived` false) may deliver more than planned when the fee turned out lower, never less.
+   */
+  sendAsIs?: { native: boolean; receivedBaseUnits: bigint; exactReceived: boolean };
 }
+
+/** Upper bound for the rent of a recipient Token-2022 account (ImmutableOwner and TransferFeeAmount extensions, 182 bytes). */
+export const MAX_TOKEN_2022_ATA_RENT = 2_157_600n;
 
 export type MismatchReason =
   | "signature_mismatch"
@@ -28,6 +39,9 @@ export type MismatchReason =
   | "destination_missing"
   | "wrong_destination_account"
   | "no_usdc_received"
+  /** Send as is only. */
+  | "no_amount_received"
+  | "amount_mismatch"
   | EvidenceMismatch;
 
 export type VerificationResult =
@@ -88,6 +102,8 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
   // otherwise read as a zero starting balance and credit the recipient's whole balance as received.
   if (!tx.meta.preTokenBalances || !tx.meta.postTokenBalances) return { kind: "insufficient_evidence", reason: "missing_balances" };
 
+  if (exp.sendAsIs?.native) return analyzeNativeTransfer(tx, exp, exp.sendAsIs.receivedBaseUnits);
+
   const ata = await deriveAta(exp.recipientWallet, exp.usdcTokenProgram, exp.usdcMint);
   const ataIndex = keys.findIndex((k) => k.pubkey === ata);
   if (ataIndex < 0) return { kind: "mismatch", reason: "wrong_destination_account" };
@@ -102,7 +118,10 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
   }
   const before = balance(tx.meta.preTokenBalances, ataIndex) ?? 0n;
   const received = BigInt(post.uiTokenAmount.amount) - before;
-  if (received <= 0n) return { kind: "mismatch", reason: "no_usdc_received" };
+  if (received <= 0n) return { kind: "mismatch", reason: exp.sendAsIs ? "no_amount_received" : "no_usdc_received" };
+  if (exp.sendAsIs && (exp.sendAsIs.exactReceived ? received !== exp.sendAsIs.receivedBaseUnits : received < exp.sendAsIs.receivedBaseUnits)) {
+    return { kind: "mismatch", reason: "amount_mismatch" };
+  }
 
   const payerSide = analyzePayerSide(tx, {
     payer: exp.payerWallet,
@@ -110,7 +129,7 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
     inputMint: exp.inputMint,
     wrappedSolMint: WRAPPED_SOL_MINT,
     authorizedInput: exp.inputAmountBaseUnits,
-    maxAtaRentLamports: exp.maxAtaRentLamports ?? DEFAULT_TOKEN_ACCOUNT_RENT,
+    maxAtaRentLamports: exp.maxAtaRentLamports ?? (exp.sendAsIs && exp.usdcTokenProgram === TOKEN_2022_PROGRAM ? MAX_TOKEN_2022_ATA_RENT : DEFAULT_TOKEN_ACCOUNT_RENT),
     ownedAccountRentLamports: exp.ownedAccountRentLamports ?? DEFAULT_TOKEN_ACCOUNT_RENT,
   });
   if (payerSide.kind === "mismatch") return { kind: "mismatch", reason: payerSide.reason };
@@ -120,6 +139,50 @@ export async function analyzeFinalizedTransaction(tx: ParsedTx, exp: Verificatio
     actualUsdcBaseUnits: received,
     inputSpentBaseUnits: payerSide.evidence.swapInputBaseUnits,
     evidence: toEvidence(payerSide.evidence, exp, ata, received),
+  };
+}
+
+/**
+ * Send as is with native SOL: the recipient wallet's balance must grow by exactly the ordered lamports, and the payer must
+ * lose exactly those lamports plus the network fee, with no token leaving the payer. Everything comes from chain balances.
+ */
+function analyzeNativeTransfer(tx: ParsedTx, exp: VerificationExpectation, expected: bigint): VerificationResult {
+  const meta = tx.meta;
+  if (!meta) return { kind: "insufficient_evidence", reason: "missing_balances" };
+  const keys = tx.transaction.message.accountKeys;
+  const payerIdx = keys.findIndex((k) => k.pubkey === exp.payerWallet);
+  const recipientIdx = keys.findIndex((k) => k.pubkey === exp.recipientWallet);
+  if (recipientIdx < 0) return { kind: "mismatch", reason: "destination_missing" };
+  const [preP, postP, preR, postR] = [meta.preBalances[payerIdx], meta.postBalances[payerIdx], meta.preBalances[recipientIdx], meta.postBalances[recipientIdx]];
+  if (payerIdx < 0 || preP === undefined || postP === undefined || preR === undefined || postR === undefined) return { kind: "insufficient_evidence", reason: "missing_balances" };
+  const received = BigInt(postR) - BigInt(preR);
+  if (received <= 0n) return { kind: "mismatch", reason: "no_amount_received" };
+  if (received !== expected) return { kind: "mismatch", reason: "amount_mismatch" };
+  const feePayer = keys[0]?.pubkey === exp.payerWallet;
+  if (feePayer && meta.fee === undefined) return { kind: "insufficient_evidence", reason: "missing_fee" };
+  const fee = feePayer ? BigInt(meta.fee ?? 0) : 0n;
+  const net = BigInt(preP) - BigInt(postP);
+  if (net !== fee + received) return { kind: "mismatch", reason: "unexplained_sol_debit" };
+  for (const b of meta.preTokenBalances ?? []) {
+    if (b.owner !== exp.payerWallet) continue;
+    const after = (meta.postTokenBalances ?? []).filter((x) => x.owner === exp.payerWallet && x.mint === b.mint).reduce((a, x) => a + BigInt(x.uiTokenAmount.amount), 0n);
+    const before = (meta.preTokenBalances ?? []).filter((x) => x.owner === exp.payerWallet && x.mint === b.mint).reduce((a, x) => a + BigInt(x.uiTokenAmount.amount), 0n);
+    if (after < before) return { kind: "mismatch", reason: "unrelated_token_debit" };
+  }
+  return {
+    kind: "verified",
+    actualUsdcBaseUnits: received,
+    inputSpentBaseUnits: received,
+    evidence: {
+      usdcMint: exp.usdcMint,
+      recipientUsdcAccount: exp.recipientWallet,
+      usdcReceived: received.toString(),
+      swapInput: received.toString(),
+      feeLamports: fee.toString(),
+      ataRentLamports: "0",
+      ownedAccountRentLamports: "0",
+      netPayerDebitLamports: net.toString(),
+    },
   };
 }
 

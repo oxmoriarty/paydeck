@@ -12,6 +12,8 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
+import type { RecipientGets } from "@/lib/account/preferences";
+import { RECIPIENT_GETS_OPTIONS, showRecipientGets } from "@/lib/payments/recipient-gets";
 import {
   amountBoxMessage,
   balanceTooSmall,
@@ -60,6 +62,8 @@ export type CheckoutConfig = {
   fiatEntry?: boolean;
   /** The account's saved preferred currency, the fixed currency of the amount field. */
   defaultCurrency?: "USD" | "NGN" | "EUR";
+  /** The account's default for what the recipient gets when a token other than USDC is used. Send as is when unset. */
+  defaultRecipientGets?: RecipientGets;
   /** Where "Back" on the review screen goes: /app/pay for pay a user, /i/<reference> for an invoice. */
   backHref: string;
   /** Short label for what is being paid, shown above the form. */
@@ -94,6 +98,8 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [rates, setRates] = useState<Record<string, string> | null>(null);
   const [ratesFailed, setRatesFailed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  // The per payment choice. Null means the account default.
+  const [recipientChoice, setRecipientChoice] = useState<RecipientGets | null>(null);
   const [revertedFrom, setRevertedFrom] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [elig, setElig] = useState<{ key: string; status: "eligible" | "rejected" | "error"; message: string } | null>(null);
@@ -153,24 +159,29 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const usdcRow = portfolio.data?.tokens.find((t) => t.mint === config.usdcMint);
   const defaultToken: PillToken | null = portfolio.data ? defaultUsdcToken(config.usdcMint, usdcRow, config.usdcImageUrl) : null;
   const token = chosen ?? defaultToken;
-  // A suggestion only. The server checks the real quote against what is owed.
-  const need = token ? requiredTokenUnits(token, owedUsdc, config.usdcMint) : null;
+  // The control exists only for a plain payment in a token other than USDC. An invoice always settles USDC.
+  const showChoice = !config.guest && showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode });
+  const recipientGets: RecipientGets = recipientChoice ?? config.defaultRecipientGets ?? "send_as_is";
+  const sendAsIs = showChoice && recipientGets === "send_as_is";
+  const sendMode = { sendAsIs };
+  // Convert to USDC: a suggestion with a slippage buffer, the server checks the real quote. Send as is: the exact amount at the CoinGecko price.
+  const need = token ? requiredTokenUnits(token, owedUsdc, config.usdcMint, sendMode) : null;
   const needText = need === null ? null : need.toString();
-  const short = token ? balanceTooSmall(token, owedUsdc, config.usdcMint) : false;
+  const short = token ? balanceTooSmall(token, owedUsdc, config.usdcMint, sendMode) : false;
   const tokenMint = token?.mint ?? null;
 
   // Server eligibility for the selected token at this amount. Debounced so typing does not hit the rate limit.
-  const checkKey = tokenMint && needText !== null && !short ? `${tokenMint}:${needText}:${attempt}` : null;
+  const checkKey = tokenMint && needText !== null && !short ? `${tokenMint}:${needText}:${sendAsIs ? "as_is" : "swap"}:${attempt}` : null;
   useEffect(() => {
     if (!tokenMint || needText === null || short) return;
-    const key = `${tokenMint}:${needText}:${attempt}`;
+    const key = `${tokenMint}:${needText}:${sendAsIs ? "as_is" : "swap"}:${attempt}`;
     const ctl = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const res = await fetch("/api/tokens/eligibility", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ mint: tokenMint, amountBaseUnits: needText, ...(config.minimumUsdcBaseUnits ? { minimumUsdcBaseUnits: config.minimumUsdcBaseUnits } : {}) }),
+          body: JSON.stringify({ mint: tokenMint, amountBaseUnits: needText, ...(config.minimumUsdcBaseUnits ? { minimumUsdcBaseUnits: config.minimumUsdcBaseUnits } : {}), ...(sendAsIs ? { recipientGets: "send_as_is" } : {}) }),
           signal: ctl.signal,
         });
         const body = (await res.json().catch(() => ({}))) as { status?: string; reasons?: { message: string }[]; message?: string };
@@ -186,16 +197,16 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [tokenMint, needText, short, attempt, config.minimumUsdcBaseUnits]);
+  }, [tokenMint, needText, short, attempt, config.minimumUsdcBaseUnits, sendAsIs]);
   const eligibility: EligibilityState = checkKey === null ? "idle" : elig?.key === checkKey ? elig.status : "checking";
-  const canReview = reviewEnabled({ owedUsdcBaseUnits: owedUsdc, token, eligibility, usdcMint: config.usdcMint });
-  const boxMessage = amountBoxMessage({ owedUsdcBaseUnits: owedUsdc, token, eligibility, rejectionText: elig?.message ?? "", usdcMint: config.usdcMint });
+  const canReview = reviewEnabled({ owedUsdcBaseUnits: owedUsdc, token, eligibility, usdcMint: config.usdcMint, sendAsIs });
+  const boxMessage = amountBoxMessage({ owedUsdcBaseUnits: owedUsdc, token, eligibility, rejectionText: elig?.message ?? "", usdcMint: config.usdcMint, sendAsIs });
 
   function changeAmount(value: string) {
     setFiatAmount(value);
     const next = rates?.[currency] && value.trim() ? fiatToUsdcBaseUnits(value.trim(), rates[currency]) : null;
     // A chosen token that can no longer cover the new amount goes back to USDC, which is then checked again.
-    if (chosen && tokenAfterAmountChange(chosen, next, config.usdcMint) === "revert_to_usdc") {
+    if (chosen && tokenAfterAmountChange(chosen, next, config.usdcMint, sendMode) === "revert_to_usdc") {
       setRevertedFrom(chosen.symbol ?? "The chosen token");
       setChosen(null);
     }
@@ -213,6 +224,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             target: config.target,
             guest: config.guest,
             inputMint: token.mint,
+            ...(showChoice ? { recipientGets } : {}),
             ...(invoiceMode || payBase === null ? {} : { inputAmountBaseUnits: payBase.toString() }),
           },
         }
@@ -246,6 +258,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         ...config.target,
         ...(guestPayer ? { payerWallet: guestPayer } : {}),
         inputMint: token.mint,
+        ...(showChoice ? { recipientGets } : {}),
         ...(base === null ? {} : { inputAmountBaseUnits: base.toString() }),
         idempotencyKey: crypto.randomUUID(),
       });
@@ -375,9 +388,30 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               }}
             />
           </TokenModal>
+          {showChoice && (
+            <div className="space-y-1.5">
+              <div role="radiogroup" aria-label="Recipient gets" className="grid grid-cols-2 gap-1 rounded-lg border border-border p-1">
+                {RECIPIENT_GETS_OPTIONS.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={recipientGets === o.value}
+                    className={`min-h-11 rounded-md px-2 text-sm font-semibold ${recipientGets === o.value ? "bg-primary text-white" : "text-muted"}`}
+                    onClick={() => setRecipientChoice(o.value)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted">
+                {sendAsIs ? `The recipient gets ${token?.symbol ?? "this token"}, sent as is. No swap.` : "Your token is swapped to USDC first. The recipient gets USDC."}
+              </p>
+            </div>
+          )}
           {config.fiatEntry && (
             <p className="text-sm text-muted">
-              {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with CoinGecko rates. The recipient receives USDC."}
+              {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with CoinGecko rates."}
             </p>
           )}
           {portfolio.failed && <Notice tone="error">Your tokens are unavailable right now. Try again shortly.</Notice>}
@@ -425,7 +459,29 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               ))}
             </dl>
           )}
-          {!reviewRows && (
+          {!reviewRows && q.sendAsIs && (
+            <dl className="grid grid-cols-2 gap-2 text-sm" aria-label="Payment review">
+              <dt className="text-muted">You send</dt>
+              <dd className="tabular-nums">{fromBaseUnitsString(q.inputAmountBaseUnits, q.sendAsIs.decimals, q.sendAsIs.decimals)} {q.sendAsIs.symbol ?? "tokens"}</dd>
+              <dt className="text-muted">Recipient gets</dt>
+              <dd className="tabular-nums">{fromBaseUnitsString(q.sendAsIs.receivedBaseUnits, q.sendAsIs.decimals, q.sendAsIs.decimals)} {q.sendAsIs.symbol ?? "tokens"}</dd>
+              {q.tokenTransferFee && (
+                <>
+                  <dt className="text-muted">Token transfer fee (charged by the token)</dt>
+                  <dd className="tabular-nums">{fromBaseUnitsString(q.tokenTransferFee.amountBaseUnits, q.sendAsIs.decimals, q.sendAsIs.decimals)} {q.sendAsIs.symbol ?? "tokens"}</dd>
+                </>
+              )}
+              <dt className="text-muted">Network fee</dt>
+              <dd className="tabular-nums">{sol(q.network.signatureFeeLamports + q.network.prioritizationFeeLamports)} SOL</dd>
+              {!q.ata.recipientUsdcAccountExists && (
+                <>
+                  <dt className="text-muted">Recipient {q.sendAsIs.symbol ?? "token"} account rent</dt>
+                  <dd className="tabular-nums">{sol(q.ata.rentLamports)} SOL paid by you</dd>
+                </>
+              )}
+            </dl>
+          )}
+          {!reviewRows && !q.sendAsIs && (
           <dl className="grid grid-cols-2 gap-2 text-sm">
             {token?.decimals != null && (
               <>
@@ -470,7 +526,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             )}
           </dl>
           )}
-          {!reviewRows && !q.direct && (
+          {!reviewRows && !q.direct && !q.sendAsIs && (
           <details className="rounded-lg border border-border p-3 text-sm">
             <summary className="min-h-11 cursor-pointer py-2 font-medium">Cost details</summary>
             <dl className="grid grid-cols-2 gap-2">
@@ -518,7 +574,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
         <div className="space-y-2" aria-live="polite">
           {confirmed ? (
             <Notice tone="success">
-              Payment confirmed on Solana. Received {payment.receivedUsdcBaseUnits ? fromBaseUnitsString(payment.receivedUsdcBaseUnits, 6) : ""} USDC.
+              {q?.sendAsIs
+                ? `Payment confirmed on Solana. Received ${payment.receivedUsdcBaseUnits ? fromBaseUnitsString(payment.receivedUsdcBaseUnits, q.sendAsIs.decimals, q.sendAsIs.decimals) : ""} ${q.sendAsIs.symbol ?? "tokens"}.`
+                : `Payment confirmed on Solana. Received ${payment.receivedUsdcBaseUnits ? fromBaseUnitsString(payment.receivedUsdcBaseUnits, 6) : ""} USDC.`}
             </Notice>
           ) : (
             <Notice tone={payment.status === "failed" || payment.status === "expired" ? "error" : "info"}>
