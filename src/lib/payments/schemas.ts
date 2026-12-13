@@ -63,6 +63,9 @@ export const executeRequestSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
   /** Guest proof: the payer wallet of a guest order. Only guest checkouts send it. A signed in payer does not. */
   guestWallet: walletAddressSchema.optional(),
+  /** Wallet name and platform for refusal logs only. Untrusted, never used for a decision. */
+  walletName: z.string().trim().max(60).optional(),
+  walletPlatform: z.enum(["extension", "in-app", "deeplink", "embedded"]).optional(),
   /** Paydeck passkey check (embedded wallets with the check on). Verified server side against a challenge bound to this reference. */
   passkey: assertionSchema.optional(),
 });

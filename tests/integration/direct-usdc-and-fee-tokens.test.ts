@@ -16,6 +16,8 @@ import { ASSOCIATED_TOKEN_PROGRAM, deriveAta } from "@/lib/solana/ata";
 import { TOKEN_2022_PROGRAM } from "@/lib/solana/mint-policy";
 import { RpcError } from "@/lib/solana/rpc";
 import { parseTransaction } from "@/lib/solana/transaction";
+import { modifiedTx } from "../fixtures/message";
+import { COMPUTE_BUDGET_PROGRAM } from "@/lib/solana/message-compare";
 import { transferFeeOf } from "@/lib/solana/transfer-fee";
 import { orderFixture, WSOL } from "../fixtures/jupiter";
 import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
@@ -467,6 +469,74 @@ describe("decisions 3 and 4 through the payment service: swap sizing and Token-2
     const res = await executePayment(deps.payments, { userId: IDS.payer, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction: r.transaction as string, idempotencyKey: key() });
     expect(res).toMatchObject({ ok: false, status: 409, error: "order_insufficient" });
     expect(jupiterExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe("direct transfers with wallet added ComputeBudget (D-46), authenticated and guest invoices", () => {
+  const limit: { programId: string; accounts: never[]; data: string } = { programId: COMPUTE_BUDGET_PROGRAM, accounts: [], data: `02${Buffer.from(new Uint32Array([200_000]).buffer).toString("hex")}` };
+  const price = (n: bigint) => ({ programId: COMPUTE_BUDGET_PROGRAM, accounts: [] as never[], data: `03${Buffer.from(new BigUint64Array([n]).buffer).toString("hex")}` });
+  const warnings = () => {
+    const lines: Record<string, unknown>[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((l: unknown) => {
+      try {
+        lines.push(JSON.parse(String(l)));
+      } catch {
+        // ignore
+      }
+    });
+    return { lines, restore: () => spy.mockRestore() };
+  };
+
+  beforeEach(async () => {
+    build();
+    await fund(PAYER);
+    await fund(GUEST);
+  });
+
+  it("an authenticated invoice payment with a wallet added limit and price is sent as signed through RPC", async () => {
+    const inv = await invoice("5.00");
+    const r = ok(await payInvoice(inv.reference));
+    const signed = modifiedTx(r.transaction as string, [limit, price(100_000n)], walletSig, { first: true });
+    const res = ok(await executePayment(deps.payments, { userId: IDS.payer, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction: signed, idempotencyKey: key() }));
+    expect(res.payment.status).not.toBe("failed");
+    expect(rpc.sent).toEqual([signed]);
+    expect(jupiterExecute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an excessive priority fee, sends nothing, logs the rule and the guest flow, and a retry of the same order is not a second payment", async () => {
+    const inv = await invoice("5.00");
+    const r = ok(await createGuestInvoiceOrder(deps, { invoiceReference: inv.reference, payerWallet: GUEST, idempotencyKey: key() }));
+    const signed = modifiedTx(r.transaction as string, [limit, price(1_000_000_000_000n)], walletSig, { first: true });
+    const cap = warnings();
+    try {
+      const res = await executePayment(deps.payments, { userId: null, guestWallet: GUEST, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction: signed, idempotencyKey: key(), walletName: "Solflare", walletPlatform: "deeplink" });
+      expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding" });
+      expect((res as { message: string }).message).toContain("Nothing was charged");
+      expect(cap.lines.find((l) => l.event === "wallet_signing_refused")).toMatchObject({ wallet: "Solflare", platform: "deeplink", flow: "guest-invoice-direct", rule: "compute_budget_cap" });
+    } finally {
+      cap.restore();
+    }
+    expect(rpc.sent).toHaveLength(0);
+    // The order is still waiting for a signature: the payer can sign the same order again.
+    const again = ok(await executePayment(deps.payments, { userId: null, guestWallet: GUEST, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction: modifiedTx(r.transaction as string, [limit], walletSig, { first: true }), idempotencyKey: key() }));
+    expect(again.payment.status).not.toBe("failed");
+    expect(rpc.sent).toHaveLength(1);
+  });
+
+  it("refuses a changed amount even with an allowed budget instruction", async () => {
+    const inv = await invoice("5.00");
+    const r = ok(await payInvoice(inv.reference));
+    const bytes = Buffer.from(r.transaction as string, "base64");
+    for (let i = 0; i + 10 <= bytes.length; i++) {
+      if (bytes[i] === 12 && bytes[i + 9] === 6) {
+        bytes.writeBigUInt64LE(1n, i + 1);
+        break;
+      }
+    }
+    const signed = modifiedTx(bytes.toString("base64"), [limit], walletSig, { first: true });
+    const res = await executePayment(deps.payments, { userId: IDS.payer, reference: r.payment.reference, requestId: r.requestId as string, signedTransaction: signed, idempotencyKey: key() });
+    expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding" });
+    expect(rpc.sent).toHaveLength(0);
   });
 });
 

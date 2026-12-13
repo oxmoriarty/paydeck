@@ -45,7 +45,7 @@ export { DIRECT_ROUTER, DIRECT_TOKEN_ROUTER };
 
 /** A direct transfer (USDC or Send as is): signed by the payer, broadcast through RPC, no swap provider. */
 export const ORDER_UPDATED_MESSAGE = "This payment was updated. Review it again before sending.";
-export const WALLET_CHECKS_ROUTE_MESSAGE = "Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route.";
+export const WALLET_CHECKS_ROUTE_MESSAGE = "Your wallet added extra checks this route does not allow, so Paydeck did not send it. Nothing was charged. Try again; Paydeck will pick a different route.";
 export const WALLET_CHANGED_MESSAGE = "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again.";
 const isDirectRouter = (router: string | null) => router === DIRECT_ROUTER || router === DIRECT_TOKEN_ROUTER;
 
@@ -634,7 +634,34 @@ function sanitizeEvidence(outcome: ExecuteOutcome, path?: SubmissionPath): Recor
   };
 }
 
+/** Where the wallet runs. Client supplied and untrusted: used only for diagnostics in logs, never for a decision. */
+export const WALLET_PLATFORMS = ["extension", "in-app", "deeplink", "embedded"] as const;
+export type WalletPlatform = (typeof WALLET_PLATFORMS)[number];
+
+/** Flow label for logs: aggregator swap, direct transfer or JupiterZ, with guest and invoice markers. */
+function flowOf(payment: { jupiter_router: string | null; invoice_id: string | null; payer_user_id: string | null }): string {
+  const route = isDirectRouter(payment.jupiter_router) ? "direct" : payment.jupiter_router === "jupiterz" ? "jupiterz" : "swap";
+  return [payment.payer_user_id === null ? "guest" : null, payment.invoice_id ? "invoice" : null, route].filter(Boolean).join("-");
+}
+
+/**
+ * One log event for every refusal of a signed transaction. The wallet name and platform come from the client and are
+ * diagnostics only. No keys, addresses, amounts or transaction data are logged.
+ */
+function logSigningRefusal(payment: { reference: string; jupiter_router: string | null; invoice_id: string | null; payer_user_id: string | null }, input: ExecuteInput, rule: string): void {
+  logWarn("wallet_signing_refused", {
+    reference: payment.reference,
+    wallet: input.walletName?.slice(0, 60) ?? "unknown",
+    platform: input.walletPlatform ?? "unknown",
+    flow: flowOf(payment),
+    rule,
+  });
+}
+
 export interface ExecuteInput {
+  /** Wallet display name and platform as the client reports them. Untrusted, diagnostics only. */
+  walletName?: string;
+  walletPlatform?: WalletPlatform;
   /** Null for a guest. Guest payments (no payer account) are authorized by the unguessable reference and the payer wallet signature. */
   userId: string | null;
   reference: string;
@@ -694,6 +721,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   }
   if (!payment.jupiter_request_id || payment.jupiter_request_id !== input.requestId || !payment.order_transaction) {
     await release();
+    logSigningRefusal(payment, input, "request_id");
     logWarn("execute_order_binding", { check: "request_id", reference: payment.reference, router: payment.jupiter_router ?? "none", hasRequestId: !!payment.jupiter_request_id, hasOrderTransaction: !!payment.order_transaction });
     return fail(422, "order_binding", ORDER_UPDATED_MESSAGE);
   }
@@ -731,6 +759,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
       await release();
       noteJupiterzRefused(payment.payer_wallet_address, nowOf(deps));
       logWarn("execute_wallet_additions_refused", { reference: payment.reference, router, added: compared.added.join(","), reason: "rfq_market_maker_signed" });
+      logSigningRefusal(payment, input, "rfq_market_maker_signed");
       return fail(422, "order_binding", WALLET_CHECKS_ROUTE_MESSAGE);
     }
     // A modified swap is sent as is, so every signature must already be present (RPC cannot add one).
@@ -746,13 +775,17 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
         router,
         diff: compared.kind === "different" ? compared.summary : compared.kind === "wallet_additions" ? "wallet additions on a transaction that is not fully signed" : "same",
       });
+      logSigningRefusal(payment, input, !signerOk && messageOk ? "signer_missing" : compared.kind === "different" ? compared.rule : "additions_not_fully_signed");
       return fail(422, "order_binding", WALLET_CHANGED_MESSAGE);
     }
     if (compared.kind === "wallet_additions") walletAdded = compared.added;
     signature = knownSignature(signed);
   } catch (e) {
     await release();
-    if (e instanceof TxParseError) return fail(400, "invalid_transaction", "The signed transaction is not valid.");
+    if (e instanceof TxParseError) {
+      logSigningRefusal(payment, input, "unparseable");
+      return fail(400, "invalid_transaction", "The signed transaction is not valid, so Paydeck did not send it. Nothing was charged.");
+    }
     throw e;
   }
   const logAccepted = (path: SubmissionPath) => {

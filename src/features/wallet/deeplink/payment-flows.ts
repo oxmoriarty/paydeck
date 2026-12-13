@@ -12,6 +12,7 @@
  */
 import bs58 from "bs58";
 import { executeFailure } from "@/lib/payments/execute-failure";
+import { deeplinkSigningContext } from "../signing-context";
 import { SUPPORTED_WALLETS, type SupportedWallet } from "@/features/wallet/supported-wallets";
 import { assertRefundSigner, mapWalletError } from "@/lib/wallet/refund-capability";
 import { buildSignAndSendUrl, buildSignTransactionUrl, deriveSharedSecret } from "./protocol";
@@ -314,6 +315,7 @@ export async function completePayment(input: {
     return fail(PAY_MESSAGES.badTransaction);
   }
   const res = await input.post("/api/payments/execute", {
+    ...deeplinkSigningContext(flow.walletId),
     reference,
     requestId,
     signedTransaction,

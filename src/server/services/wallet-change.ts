@@ -1,7 +1,7 @@
 import type { DbRpc } from "@/lib/payments/store";
 import { logError } from "@/lib/log";
 import type { NotifyStatus } from "@/lib/notify/security-email";
-import { buildSiwsMessage, verifySiwsSignature, type SiwsPurpose } from "@/lib/solana/siws";
+import { buildSiwsMessage, decodeSignedMessage, unwrapOffchainMessage, verifySiwsSignature, type SiwsPurpose } from "@/lib/solana/siws";
 import { verifyChallenge, type ChallengeRepo, type ChallengeRow, type SiwsConfig } from "@/server/services/wallet-challenge";
 
 /**
@@ -9,9 +9,12 @@ import { verifyChallenge, type ChallengeRepo, type ChallengeRow, type SiwsConfig
  * rebuilt from the stored challenge. Addresses come from the database or from the signed challenge, never
  * from a client claim alone. The state changes happen in SQL functions that re-check the same bindings.
  */
-export type Proof = { challengeId: string; nonce: string; signature: string };
+export type Proof = { challengeId: string; nonce: string; signature: string; signedMessage?: string };
 
 export type ChangeDeps = { repo: ChallengeRepo; config: SiwsConfig; rpc: DbRpc };
+
+/** Marks a stored recovery proof as the off-chain wrapped bytes (base64) instead of the plain SIWS text. */
+const OFFCHAIN_PREFIX = "offchain:";
 
 type Verified = { row: ChallengeRow; message: string };
 
@@ -29,6 +32,7 @@ async function verifyProof(
     challengeId: a.proof.challengeId,
     nonce: a.proof.nonce,
     signature: a.proof.signature,
+    signedMessage: a.proof.signedMessage,
     now: a.now,
     deferConsumeFor: [a.purpose],
   });
@@ -140,7 +144,8 @@ export async function requestRecovery(
     p_challenge_id: v.row.id,
     p_nonce_hash: v.row.nonce_hash,
     p_new_address: a.newAddress,
-    p_proof_message: v.message,
+    // A wallet that signed the off-chain wrapped text is stored as the wrapped bytes so the completion check verifies the same bytes.
+    p_proof_message: a.proof.signedMessage && a.proof.signedMessage !== Buffer.from(v.message).toString("base64") ? `${OFFCHAIN_PREFIX}${a.proof.signedMessage}` : v.message,
     p_proof_signature: a.proof.signature,
     p_ip_hash: a.ipHash,
     ...iso(a.now),
@@ -180,7 +185,16 @@ export async function completeRecovery(
     | { user_id: string; new_address: string; proof_message: string; proof_signature: string }
     | null;
   if (!req || (a.actorUserId && req.user_id !== a.actorUserId)) return { ok: false, reason: "not_found" };
-  if (!verifySiwsSignature(req.proof_message, req.proof_signature, req.new_address)) return { ok: false, reason: "proof_invalid" };
+  const stored = req.proof_message.startsWith(OFFCHAIN_PREFIX);
+  const signedAgain = stored
+    ? (() => {
+        // The wrapped bytes must still unwrap to the SIWS text the request was verified against, and carry the stored signature.
+        const bytes = decodeSignedMessage(req.proof_message.slice(OFFCHAIN_PREFIX.length));
+        const inner = bytes ? unwrapOffchainMessage(bytes) : null;
+        return !!bytes && !!inner && verifySiwsSignature(inner.text, req.proof_signature, req.new_address, req.proof_message.slice(OFFCHAIN_PREFIX.length));
+      })()
+    : verifySiwsSignature(req.proof_message, req.proof_signature, req.new_address);
+  if (!signedAgain) return { ok: false, reason: "proof_invalid" };
   const r = (await deps.rpc("complete_wallet_recovery", { p_request_id: a.requestId, p_ip_hash: a.ipHash, ...iso(a.now) })) as {
     status: string;
     user_id?: string;

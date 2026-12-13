@@ -18,7 +18,7 @@ import {
   connectWallet,
   listWallets,
   onWalletsChange,
-  signChallengeMessage,
+  signChallengeProof,
   type SolanaWallet,
 } from "@/features/wallet/wallet-standard";
 
@@ -299,12 +299,12 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
       const { address, account } = await connectWallet(wallet);
       const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose: "signup" });
       if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
-      const signature = await signChallengeMessage(wallet, account, challenge.data.message);
+      const signed = await signChallengeProof(wallet, account, challenge.data.message);
       const verified = await postJson("/api/wallet/verify", {
         walletAddress: address,
         challengeId: challenge.data.challengeId,
         nonce: challenge.data.nonce,
-        signature,
+        ...signed,
         walletName: wallet.name,
       });
       if (!verified.ok) throw new Error(verified.data.message ?? "Wallet verification failed.");

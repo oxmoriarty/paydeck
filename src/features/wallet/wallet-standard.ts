@@ -44,6 +44,17 @@ export async function signChallengeMessage(wallet: SolanaWallet, account: Wallet
   return bs58.encode(result.signature);
 }
 
+/**
+ * Same as signChallengeMessage, plus `signedMessage` (base64 of what the wallet reports it signed). Some wallets sign the
+ * text wrapped in the Solana off-chain message header, so the server needs those bytes to verify the signature.
+ */
+export async function signChallengeProof(wallet: SolanaWallet, account: WalletAccount, message: string): Promise<{ signature: string; signedMessage?: string }> {
+  const feature = (wallet.features as Partial<SolanaSignMessageFeature>)["solana:signMessage"];
+  if (!feature) throw new Error("Wallet cannot sign messages");
+  const [result] = await feature.signMessage({ account, message: new TextEncoder().encode(message) });
+  return { signature: bs58.encode(result.signature), ...(result.signedMessage ? { signedMessage: Buffer.from(result.signedMessage).toString("base64") } : {}) };
+}
+
 function supportsTransactionSigning(w: Wallet): boolean {
   return "standard:connect" in w.features && "solana:signTransaction" in w.features;
 }

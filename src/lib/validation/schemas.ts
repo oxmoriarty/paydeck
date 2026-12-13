@@ -17,11 +17,15 @@ export const challengeRequestSchema = z.object({
   purpose: z.enum(["signup", "login", "wallet-replace-old", "wallet-replace-new", "wallet-recovery"]),
 });
 
+const signedMessageSchema = z.string().max(1500).regex(/^[A-Za-z0-9+/]+={0,2}$/).optional();
+
 export const verifyRequestSchema = z.object({
   walletAddress: walletAddressSchema,
   challengeId: z.string().uuid(),
   nonce: z.string().min(16).max(128),
   signature: z.string().min(80).max(100),
+  /** What the wallet reports it signed (base64). Sent so an off-chain header wrapped message can be verified. */
+  signedMessage: signedMessageSchema,
   walletName: z.string().max(60).optional(),
 });
 
@@ -39,6 +43,7 @@ const proofSchema = z.object({
   challengeId: z.string().uuid(),
   nonce: z.string().min(16).max(128),
   signature: z.string().min(80).max(100),
+  signedMessage: signedMessageSchema,
 });
 
 export const replaceRequestSchema = z.object({

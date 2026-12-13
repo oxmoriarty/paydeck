@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareOrderedMessage, decodeMessage, LIGHTHOUSE_PROGRAM, type DecodedInstruction } from "@/lib/solana/message-compare";
+import { compareOrderedMessage, COMPUTE_BUDGET_PROGRAM, decodeMessage, LIGHTHOUSE_PROGRAM, type DecodedInstruction } from "@/lib/solana/message-compare";
 import { buildSolTransfer, SYSTEM_PROGRAM } from "@/lib/solana/transfer";
 import { addr, BLOCKHASH, PAYER, RECIPIENT } from "../fixtures/solana";
 import { compileMessage, messageOf, modifiedTx } from "../fixtures/message";
@@ -77,11 +77,11 @@ describe("compareOrderedMessage", () => {
     expect(r.kind === "different" && r.summary).toContain("not allowed");
   });
 
-  it("refuses an extra System Program transfer and an extra ComputeBudget instruction", () => {
+  it("refuses an extra System Program transfer and a ComputeBudget instruction that is not a limit or a price", () => {
     const tx = order();
     const drain: DecodedInstruction = { programId: SYSTEM_PROGRAM, accounts: [{ key: PAYER, signer: true, writable: true }, { key: addr(92), signer: false, writable: true }], data: "020000000100000000000000" };
     expect(compareOrderedMessage(messageOf(tx), messageOf(modifiedTx(tx, [drain], sig))).kind).toBe("different");
-    const budget: DecodedInstruction = { programId: "ComputeBudget111111111111111111111111111111", accounts: [], data: "0240420f00" };
+    const budget: DecodedInstruction = { programId: COMPUTE_BUDGET_PROGRAM, accounts: [], data: "0100800000" /* RequestHeapFrame */ };
     expect(compareOrderedMessage(messageOf(tx), messageOf(modifiedTx(tx, [budget], sig))).kind).toBe("different");
   });
 

@@ -10,7 +10,7 @@ import { browserClient } from "@/lib/supabase/browser";
 import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
-import { connectWallet, listWallets, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectWallet, listWallets, signChallengeProof, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 const GENERIC = "Email, username or password is incorrect.";
 
@@ -61,12 +61,12 @@ export function LoginForm({ linkError, browserError, returnTo = "/app" }: { link
       const { address, account } = await connectWallet(wallet);
       const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose: "login" });
       if (!challenge.ok) return setError(challenge.data.message ?? "Wallet sign in failed.");
-      const signature = await signChallengeMessage(wallet, account, challenge.data.message);
+      const signed = await signChallengeProof(wallet, account, challenge.data.message);
       const verified = await postJson("/api/wallet/verify", {
         walletAddress: address,
         challengeId: challenge.data.challengeId,
         nonce: challenge.data.nonce,
-        signature,
+        ...signed,
       });
       if (!verified.ok) return setError("This wallet is not linked to an account, or verification failed.");
       // Remember on this device which wallet app this verified wallet uses, so Send can open it directly.

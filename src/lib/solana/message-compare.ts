@@ -13,6 +13,31 @@ export const LIGHTHOUSE_PROGRAM = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
 /** Programs a wallet is documented to add. Only these may appear as additions, and only read-only. */
 export const ALLOWED_WALLET_ADDITIONS: ReadonlySet<string> = new Set([LIGHTHOUSE_PROGRAM]);
 
+/**
+ * ComputeBudget program. Phantom documents adding a compute unit limit and price to dapp transactions that have none
+ * (docs.phantom.com/developer-powertools/solana-priority-fees), and a wallet may change the ones a swap already carries.
+ * These two instructions take no accounts and cannot move funds, so they are accepted within caps (D-46). Heap frame,
+ * loaded accounts data size and anything malformed are never accepted as a change.
+ */
+export const COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
+/** Protocol maximum compute units per transaction. */
+export const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
+/** Cap on the priority fee a wallet may set: limit times price, in lamports (0.005 SOL). Priority fee is paid by the fee payer in SOL, never in the payment token. */
+export const MAX_PRIORITY_FEE_LAMPORTS = 5_000_000n;
+/** Default per instruction compute units when a transaction has no limit instruction. */
+const DEFAULT_UNITS_PER_INSTRUCTION = 200_000;
+
+type Budget = { kind: "limit"; units: number } | { kind: "price"; microLamports: bigint };
+
+/** Reads SetComputeUnitLimit (2, u32) and SetComputeUnitPrice (3, u64). Null for every other shape. */
+function parseBudget(ix: DecodedInstruction): Budget | null {
+  if (ix.programId !== COMPUTE_BUDGET_PROGRAM || ix.accounts.length !== 0) return null;
+  const data = Buffer.from(ix.data, "hex");
+  if (data[0] === 2 && data.length === 5) return { kind: "limit", units: data.readUInt32LE(1) };
+  if (data[0] === 3 && data.length === 9) return { kind: "price", microLamports: data.readBigUInt64LE(1) };
+  return null;
+}
+
 export interface DecodedAccount {
   key: string;
   signer: boolean;
@@ -172,7 +197,7 @@ const sameInstruction = (a: DecodedInstruction, b: DecodedInstruction) =>
 export type MessageComparison =
   | { kind: "same" }
   | { kind: "wallet_additions"; added: string[] }
-  | { kind: "different"; summary: string };
+  | { kind: "different"; summary: string; /** Short stable name of the rule that failed, for logs. */ rule: string };
 
 /**
  * Compares the ordered message with the signed one.
@@ -186,26 +211,42 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
   if (ordered.length === signed.length && Buffer.compare(ordered, signed) === 0) return { kind: "same" };
   const o = decodeMessage(ordered);
   const s = decodeMessage(signed);
-  if (!o || !s) return { kind: "different", summary: `undecodable ordered=${o ? "ok" : "no"} signed=${s ? "ok" : "no"}` };
-  const diff = (reason: string) => ({ kind: "different" as const, summary: `${reason}; instructions ordered=${o.instructions.length} signed=${s.instructions.length}; signed programs=${s.instructions.map((i) => i.programId).join(",")}` });
-  if (o.version !== s.version) return diff("version differs");
+  if (!o || !s) return { kind: "different", rule: "undecodable", summary: `undecodable ordered=${o ? "ok" : "no"} signed=${s ? "ok" : "no"}` };
+  const diff = (reason: string, rule: string) => ({ kind: "different" as const, rule, summary: `${reason}; instructions ordered=${o.instructions.length} signed=${s.instructions.length}; signed programs=${s.instructions.map((i) => i.programId).join(",")}` });
+  if (o.version !== s.version) return diff("version differs", "version");
   // Lookup table entries must be identical (same tables, same indexes, same order), so every loaded address is unchanged.
-  if (JSON.stringify(o.lookups) !== JSON.stringify(s.lookups)) return diff("lookup tables differ");
-  if (o.recentBlockhash !== s.recentBlockhash) return diff("blockhash differs");
-  if (o.feePayer !== s.feePayer) return diff("fee payer differs");
-  if (o.numRequiredSignatures !== s.numRequiredSignatures || o.signers.join() !== s.signers.join()) return diff("signers differ");
+  if (JSON.stringify(o.lookups) !== JSON.stringify(s.lookups)) return diff("lookup tables differ", "lookup_tables");
+  if (o.recentBlockhash !== s.recentBlockhash) return diff("blockhash differs", "blockhash");
+  if (o.feePayer !== s.feePayer) return diff("fee payer differs", "fee_payer");
+  if (o.numRequiredSignatures !== s.numRequiredSignatures || o.signers.join() !== s.signers.join()) return diff("signers differ", "signers");
+
+  // ComputeBudget limit and price are wallet managed: removed from both sides, validated on the signed side, then the rest is
+  // compared as before (every other ordered instruction present, unchanged and in order).
+  const orderedBudget = o.instructions.filter((i) => parseBudget(i));
+  const signedBudget = s.instructions.filter((i) => parseBudget(i));
+  const budgets = signedBudget.map((i) => parseBudget(i)!);
+  const limits = budgets.filter((b): b is Extract<Budget, { kind: "limit" }> => b.kind === "limit");
+  const prices = budgets.filter((b): b is Extract<Budget, { kind: "price" }> => b.kind === "price");
+  if (limits.length > 1 || prices.length > 1) return diff("duplicate compute budget instruction", "compute_budget_duplicate");
+  const oRest = o.instructions.filter((i) => !parseBudget(i));
+  const sRest = s.instructions.filter((i) => !parseBudget(i));
+  const effectiveUnits = limits[0]?.units ?? Math.min(MAX_COMPUTE_UNIT_LIMIT, DEFAULT_UNITS_PER_INSTRUCTION * Math.max(1, sRest.length));
+  if (effectiveUnits > MAX_COMPUTE_UNIT_LIMIT) return diff("compute unit limit above the cap", "compute_budget_cap");
+  if (prices[0] && (BigInt(effectiveUnits) * prices[0].microLamports + 999_999n) / 1_000_000n > MAX_PRIORITY_FEE_LAMPORTS) return diff("priority fee above the cap", "compute_budget_cap");
+  const budgetKey = (list: DecodedInstruction[]) => list.map((i) => i.data).sort().join();
+  const budgetChanged = budgetKey(orderedBudget) !== budgetKey(signedBudget);
 
   const flags = new Map<string, { signer: boolean; writable: boolean }>([[o.feePayer, { signer: true, writable: true }]]);
   for (const ix of o.instructions) for (const a of ix.accounts) flags.set(a.key, { signer: a.signer, writable: a.writable });
-  const added: string[] = [];
+  const added: string[] = budgetChanged ? [COMPUTE_BUDGET_PROGRAM] : [];
   let next = 0;
-  for (let i = 0; i < s.instructions.length; i++) {
-    const ix = s.instructions[i];
-    if (next < o.instructions.length && sameInstruction(ix, o.instructions[next])) {
+  for (let i = 0; i < sRest.length; i++) {
+    const ix = sRest[i];
+    if (next < oRest.length && sameInstruction(ix, oRest[next])) {
       next++;
       continue;
     }
-    if (!ALLOWED_WALLET_ADDITIONS.has(ix.programId)) return diff(`instruction ${i} is not an ordered instruction and program ${ix.programId} is not allowed`);
+    if (!ALLOWED_WALLET_ADDITIONS.has(ix.programId)) return diff(`instruction ${i} is not an ordered instruction and program ${ix.programId} is not allowed`, "program_not_allowed");
     // A flag is per message, so an account the order already had keeps its ordered flags (an assertion on the payer wallet
     // sees it as a writable signer). Any account that is new to the message must be read-only and not a signer.
     // An account loaded from a lookup table that the order did not already use cannot be added at all.
@@ -214,10 +255,10 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
       if (known) return known.signer !== a.signer || known.writable !== a.writable;
       return a.key.startsWith("lut:") || a.signer || a.writable;
     });
-    if (bad) return diff(`added instruction ${i} (${ix.programId}) changes an account flag or adds a signer or writable account`);
+    if (bad) return diff(`added instruction ${i} (${ix.programId}) changes an account flag or adds a signer or writable account`, "account_flags");
     added.push(ix.programId);
   }
-  if (next !== o.instructions.length) return diff(`ordered instruction ${next} is missing or changed`);
-  if (added.length === 0) return diff("messages differ with no added instruction");
+  if (next !== oRest.length) return diff(`ordered instruction ${next} is missing or changed`, "ordered_instruction");
+  if (added.length === 0) return diff("messages differ with no added instruction", "no_addition");
   return { kind: "wallet_additions", added };
 }

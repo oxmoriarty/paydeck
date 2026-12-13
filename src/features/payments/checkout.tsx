@@ -12,6 +12,7 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
 import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { isMobileUserAgent, SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
+import { embeddedSigningContext, injectedSigningContext, type SigningContext } from "@/features/wallet/signing-context";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { useReviewHistory } from "@/features/payments/use-review-history";
@@ -374,8 +375,10 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       // every guest, signs with the external wallet exactly as before.
       const embedded = await usesEmbeddedSigner({ guest: Boolean(config.guest) });
       let signed: string;
+      let signing: SigningContext | undefined;
       let passkey: Awaited<ReturnType<typeof passkeyForSendIfRequired>>;
       if (embedded) {
+        signing = embeddedSigningContext();
         // Paydeck passkey check (off by default): confirmed first, then the wallet signs, then the server verifies it again.
         passkey = await passkeyForSendIfRequired(order.payment.reference);
         try {
@@ -426,9 +429,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           connected.current = null;
           throw new Error(WRONG_WALLET_MESSAGE);
         }
+        signing = injectedSigningContext(connected.current.wallet, navigator.userAgent);
         signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       }
       const res = await postJson("/api/payments/execute", {
+        ...(signing ?? {}),
         reference: order.payment.reference,
         requestId: order.requestId,
         signedTransaction: signed,

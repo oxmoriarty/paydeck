@@ -532,7 +532,7 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
     const { p, signed } = await placedSwap("jupiterz");
     const res = await executePayment(deps, execInput(p, { signedTransaction: signed }));
     expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHECKS_ROUTE_MESSAGE });
-    expect(WALLET_CHECKS_ROUTE_MESSAGE).toBe("Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route.");
+    expect(WALLET_CHECKS_ROUTE_MESSAGE).toBe("Your wallet added extra checks this route does not allow, so Paydeck did not send it. Nothing was charged. Try again; Paydeck will pick a different route.");
     expect(execute).not.toHaveBeenCalled();
     expect(rpc.sent).toHaveLength(0);
     expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
@@ -577,5 +577,103 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
     await reconcilePayment(deps, p.ref);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(rpc.sent).toHaveLength(1);
+  });
+});
+
+/** Captures the JSON log lines the service writes through console.warn. */
+function captureWarnings() {
+  const lines: Record<string, unknown>[] = [];
+  const spy = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+    try {
+      lines.push(JSON.parse(String(line)));
+    } catch {
+      // not a structured line
+    }
+  });
+  return { lines, restore: () => spy.mockRestore() };
+}
+
+describe("refused signed transactions are logged and safe (D-46)", () => {
+  const ctx = { walletName: "Phantom", walletPlatform: "extension" as const };
+
+  it("logs wallet, platform, flow and rule for a changed swap, sends nothing and says nothing was charged", async () => {
+    fresh();
+    const p = await placed();
+    const cap = captureWarnings();
+    try {
+      const guard = { programId: LIGHTHOUSE_PROGRAM, accounts: [{ key: PAYER, signer: true, writable: true }], data: "01" };
+      const res = await executePayment(deps, execInput(p, { ...ctx, signedTransaction: modifiedTx(p.tx, [guard], walletSig) }));
+      expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding" });
+      expect((res as { message: string }).message).toContain("Nothing was charged");
+      const ev = cap.lines.find((l) => l.event === "wallet_signing_refused");
+      expect(ev).toMatchObject({ wallet: "Phantom", platform: "extension", flow: "swap", reference: p.ref });
+      expect(typeof ev?.rule).toBe("string");
+      expect(JSON.stringify(ev)).not.toContain(PAYER);
+      expect(JSON.stringify(ev)).not.toContain(RECIPIENT);
+    } finally {
+      cap.restore();
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(rpc.sent).toHaveLength(0);
+    expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
+  });
+
+  it("logs unknown wallet and platform when the client sent none, and the rule for an unparseable body", async () => {
+    fresh();
+    const p = await placed();
+    const cap = captureWarnings();
+    try {
+      const res = await executePayment(deps, execInput(p, { signedTransaction: "!!" }));
+      expect(res).toMatchObject({ ok: false, status: 400 });
+      expect((res as { message: string }).message).toContain("Nothing was charged");
+      expect(cap.lines.find((l) => l.event === "wallet_signing_refused")).toMatchObject({ wallet: "unknown", platform: "unknown", rule: "unparseable" });
+    } finally {
+      cap.restore();
+    }
+  });
+
+  it("logs the JupiterZ refusal", async () => {
+    clearJupiterzNotes();
+    const base = await (async () => {
+      const ata = await deriveAta(RECIPIENT, TOKEN_PROGRAM, USDC);
+      const payerKey = { key: PAYER, signer: true, writable: true };
+      return { feePayer: PAYER, writable: [ata], readonly: [addr(40), TOKEN_PROGRAM], lookups: [], instructions: [{ programId: addr(40), accounts: [payerKey, { key: ata, signer: false, writable: true }], data: "aabbcc" }], blockhash: BLOCKHASH } as V0Spec;
+    })();
+    fresh();
+    order.mockImplementation(async (q: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: q.inputMint, inAmount: q.amount, taker: q.taker, router: "jupiterz", transaction: txOf(compileV0(base), null) }),
+    );
+    const p = await placed();
+    const guarded: V0Spec = { ...base, readonly: [...base.readonly, LIGHTHOUSE_PROGRAM], instructions: [...base.instructions, { programId: LIGHTHOUSE_PROGRAM, accounts: [{ key: PAYER, signer: true, writable: true }], data: "01" }] };
+    const cap = captureWarnings();
+    try {
+      await executePayment(deps, execInput(p, { ...ctx, walletPlatform: "in-app", signedTransaction: txOf(compileV0(guarded), walletSig) }));
+      expect(cap.lines.find((l) => l.event === "wallet_signing_refused")).toMatchObject({ wallet: "Phantom", platform: "in-app", flow: "jupiterz", rule: "rfq_market_maker_signed" });
+    } finally {
+      cap.restore();
+      clearJupiterzNotes();
+    }
+  });
+
+  it("accepts a wallet changed ComputeBudget on an aggregator swap within the caps and refuses it beyond them", async () => {
+    clearJupiterzNotes();
+    const JUP = addr(40);
+    const BUDGET = "ComputeBudget111111111111111111111111111111";
+    const ata = await deriveAta(RECIPIENT, TOKEN_PROGRAM, USDC);
+    const swap = { programId: JUP, accounts: [{ key: PAYER, signer: true, writable: true }, { key: ata, signer: false, writable: true }], data: "aabbcc" };
+    const limit = (n: number) => ({ programId: BUDGET, accounts: [], data: `02${Buffer.from(new Uint32Array([n]).buffer).toString("hex")}` });
+    const price = (n: bigint) => ({ programId: BUDGET, accounts: [], data: `03${Buffer.from(new BigUint64Array([n]).buffer).toString("hex")}` });
+    const spec = (instructions: V0Spec["instructions"]): V0Spec => ({ feePayer: PAYER, writable: [ata], readonly: [JUP, BUDGET], lookups: [], instructions, blockhash: BLOCKHASH });
+    for (const [prices, expectOk] of [[20_000n, true], [100_000_000_000n, false]] as const) {
+      fresh();
+      order.mockImplementation(async (q: { inputMint: string; amount: string; taker?: string }) =>
+        orderFixture({ inputMint: q.inputMint, inAmount: q.amount, taker: q.taker, router: "metis", transaction: txOf(compileV0(spec([limit(400_000), price(5_000n), swap])), null) }),
+      );
+      const p = await placed();
+      execute.mockResolvedValueOnce(success());
+      const res = await executePayment(deps, execInput(p, { signedTransaction: txOf(compileV0(spec([limit(600_000), price(prices), swap])), walletSig) }));
+      expect(res.ok).toBe(expectOk);
+      expect(execute).toHaveBeenCalledTimes(expectOk ? 1 : 0);
+    }
   });
 });

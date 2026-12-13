@@ -10,7 +10,7 @@ import { waitForEmbeddedApi, type EmbeddedApi } from "@/features/embedded/bridge
 import { browserProofStash, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
-import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectWallet, listWallets, onWalletsChange, signChallengeProof, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 async function postJson(path: string, body: unknown) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -18,14 +18,14 @@ async function postJson(path: string, body: unknown) {
   return { ok: res.ok, data } as { ok: boolean; data: Record<string, string> };
 }
 
-type Proof = { challengeId: string; nonce: string; signature: string };
+type Proof = { challengeId: string; nonce: string; signature: string; signedMessage?: string };
 
 async function signFor(wallet: SolanaWallet, purpose: "wallet-replace-old" | "wallet-replace-new") {
   const { address, account } = await connectWallet(wallet);
   const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose });
   if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
-  const signature = await signChallengeMessage(wallet, account, challenge.data.message);
-  const proof: Proof = { challengeId: challenge.data.challengeId, nonce: challenge.data.nonce, signature };
+  const signed = await signChallengeProof(wallet, account, challenge.data.message);
+  const proof: Proof = { challengeId: challenge.data.challengeId, nonce: challenge.data.nonce, ...signed };
   return { address, proof };
 }
 

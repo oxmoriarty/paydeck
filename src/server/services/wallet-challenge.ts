@@ -82,6 +82,8 @@ export async function verifyChallenge(args: {
   challengeId: string;
   nonce: string;
   signature: string;
+  /** Base64 of what the wallet reports it signed. Only needed when it wrapped the message in the off-chain header. */
+  signedMessage?: string;
   now?: Date;
   /**
    * Purposes whose challenge is not consumed here. Wallet replacement defers because the
@@ -108,7 +110,7 @@ export async function verifyChallenge(args: {
     issuedAt: new Date(row.created_at),
     expiresAt: new Date(row.expires_at),
   });
-  if (!verifySiwsSignature(message, args.signature, args.address)) return { ok: false };
+  if (!verifySiwsSignature(message, args.signature, args.address, args.signedMessage)) return { ok: false };
 
   if (args.deferConsumeFor?.includes(row.purpose)) return { ok: true, challenge: row };
 

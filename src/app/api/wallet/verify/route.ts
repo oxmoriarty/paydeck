@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     challengeId: body.challengeId,
     nonce: body.nonce,
     signature: body.signature,
+    signedMessage: body.signedMessage,
     // Replacement and recovery challenges are never spent here. They are only spent together with the
     // wallet change in SQL, through /api/wallet/replace and /api/wallet/recovery/request.
     deferConsumeFor: ["wallet-link", "wallet-replace-old", "wallet-replace-new", "wallet-recovery"],

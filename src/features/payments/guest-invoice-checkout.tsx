@@ -7,6 +7,7 @@ import { useReviewHistory } from "@/features/payments/use-review-history";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet } from "@/features/wallet/find-signer";
+import { injectedSigningContext } from "@/features/wallet/signing-context";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
 import type { QuoteBreakdown } from "@/lib/payments/quote";
@@ -127,6 +128,7 @@ export function GuestInvoiceCheckout({ reference, usdcMint, usdcImageUrl = null,
     try {
       const signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       const res = await postJson("/api/payments/execute", {
+        ...injectedSigningContext(connected.current.wallet, navigator.userAgent),
         reference: order.payment.reference,
         requestId: order.requestId,
         signedTransaction: signed,

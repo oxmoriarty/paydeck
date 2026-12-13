@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
-import { connectWallet, listWallets, onWalletsChange, signChallengeMessage, type SolanaWallet } from "@/features/wallet/wallet-standard";
+import { connectWallet, listWallets, onWalletsChange, signChallengeProof, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 export type RecoverySummary = {
   id: string;
@@ -72,10 +72,10 @@ export function RecoverWallet({ recovery }: { recovery: RecoverySummary }) {
       const { address, account } = await connectWallet(wallet);
       const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose: "wallet-recovery" });
       if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
-      const signature = await signChallengeMessage(wallet, account, challenge.data.message);
+      const signed = await signChallengeProof(wallet, account, challenge.data.message);
       const r = await postJson("/api/wallet/recovery/request", {
         newWalletAddress: address,
-        proof: { challengeId: challenge.data.challengeId, nonce: challenge.data.nonce, signature },
+        proof: { challengeId: challenge.data.challengeId, nonce: challenge.data.nonce, ...signed },
       });
       if (!r.ok) throw new Error(r.data.message ?? "Recovery request failed.");
       setInfo(r.data.message);
