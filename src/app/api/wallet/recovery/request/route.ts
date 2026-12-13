@@ -1,6 +1,7 @@
 import { errors, json } from "@/lib/api/respond";
 import { logError } from "@/lib/log";
 import { recoveryRequestSchema } from "@/lib/validation/schemas";
+import { walletKindFor } from "@/server/embedded";
 import { recordAudit } from "@/server/services/audit";
 import { requestRecovery } from "@/server/services/wallet-change";
 import { walletChangeDeps } from "@/server/wallet-change";
@@ -15,6 +16,11 @@ export async function POST(request: Request) {
   if (g instanceof Response) return g;
   const parsed = recoveryRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errors.badRequest();
+  // The recovery method chosen when the wallet was created (passkey or password) recovers an embedded wallet. The 48 hour
+  // Paydeck recovery is for wallets connected from another app only.
+  if ((await walletKindFor(g.user.id)) === "embedded") {
+    return json({ error: "embedded_wallet", message: "Your Paydeck wallet is recovered with the passkey or password you set when you created it, not through this request." }, 403);
+  }
   try {
     const r = await requestRecovery(walletChangeDeps(), {
       userId: g.user.id,

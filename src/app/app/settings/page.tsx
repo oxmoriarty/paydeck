@@ -4,6 +4,8 @@ import { CurrencyPreference } from "@/features/account/currency-preference";
 import { RecipientGetsPreference } from "@/features/account/recipient-gets-preference";
 import { RecoverWallet, type RecoverySummary } from "@/features/account/recover-wallet";
 import { ReplaceWallet } from "@/features/account/replace-wallet";
+import { EmbeddedWalletPanel } from "@/features/embedded/embedded-wallet-panel";
+import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { preferenceStore, preferredCurrency } from "@/server/account";
 import { supabaseRpc } from "@/server/payments";
 import { requireAccount } from "@/server/services/page-auth";
@@ -18,6 +20,9 @@ export default async function SettingsPage() {
   const store = preferenceStore();
   // Hidden until the database can store it (the embedded wallets migration). Send as is is used meanwhile.
   const recipientGets = (await store.recipientGetsAvailable(user.id)) ? await store.getRecipientGets(user.id) : null;
+  // Embedded wallets: shown only when enabled and the database can store the wallet kind. Otherwise this page is unchanged.
+  const embeddedEnabled = embeddedWalletsConfig().enabled && (await walletKindAvailable());
+  const walletKind = embeddedEnabled ? await walletKindFor(user.id) : "external";
   const short = `${state.walletAddress.slice(0, 4)}...${state.walletAddress.slice(-4)}`;
   return (
     <PageShell>
@@ -30,8 +35,9 @@ export default async function SettingsPage() {
         <p className="text-sm text-muted">
           Connected wallet: <span className="tabular-nums">{short}</span>
         </p>
-        <ReplaceWallet userId={user.id} />
-        <RecoverWallet recovery={recovery} />
+        {walletKind === "embedded" && <EmbeddedWalletPanel address={state.walletAddress} />}
+        <ReplaceWallet userId={user.id} walletKind={walletKind} embeddedEnabled={embeddedEnabled} />
+        {walletKind === "external" && <RecoverWallet recovery={recovery} />}
       </Card>
     </PageShell>
   );

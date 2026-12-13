@@ -31,7 +31,7 @@ describe("environment boundary", () => {
     const files = [...walk(path.join(root, "src")), ...walk(path.join(root, "scripts")), path.join(root, ".env.example"), path.join(root, "vercel.json")];
     const found = new Set<string>();
     for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/NEXT_PUBLIC_[A-Z0-9_]+/g)) found.add(m[0]);
-    expect([...found].sort()).toEqual(["NEXT_PUBLIC_APP_URL", "NEXT_PUBLIC_SOLANA_NETWORK", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_URL"]);
+    expect([...found].sort()).toEqual(["NEXT_PUBLIC_APP_URL", "NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY", "NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY", "NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL", "NEXT_PUBLIC_SOLANA_NETWORK", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_URL"]);
   });
 
   it("server only secrets are read only from server modules, never from client components", () => {

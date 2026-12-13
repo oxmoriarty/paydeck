@@ -173,8 +173,33 @@ export function checkApp(env: Env): GroupResult {
   ]);
 }
 
+export function checkEmbeddedWallets(env: Env): GroupResult {
+  const pub = val(env, "NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY");
+  const shield = val(env, "NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY");
+  const notes = ["Optional. Embedded wallets (Openfort) are on only when BOTH publishable keys are set. Otherwise nothing Openfort related is shown or loaded. Paydeck needs no Openfort secret key."];
+  if ((pub && !shield) || (!pub && shield)) {
+    notes.push("Only one of NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY and NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY is set, so embedded wallets stay OFF. Set both or neither.");
+  }
+  return group(
+    "Embedded wallets (Openfort)",
+    [
+      make(env, "NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY", false, (v) => (/^pk_(test|live)_[A-Za-z0-9_-]{8,200}$/.test(v) ? null : "does not look like an Openfort publishable key (pk_test_ or pk_live_)")),
+      make(env, "NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY", false, (v) => (/^[A-Za-z0-9_-]{8,200}$/.test(v) ? null : "does not look like a Shield publishable key")),
+      make(env, "NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL", false, (v) => {
+        const p = urlProblem(v);
+        if (p) return p;
+        const u = new URL(v);
+        if (u.protocol !== "https:") return "must use https";
+        if (u.search || u.hash) return "must not carry a query string or fragment (it is public)";
+        return val(env, "SOLANA_RPC_URL") && v === val(env, "SOLANA_RPC_URL") ? "must not equal SOLANA_RPC_URL (that one is server only and may hold a key)" : null;
+      }),
+    ],
+    notes,
+  );
+}
+
 export function checkConfig(env: Env): GroupResult[] {
-  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env), checkAdminRateLimits(env)];
+  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env), checkAdminRateLimits(env), checkEmbeddedWallets(env)];
 }
 
 /** Variables that block a live check. Used to record BLOCKED status with the exact names. */

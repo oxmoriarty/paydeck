@@ -6,6 +6,10 @@ import { Briefcase, User, Wallet } from "lucide-react";
 import { Button, Card, Field, Notice, Stepper } from "@/components/ui";
 import { loginUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
+import { EmbeddedMount } from "@/features/embedded/embedded-mount";
+import { waitForEmbeddedApi } from "@/features/embedded/bridge";
+import { fetchEmbeddedInfo } from "@/features/embedded/info";
+import { classifyEmbeddedError, EmbeddedQuotaError, embeddedErrorMessage } from "@/lib/embedded/errors";
 import { browserFlowStore } from "@/features/wallet/deeplink/start-flow";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { checkUsername } from "@/lib/validation/username";
@@ -264,8 +268,20 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // Embedded wallets (Openfort). Off unless the server says so; nothing below changes when it is off.
+  const [embeddedOn, setEmbeddedOn] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [showConnect, setShowConnect] = useState(false);
+  const [offerPassword, setOfferPassword] = useState(false);
 
   const refresh = useCallback(() => setWallets(listWallets()), []);
+  useEffect(() => {
+    let live = true;
+    void fetchEmbeddedInfo().then((i) => live && setEmbeddedOn(i.enabled));
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     const t = setTimeout(refresh, 0);
     const off = onWalletsChange(refresh);
@@ -299,14 +315,66 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
     }
   }
 
+  // Create a wallet: Openfort makes a Solana wallet for this account (passkey recovery by default, password when the
+  // device has no passkey support), then it proves control with the same signed message as an external wallet.
+  async function createEmbedded(recovery?: "password") {
+    setError("");
+    setOfferPassword(false);
+    setBusy("embedded");
+    setCreating(true);
+    try {
+      const api = await waitForEmbeddedApi(20000).catch(() => {
+        throw new Error("We could not start your Paydeck wallet. Try again, or connect a wallet you already have.");
+      });
+      const address = api.address() ?? (await api.createWallet(recovery ? { recovery } : undefined));
+      const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose: "signup" });
+      if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
+      const signature = await api.signMessage(address, challenge.data.message);
+      const verified = await postJson("/api/wallet/embedded/link", {
+        walletAddress: address,
+        challengeId: challenge.data.challengeId,
+        nonce: challenge.data.nonce,
+        signature,
+      });
+      if (!verified.ok) throw new Error(verified.data.message ?? "Wallet verification failed.");
+      onDone();
+    } catch (e) {
+      setError(embeddedErrorMessage(e, "Wallet creation was cancelled or failed. Try again."));
+      // Passkey recovery is the default. If it did not work, the person can choose a password instead (never automatic),
+      // except when Openfort has stopped (402 or rate limit): then nothing is offered and nothing is retried.
+      setOfferPassword(classifyEmbeddedError(e) !== "quota" && !(e instanceof EmbeddedQuotaError));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const showPicker = !embeddedOn || showConnect;
+
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Connect your wallet</h1>
+      {creating && <EmbeddedMount creating />}
+      <h1 className="text-2xl font-semibold">{embeddedOn ? "Set up your wallet" : "Connect your wallet"}</h1>
       <p className="text-sm text-muted">
-        Your wallet receives your USDC payments directly. Paydeck never holds your funds or sees your keys. You sign one message to
-        prove you control this wallet. It does not move any funds.
+        {embeddedOn
+          ? "Your wallet receives your payments directly. Create a new wallet in Paydeck, or connect one you already have. You sign one message to prove you control the wallet. It does not move any funds."
+          : "Your wallet receives your USDC payments directly. Paydeck never holds your funds or sees your keys. You sign one message to prove you control this wallet. It does not move any funds."}
       </p>
-      {wallets.length === 0 ? (
+      {embeddedOn && (
+        <div className="space-y-3">
+          <Button variant="secondary" className="w-full" loading={busy === "embedded"} disabled={busy !== null} onClick={() => createEmbedded()}>
+            Create a wallet
+          </Button>
+          <div className="flex items-center gap-3 text-sm text-muted" role="separator" aria-label="or">
+            <span className="h-px flex-1 bg-border" aria-hidden />
+            OR
+            <span className="h-px flex-1 bg-border" aria-hidden />
+          </div>
+          <Button variant="secondary" className="w-full" disabled={busy !== null} aria-expanded={showConnect} onClick={() => setShowConnect(true)}>
+            Connect my wallet
+          </Button>
+        </div>
+      )}
+      {!showPicker ? null : wallets.length === 0 ? (
         <WalletPicker detected={wallets} deeplink={{ purpose: "link", returnPath: "/app" }} />
       ) : (
         <ul className="space-y-2">
@@ -322,6 +390,11 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
         </ul>
       )}
       {error && <Notice tone="error">{error}</Notice>}
+      {offerPassword && embeddedOn && (
+        <Button variant="secondary" className="w-full" disabled={busy !== null} onClick={() => createEmbedded("password")}>
+          Create a wallet with a password instead
+        </Button>
+      )}
     </div>
   );
 }
