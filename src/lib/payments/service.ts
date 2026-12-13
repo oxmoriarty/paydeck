@@ -60,6 +60,9 @@ export type Failure = {
 };
 const fail = (status: number, error: string, message: string, reasons?: Failure["reasons"], detail?: Failure["detail"]): Failure => ({ ok: false, status, error, message, reasons, detail });
 
+/** Extra /order calls allowed when a quote arrives already expired. */
+const MAX_EXPIRED_REQUOTES = 2;
+
 /** Thrown inside the invoice quote loop so a rejected order stops the search with its reason. */
 class OrderRejected extends Error {
   constructor(public reason: OrderRejection) {
@@ -447,7 +450,7 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
   }
 
   // 3. Jupiter ExactIn order with the server resolved receiver.
-  const quoteFor = async (inAmount: bigint) => {
+  const quoteOnce = async (inAmount: bigint) => {
     const o = await jupiter.getOrder({
       inputMint: input.inputMint,
       outputMint: config.usdcMint,
@@ -457,16 +460,31 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
       // Only after a JupiterZ route was refused for this payer because the wallet added checks (D-45).
       ...(shouldExcludeJupiterz(input.payer.wallet, nowOf(deps)) ? { excludeRouters: "jupiterz" } : {}),
     });
-    const v = await validateOrder(o, {
-      inputMint: input.inputMint,
-      outputMint: config.usdcMint,
-      amount: inAmount.toString(),
-      taker: input.payer.wallet,
-      recipientWallet: input.recipient.wallet,
-      usdcTokenProgram: config.usdcTokenProgram,
-    });
+    const v = await validateOrder(
+      o,
+      {
+        inputMint: input.inputMint,
+        outputMint: config.usdcMint,
+        amount: inAmount.toString(),
+        taker: input.payer.wallet,
+        recipientWallet: input.recipient.wallet,
+        usdcTokenProgram: config.usdcTokenProgram,
+        nowMs: nowOf(deps),
+      },
+      (a) => rpc.getAddressLookupTable(a),
+    );
     if (!v.ok) throw new OrderRejected(v.reason);
     return o;
+  };
+  // A quote that is already past its RFQ expiry is requoted, within the same bounded number of /order calls as an invoice search.
+  const quoteFor = async (inAmount: bigint) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await quoteOnce(inAmount);
+      } catch (e) {
+        if (!(e instanceof OrderRejected && e.reason === "quote_expired") || attempt >= MAX_EXPIRED_REQUOTES) throw e;
+      }
+    }
   };
   let order;
   let invoiceQuote: InvoiceQuote | undefined;
@@ -515,14 +533,19 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
     if (f) return f;
     throw e;
   }
-  const valid = await validateOrder(order, {
-    inputMint: input.inputMint,
-    outputMint: config.usdcMint,
-    amount: amount.toString(),
-    taker: input.payer.wallet,
-    recipientWallet: input.recipient.wallet,
-    usdcTokenProgram: config.usdcTokenProgram,
-  });
+  const valid = await validateOrder(
+    order,
+    {
+      inputMint: input.inputMint,
+      outputMint: config.usdcMint,
+      amount: amount.toString(),
+      taker: input.payer.wallet,
+      recipientWallet: input.recipient.wallet,
+      usdcTokenProgram: config.usdcTokenProgram,
+      nowMs: nowOf(deps),
+    },
+    (a) => rpc.getAddressLookupTable(a),
+  );
   if (!valid.ok) return fail(422, `order_${valid.reason}`, ORDER_REJECTION_TEXT[valid.reason]);
 
   // 4. Route aware eligibility using the real order's price impact and the size dependent rules at the final amount.

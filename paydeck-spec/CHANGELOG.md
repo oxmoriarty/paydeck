@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Fix "The swap quote has an invalid expiry" (branch fix-order-expiry)
+- Fixed: Review payment with SOL failed with "The swap quote has an invalid expiry. Try again." The most likely cause is a JupiterZ `expireAt` sent as a Unix timestamp, which `Date.parse` cannot read. Jupiter documents `expireAt` only as a string quote expiration timestamp, with no unit.
+- `expireAt` now accepts a string or number as Unix seconds or milliseconds (below 1e12 is seconds) or an ISO 8601 string. Values that are not a time are still refused. A quote already past its expiry is requoted up to 2 times, then refused as "The swap quote expired. Try again."
+- Fixed: the recipient USDC account check now counts accounts loaded from address lookup tables (v0). Tables are read through the server RPC, reusing the D-47 adapter. A table that cannot be read refuses the order. An ATA absent from static keys and tables is still refused.
+- Unchanged: verification, settlement, tolerance, eligibility, provider boundaries and the D-45 JupiterZ rules.
+- Not verified against live Jupiter: the real `expireAt` format could not be confirmed.
+
 ## Unreleased - Convert to USDC with a Phantom repacked message (branch fix-lut-resolve, D-47)
 - Fixed: Convert to USDC (metis) in Phantom's in-app browser was refused with rule `lookup_tables` because Phantom recompiled the v0 message (lookup tables repacked, 2 instructions added) and Paydeck required identical lookup table entries.
 - Messages are now compared by effect. Lookup tables are read server side through Paydeck's Solana RPC (confirmed, owner and layout checked, once per table per request) and both messages are resolved to real addresses. Every ordered instruction must keep its program, data, account addresses and flags. No account may gain a signer or writable flag. Additions stay limited to Lighthouse and ComputeBudget within the D-46 caps, using read-only accounts or accounts already in the order.

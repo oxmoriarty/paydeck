@@ -40,7 +40,8 @@ export const orderResponseSchema = z.looseObject({
   gasless: z.boolean().optional(),
   requestId: z.string().min(1).max(200),
   taker: z.string().nullable().optional(),
-  expireAt: z.string().optional(),
+  /** Documented as a string ("Quote expiration timestamp for RFQ swaps"), unit unspecified. Numbers are accepted too. See parseExpireAt. */
+  expireAt: z.union([z.string(), z.number()]).optional(),
   errorCode: z.number().optional(),
   errorMessage: z.string().optional(),
 });

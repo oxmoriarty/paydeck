@@ -36,7 +36,7 @@ The selected `/order` flow is ExactIn. Do not promise exact-output behavior. The
 
 ## Quote validity
 
-Jupiter order transactions have short validity windows. Respect documented `lastValidBlockHeight` or RFQ expiry fields. Do not hardcode a fixed quote lifetime or submit stale transactions. Rebuild order if expired before signing.
+Jupiter order transactions have short validity windows. Respect documented `lastValidBlockHeight` or RFQ expiry fields. `expireAt` is documented only as a string, "Quote expiration timestamp for RFQ swaps", with no unit or format. Paydeck accepts a string or number holding Unix seconds or milliseconds (below 1e12 is seconds), or an ISO 8601 string. Anything else is refused as `bad_expiry`. A time already in the past is `quote_expired`: the quote is requested again, at most 2 extra times, then the payer sees "The swap quote expired. Try again." The behavior for the real unit was not verified against live JupiterZ. Do not hardcode a fixed quote lifetime or submit stale transactions. Rebuild order if expired before signing.
 
 ## API rate limits
 
@@ -110,7 +110,7 @@ Algorithm (bounded):
 1. Gate the token with a fresh CoinGecko snapshot (re-fetched, at most 2 minutes old, otherwise `PRICE_STALE`) and the RPC mint inspection. Read the spendable balance.
 2. Initial estimate: `ceil(minimumUSDC * 10^decimals / price)` with integer decimal math (`estimateInput`). No buffer. CoinGecko seeds the estimate only.
 3. If the estimate already exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`, no Jupiter call).
-4. Request ExactIn `/order` (taker and receiver set, no `slippageBps`, no `swapMode`). Validate the order (mints, amount, taker, recipient ATA in the transaction, expiry).
+4. Request ExactIn `/order` (taker and receiver set, no `slippageBps`, no `swapMode`). Validate the order (mints, amount, taker, recipient ATA in the transaction, expiry). The recipient ATA may be a static key or loaded from an address lookup table of a v0 message. Tables are read through the server RPC, and a table that cannot be read refuses the order (`lookup_table_unresolved`).
 5. Compare the worst case USDC (below) with the minimum acceptable USDC. Sufficient: stop. For a Token-2022 transfer fee token (flag on) the gross input is the amount sent and the output is scaled by `(gross - fee) / gross`.
 6. Short: next input = `ceil(input * minimum / expected)` (the measured shortfall ratio, at least +1 base unit). If it exceeds the spendable balance, stop (`INSUFFICIENT_BALANCE`).
 7. At most `MAX_QUOTES = 4` `/order` calls (1 initial and 3 requotes) and a 25 second shared budget per request. Exhausted: `422 quote_below_minimum`, no payment row and no transaction is returned.

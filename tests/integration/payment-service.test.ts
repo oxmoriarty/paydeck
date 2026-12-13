@@ -111,6 +111,34 @@ describe("createOrder", () => {
     expect(row).toMatchObject({ recipient_wallet_address: RECIPIENT, payer_wallet_address: PAYER, output_mint: USDC, jupiter_router: "metis" });
   });
 
+  it("accepts a Unix seconds expireAt string and caps the payment expiry by it", async () => {
+    fresh();
+    const exp = Math.floor(Date.now() / 1000) + 20;
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, router: "jupiterz", expireAt: String(exp) }),
+    );
+    const r = ok(await createOrder(deps, orderInput()));
+    expect(Date.parse(r.payment.orderExpiresAt as string)).toBe(exp * 1000);
+  });
+
+  it("requotes when the quote is already past its expireAt, then gives up with an expiry message", async () => {
+    fresh();
+    const past = String(Math.floor(Date.now() / 1000) - 10);
+    let calls = 0;
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, router: "jupiterz", ...(++calls === 1 ? { expireAt: past } : {}) }),
+    );
+    ok(await createOrder(deps, orderInput()));
+    expect(calls).toBe(2);
+    fresh();
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, router: "jupiterz", expireAt: past }),
+    );
+    const r = await createOrder(deps, orderInput());
+    expect(r).toMatchObject({ ok: false, error: "order_quote_expired" });
+    expect(order).toHaveBeenCalledTimes(3);
+  });
+
   it("replays the same idempotency key without calling Jupiter again", async () => {
     fresh();
     const input = orderInput();
