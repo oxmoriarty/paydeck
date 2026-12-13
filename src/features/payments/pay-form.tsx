@@ -154,7 +154,6 @@ export function PayForm({ initialUsername = "", initialTransferUri = "", default
           orderUrl: "/api/payments/order",
           target: recipient.address ? { addressReference: recipient.reference } : { recipientReference: recipient.reference },
           guest: false,
-          backHref: "/app/pay",
           fiatEntry: true,
           defaultCurrency,
           defaultRecipientGets,

@@ -11,6 +11,7 @@ import { usePortfolio } from "@/features/tokens/use-portfolio";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
+import { useReviewHistory } from "@/features/payments/use-review-history";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
@@ -70,8 +71,6 @@ export type CheckoutConfig = {
   defaultRecipientGets?: RecipientGets;
   /** Whether the server can create Send as is orders. When false the "Recipient gets" control is hidden and Convert to USDC is used. */
   sendAsIsAvailable?: boolean;
-  /** Where "Back" on the review screen goes: /app/pay for pay a user, /i/<reference> for an invoice. */
-  backHref: string;
   /** Short label for what is being paid, shown above the form. */
   summary?: string;
   /** Replaces the summary while Send as is is the chosen mode. */
@@ -423,6 +422,16 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const reviewRows = q ? invoiceReviewRows(q, { inputSymbol: token?.symbol ?? null, usdcMint: null }) : null;
   const sol = (lamports: string | number) => fromBaseUnitsString(String(lamports), 9, 9);
   const confirmed = payment?.status === "confirmed";
+  // Back from review (the in-app button, or the phone or browser back button) returns to the amount and token step. The inputs
+  // stay in state. The unsigned order is dropped and never reused: a new review builds a new one.
+  const reviewing = Boolean(q && order?.transaction);
+  const goBack = useReviewHistory(reviewing, () => {
+    executeKey.current = "";
+    setError("");
+    setNeedWallet(false);
+    setOrder(null);
+    setPayment(null);
+  });
 
   return (
     <div className="space-y-5">
@@ -641,9 +650,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             <WalletPicker detected={wallets} purpose="pay" deeplink={deeplink} />
           ) : (
             <div className="flex flex-wrap gap-3">
-              <a href={config.backHref} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+              <Button variant="secondary" disabled={busy !== null} onClick={goBack}>
                 Back
-              </a>
+              </Button>
               <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
                 Send
               </Button>

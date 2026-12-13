@@ -25,7 +25,6 @@ export function AccountInvoiceCheckout({
         orderUrl: "/api/payments/order",
         target: { invoiceReference: reference },
         guest: false,
-        backHref: `/i/${reference}`,
         owedUsdcBaseUnits,
         minimumUsdcBaseUnits,
         usdcMint,

@@ -22,14 +22,17 @@ describe("checkout source", () => {
       expect(s).not.toMatch(/wallets\.map/);
     }
   });
-  it("review has Back and Send, and Back goes to the configured page", () => {
-    expect(src).toContain("href={config.backHref}");
-    expect(src).toMatch(/Back\s*<\/a>/);
+  it("review has Back and Send, and Back is a button that does not load a page", () => {
+    expect(src).not.toContain("backHref");
+    expect(src).toContain("onClick={goBack}");
+    expect(src).not.toMatch(/<a [^>]*>\s*Back\s*<\/a>/);
+    expect(src).toMatch(/Back\s*<\/Button>/);
     expect(src).toMatch(/Send\s*<\/Button>/);
-    expect(guestSrc).toContain("href={`/i/${reference}`}");
+    expect(guestSrc).toContain("onClick={goBack}");
+    expect(guestSrc).not.toMatch(/<a [^>]*>\s*Back\s*<\/a>/);
     expect(guestSrc).toMatch(/Send\s*<\/Button>/);
-    expect(read("src/features/payments/pay-form.tsx")).toContain('backHref: "/app/pay"');
-    expect(read("src/features/payments/invoice-checkout.tsx")).toContain("backHref: `/i/${reference}`");
+    expect(read("src/features/payments/pay-form.tsx")).not.toContain("backHref");
+    expect(read("src/features/payments/invoice-checkout.tsx")).not.toContain("backHref");
   });
   it("shows the wallet picker only as the no wallet fallback", () => {
     expect(src.match(/<WalletPicker/g)?.length).toBe(2);

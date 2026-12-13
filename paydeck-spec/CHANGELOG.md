@@ -387,3 +387,7 @@ Implementation changes should be added above this entry using date, summary, and
 - New migration `20261231020000_passkey_reset.sql` (additive, apply after `20261231010000`): `passkey_reset_email_checks`, `passkey_reset_requests` and service role functions `passkey_reset_*`.
 - Routes `POST /api/passkey/reset/{email-code,email-verify,request,cancel,complete}` and `GET /api/passkey/reset/state`. The daily recovery sweep also completes due resets (response gains `passkeyReset` only when it did or failed something). Hidden before the migration is applied (D-43).
 - Security emails on request and completion. Audit events `passkey_reset_requested`, `_cancelled`, `_completed`, `_superseded`, `_failed`.
+
+## Unreleased - Review screen Back keeps the amount step (branch fix-review-back)
+- Back on the review screen (in-app and phone or browser back) now returns to the amount and token step with recipient, amount, token and Recipient gets kept, instead of reloading to the recipient step. The unsigned order is discarded and Review payment builds a new one. Applies to Normal Pay, authenticated invoice checkout and guest invoice checkout.
+- Review pushes one history entry; Send replaces it so back cannot return to a submittable review. Forward never restores an old order. No payment, verification, Jupiter or eligibility logic changed.

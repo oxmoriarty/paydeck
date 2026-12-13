@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { AmountBox } from "@/features/payments/amount-box";
+import { useReviewHistory } from "@/features/payments/use-review-history";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { connectFirstWallet } from "@/features/wallet/find-signer";
@@ -147,6 +148,14 @@ export function GuestInvoiceCheckout({ reference, usdcMint, usdcImageUrl = null,
   const usdcText = (units: string) => `${fromBaseUnitsString(units, 6)} USDC`;
   const solText = (lamports: string | number) => `${fromBaseUnitsString(String(lamports), 9, 9)} SOL`;
   const q = order?.quote ?? null;
+  // Back from review (in-app or the phone or browser back button) returns to the invoice step. The order is dropped, never reused.
+  const goBack = useReviewHistory(Boolean(order?.transaction), () => {
+    executeKey.current = "";
+    setError("");
+    setNeedWallet(false);
+    setOrder(null);
+    setPayment(null);
+  });
 
   return (
     <div className="space-y-4" aria-label="Pay as guest">
@@ -186,9 +195,9 @@ export function GuestInvoiceCheckout({ reference, usdcMint, usdcImageUrl = null,
           </dl>
           <p className="text-sm text-muted">A direct USDC transfer. There is no swap. You also pay the small Solana network fee in SOL.</p>
           <div className="flex flex-wrap gap-3">
-            <a href={`/i/${reference}`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+            <Button variant="secondary" disabled={busy !== null} onClick={goBack}>
               Back
-            </a>
+            </Button>
             <Button loading={busy === "sign"} disabled={busy !== null} onClick={signAndPay}>
               Send
             </Button>
