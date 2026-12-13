@@ -14,7 +14,7 @@ All payments, including guest invoice checkout and Solana Pay, end in one functi
 | --- | --- | --- | --- |
 | Normal Pay, direct USDC | `solana:signTransaction` (or deeplink `signTransaction`) | `compareOrderedMessage`: same bytes, or Lighthouse-only additions (D-44). Payer signature required. Server broadcasts through RPC. | Desktop extension, mobile in-app browser, mobile browser deeplink (Phantom, Solflare, Backpack) |
 | Send as is, SOL and SPL | same | same as above (direct router, `direct_token`) | same |
-| Convert, aggregator swap (metis, dflow, okx) | same | `compareOrderedMessage` with v0 lookup tables identical (D-45). A modified swap must be fully signed and goes to Jupiter `/execute`, then to RPC if Jupiter refuses it. | same |
+| Convert, aggregator swap (metis, dflow, okx) | same | `compareOrderedMessage` resolving v0 lookup tables to real addresses and comparing by effect (D-47, replaces the identical tables rule of D-45). A modified swap must be fully signed and goes to Jupiter `/execute`, then to RPC if Jupiter refuses it. | same |
 | Convert, JupiterZ (RFQ) | same | Any wallet addition is refused (`order_binding`, market maker signed the original message). Orders request `excludeRouters=jupiterz`. | same |
 | Authenticated invoice payment, direct and swap | same | same as the matching rows above, plus invoice revalidation and `record_submission` | same |
 | Guest invoice checkout | same | same as above, with guest proof (`guestWallet` equals payer wallet) | same |
@@ -99,3 +99,8 @@ No real wallet, device or browser was exercised. Behavior of Solflare, Backpack,
 - G3/G4. No documented wallet replaces the blockhash, so a changed blockhash stays refused for payments (rule `blockhash`) and an external refund with a different blockhash goes to review. The refusal message says nothing was charged.
 - G5. Every refusal logs `wallet_signing_refused` with the client supplied wallet name and platform (extension, in-app, deeplink, embedded; diagnostics only), the flow (direct, swap or jupiterz, with guest and invoice markers) and the failed rule. No keys, addresses, amounts or transaction data.
 - G6. Refusals send nothing and say nothing was charged. A wallet reported signature is recorded and reconciled from chain, an on-chain failure is recorded Failed with a reason, and nothing is resubmitted or rebuilt.
+
+## 7. Phantom repacks lookup tables (D-47)
+- Observed in production logs (Phantom in-app browser, Convert SOL to USDC, router metis): rule `lookup_tables`, ordered 8 instructions, signed 10, signed programs started with ComputeBudget, ComputeBudget and the Associated Token Account program. Phantom recompiled the v0 message when it added instructions, so the table section and account packing differed even where instructions were unchanged.
+- Fix: compare by effect after resolving tables to real addresses (server side RPC read), same safety bar. See D-47 and SECURITY.md.
+- Not verified with a real Phantom transaction after the fix. Other wallets that recompile messages are covered by the same rule, but none was observed.

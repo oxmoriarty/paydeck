@@ -38,3 +38,23 @@ describe("SOLANA_RPC_FALLBACK_URL (RPC reads only)", () => {
     await expect(fetchMintAccounts("https://primary.test", ["m"], f as never)).rejects.toThrow("rpc_unavailable");
   });
 });
+
+describe("getAddressLookupTable", () => {
+  const ok = (value: unknown) => vi.fn(async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value } })));
+  const data = (keys: number) => {
+    const b = Buffer.alloc(56 + 32 * keys);
+    b.writeUInt32LE(1, 0);
+    return b.toString("base64");
+  };
+  it("returns the addresses of a table owned by the lookup table program, read at confirmed commitment", async () => {
+    const f = ok({ owner: "AddressLookupTab1e1111111111111111111111111", data: [data(2), "base64"] });
+    const t = await new HttpSolanaRpc("https://primary.test", f as never).getAddressLookupTable("T");
+    expect(t).toHaveLength(2);
+    expect(String((f.mock.calls[0] as unknown[])[1] && JSON.parse(((f.mock.calls[0] as unknown[])[1] as { body: string }).body).params[1].commitment)).toBe("confirmed");
+  });
+  it("returns null for a missing account, a foreign owner or malformed table data", async () => {
+    expect(await new HttpSolanaRpc("https://primary.test", ok(null) as never).getAddressLookupTable("T")).toBeNull();
+    expect(await new HttpSolanaRpc("https://primary.test", ok({ owner: "11111111111111111111111111111111", data: [data(1), "base64"] }) as never).getAddressLookupTable("T")).toBeNull();
+    expect(await new HttpSolanaRpc("https://primary.test", ok({ owner: "AddressLookupTab1e1111111111111111111111111", data: ["AAAA", "base64"] }) as never).getAddressLookupTable("T")).toBeNull();
+  });
+});

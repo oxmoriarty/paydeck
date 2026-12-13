@@ -131,6 +131,12 @@ export class FakeRpc implements SolanaRpc {
     this.check();
     return { blockhash: BLOCKHASH, lastValidBlockHeight: 400_000_000n };
   }
+  /** Address lookup table contents by table address. A table that is not set is reported as missing. */
+  lookupTables = new Map<string, string[]>();
+  async getAddressLookupTable(address: string) {
+    this.check();
+    return this.lookupTables.get(address) ?? null;
+  }
   /** Token accounts by address. Tests set entries for the payer USDC account. */
   tokenAccounts = new Map<string, TokenAccountInfo>();
   sent: string[] = [];

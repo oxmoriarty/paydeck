@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareOrderedMessage, decodeMessage, LIGHTHOUSE_PROGRAM, type DecodedInstruction } from "@/lib/solana/message-compare";
 import { addr, BLOCKHASH, PAYER } from "../fixtures/solana";
-import { compileV0, type V0Spec } from "../fixtures/message";
+import { compileV0, identityTables, type V0Spec } from "../fixtures/message";
 
 const JUP = addr(40);
 const TOKEN = addr(41);
@@ -31,7 +31,8 @@ const base: V0Spec = {
   blockhash: BLOCKHASH,
 };
 const ordered = compileV0(base);
-const cmp = (signed: V0Spec) => compareOrderedMessage(ordered, compileV0(signed));
+const tables = identityTables([TABLE, addr(44), addr(45)]);
+const cmp = (signed: V0Spec) => compareOrderedMessage(ordered, compileV0(signed), tables);
 /** What Phantom does: appends static read-only keys (shifting every loaded index) and a Lighthouse instruction. */
 const withLighthouse = (accounts: DecodedInstruction["accounts"], over: Partial<V0Spec> = {}): V0Spec => ({
   ...base,
@@ -82,16 +83,24 @@ describe("v0 messages with address lookup tables", () => {
     expect(cmp(withLighthouse([payerKey, flipped], { writable: [], readonly: [...base.readonly, LIGHTHOUSE_PROGRAM, ATA] })).kind).toBe("different");
   });
 
-  it("refuses an addition that loads a new account from a lookup table", () => {
-    expect(cmp(withLighthouse([payerKey, { key: lut(6), signer: false, writable: false }])).kind).toBe("different");
+  it("accepts an addition that loads a new read-only account from a lookup table, and refuses a new writable one", () => {
+    expect(cmp(withLighthouse([payerKey, { key: lut(6), signer: false, writable: false }])).kind).toBe("wallet_additions");
+    const writable = withLighthouse([payerKey, { key: lut(7), signer: false, writable: true }], { lookups: [{ table: TABLE, writable: [1, 2, 7], readonly: [5, 6] }] });
+    expect(cmp(writable)).toMatchObject({ kind: "different", rule: "account_flags" });
   });
 
-  it("refuses changed lookup tables: other table, other index, other order, or removed", () => {
+  it("judges lookup table changes by effect: other index or table is refused, a reorder or extra table that resolves the same is accepted", () => {
     const addEnd = (lookups: V0Spec["lookups"]) => cmp(withLighthouse([payerKey, newRo], { lookups }));
+    // The swap still names lut(1) and lut(5), so removing or replacing them leaves the swap pointing nowhere.
     expect(addEnd([{ table: addr(44), writable: [1, 2], readonly: [5, 6] }]).kind).toBe("different");
-    expect(addEnd([{ table: TABLE, writable: [1, 2], readonly: [5, 7] }]).kind).toBe("different");
-    expect(addEnd([{ table: TABLE, writable: [2, 1], readonly: [5, 6] }]).kind).toBe("different");
-    expect(addEnd([{ table: TABLE, writable: [1, 2], readonly: [5, 6] }, { table: addr(45), writable: [], readonly: [1] }]).kind).toBe("different");
+    expect(addEnd([{ table: TABLE, writable: [1, 2], readonly: [6, 7] }]).kind).toBe("different");
+    expect(addEnd([{ table: TABLE, writable: [2, 1], readonly: [5, 6] }]).kind).toBe("wallet_additions");
+    expect(addEnd([{ table: TABLE, writable: [1, 2], readonly: [5, 6] }, { table: addr(45), writable: [], readonly: [1] }]).kind).toBe("wallet_additions");
+  });
+
+  it("refuses when a table cannot be resolved", () => {
+    expect(compareOrderedMessage(ordered, compileV0(withLighthouse([payerKey, newRo])))).toMatchObject({ kind: "different", rule: "lookup_table_unresolved" });
+    expect(compareOrderedMessage(ordered, compileV0(withLighthouse([payerKey, newRo])), identityTables([TABLE], 3))).toMatchObject({ kind: "different", rule: "lookup_table_unresolved" });
   });
 
   it("refuses an addition from a program that is not allowlisted, and a changed blockhash or fee payer", () => {

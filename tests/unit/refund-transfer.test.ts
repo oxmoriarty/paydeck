@@ -107,6 +107,7 @@ function rpc(over: Partial<SolanaRpc> = {}): SolanaRpc {
     getBalance: async () => 1_000_000_000n,
     getFeeForMessage: async () => 5_000n,
     getTokenAccount: async () => null,
+    getAddressLookupTable: async () => null,
     sendTransaction: async () => { throw new Error("not used"); },
     getLatestBlockhash: async () => ({ blockhash: BLOCKHASH, lastValidBlockHeight: 1n }),
     ...over,

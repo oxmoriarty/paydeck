@@ -7,7 +7,7 @@ import { effectiveTransferFee, grossAmountForNet, transferFeeOf, type TransferFe
 import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { isPresentSignature, knownSignature, parseTransaction, signedBy, TxParseError } from "../solana/transaction";
-import { compareOrderedMessage } from "../solana/message-compare";
+import { compareOrderedMessageWithTables } from "../solana/message-compare";
 import { noteJupiterzRefused, shouldExcludeJupiterz } from "./route-exclusions";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { FRESH_MAX_MS } from "../market/config";
@@ -751,7 +751,8 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   try {
     const signed = parseTransaction(input.signedTransaction);
     const ordered = parseTransaction(payment.order_transaction);
-    const compared = compareOrderedMessage(ordered.messageBytes, signed.messageBytes);
+    // Lookup tables are read through the server's own RPC (never from the client), once per table for this request.
+    const compared = await compareOrderedMessageWithTables(ordered.messageBytes, signed.messageBytes, (a) => deps.rpc.getAddressLookupTable(a));
     const direct = isDirectRouter(payment.jupiter_router);
     const router = payment.jupiter_router ?? "none";
     // JupiterZ: the market maker signed the original message, so a modified message can never land. Refuse it clearly.
@@ -789,7 +790,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     throw e;
   }
   const logAccepted = (path: SubmissionPath) => {
-    if (walletAdded) logInfo("execute_wallet_additions_accepted", { reference: payment.reference, router: payment.jupiter_router ?? "none", added: walletAdded.join(","), submissionPath: path });
+    if (walletAdded) logInfo("execute_wallet_additions_accepted", { reference: payment.reference, router: payment.jupiter_router ?? "none", added: walletAdded.join(",") || "repack_only", submissionPath: path });
   };
 
   // Record the submission (and signature when known) before talking to Jupiter, so a timeout can be reconciled.

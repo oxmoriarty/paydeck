@@ -480,6 +480,7 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
     fresh();
     clearJupiterzNotes();
     const base = await spec();
+    rpc.lookupTables.set(TABLE, Array.from({ length: 10 }, (_, i) => lut(i)));
     order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) =>
       orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, router, transaction: txOf(compileV0(base), null) }),
     );
@@ -542,19 +543,33 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
     clearJupiterzNotes();
   });
 
-  it("refuses a swap with a changed instruction, a new writable account or changed lookup tables, and sends nothing", async () => {
+  it("refuses a swap with a changed instruction, a new writable account or a table entry pointing elsewhere, and sends nothing", async () => {
     const { p, base } = await placedSwap("metis");
     const changed = guarded(base);
     changed.instructions[0] = { ...changed.instructions[0], data: "aabbdd" };
     const writableNew = guarded(base);
     writableNew.writable = [...base.writable, addr(91)];
     writableNew.instructions[1] = { ...writableNew.instructions[1], accounts: [payerKey, { key: addr(91), signer: false, writable: true }] };
+    // The swap instruction now points at a different table entry, so it resolves to a different address.
     const tables = guarded(base);
-    tables.lookups = [{ table: TABLE, writable: [1, 2], readonly: [5, 7] }];
+    tables.lookups = [{ table: TABLE, writable: [1, 2], readonly: [7, 6] }];
+    tables.instructions[0] = { ...tables.instructions[0], accounts: [payerKey, base.instructions[0].accounts[1], base.instructions[0].accounts[2], { key: lut(7), signer: false, writable: false }] };
     for (const bad of [changed, writableNew, tables]) {
       const r = await executePayment(deps, execInput(p, { signedTransaction: txOf(compileV0(bad), walletSig) }));
       expect(r).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
     }
+    expect(execute).not.toHaveBeenCalled();
+    expect(rpc.sent).toHaveLength(0);
+  });
+
+  it("refuses a modified swap when its lookup table cannot be resolved by the server, and sends nothing (D-47)", async () => {
+    const { p, signed } = await placedSwap("metis");
+    rpc.lookupTables.clear();
+    const r = await executePayment(deps, execInput(p, { signedTransaction: signed }));
+    expect(r).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    rpc.down = true;
+    rpc.lookupTables.set(TABLE, Array.from({ length: 10 }, (_, i) => lut(i)));
+    expect(await executePayment(deps, execInput(p, { signedTransaction: signed }))).toMatchObject({ ok: false, status: 422 });
     expect(execute).not.toHaveBeenCalled();
     expect(rpc.sent).toHaveLength(0);
   });

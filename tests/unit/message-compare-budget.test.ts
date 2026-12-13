@@ -10,7 +10,7 @@ import {
 } from "@/lib/solana/message-compare";
 import { buildSolTransfer } from "@/lib/solana/transfer";
 import { addr, BLOCKHASH, PAYER, RECIPIENT } from "../fixtures/solana";
-import { compileMessage, compileV0, messageOf, modifiedTx, type V0Spec } from "../fixtures/message";
+import { compileMessage, compileV0, identityTables, messageOf, modifiedTx, type V0Spec } from "../fixtures/message";
 
 const sig = new Uint8Array(64).fill(9);
 const u32 = (n: number) => Buffer.from(new Uint32Array([n]).buffer).toString("hex");
@@ -112,8 +112,9 @@ describe("aggregator swap: wallet changed ComputeBudget (D-46)", () => {
   const payerKey = { key: PAYER, signer: true, writable: true };
   const swap: DecodedInstruction = { programId: JUP, accounts: [payerKey, { key: `lut:${TABLE}:1`, signer: false, writable: true }], data: "aabbcc" };
   const spec = (instructions: DecodedInstruction[]): V0Spec => ({ feePayer: PAYER, writable: [], readonly: [JUP, COMPUTE_BUDGET_PROGRAM], lookups: [{ table: TABLE, writable: [1], readonly: [] }], instructions, blockhash: BLOCKHASH });
+  const T = identityTables([TABLE]);
   const ordered = compileV0(spec([limit(400_000), price(5_000n), swap]));
-  const cmp = (instructions: DecodedInstruction[]) => compareOrderedMessage(ordered, compileV0(spec(instructions)));
+  const cmp = (instructions: DecodedInstruction[]) => compareOrderedMessage(ordered, compileV0(spec(instructions)), T);
 
   it("accepts an overridden limit and price within the caps, with the swap instruction unchanged", () => {
     expect(cmp([limit(600_000), price(20_000n), swap])).toEqual({ kind: "wallet_additions", added: [COMPUTE_BUDGET_PROGRAM] });
@@ -126,10 +127,10 @@ describe("aggregator swap: wallet changed ComputeBudget (D-46)", () => {
     const richOrdered = compileV0(spec([...rich, swap]));
     const guard: DecodedInstruction = { programId: LIGHTHOUSE_PROGRAM, accounts: [payerKey], data: "01" };
     const signed = compileV0({ ...spec([...rich, swap, guard]), readonly: [JUP, COMPUTE_BUDGET_PROGRAM, LIGHTHOUSE_PROGRAM] });
-    expect(compareOrderedMessage(richOrdered, signed)).toEqual({ kind: "wallet_additions", added: [LIGHTHOUSE_PROGRAM] });
+    expect(compareOrderedMessage(richOrdered, signed, T)).toEqual({ kind: "wallet_additions", added: [LIGHTHOUSE_PROGRAM] });
     // Changing that budget keeps the cap in force.
     const changed = compileV0({ ...spec([limit(1_000_000), price(100_000_000_001n), swap, guard]), readonly: [JUP, COMPUTE_BUDGET_PROGRAM, LIGHTHOUSE_PROGRAM] });
-    expect(compareOrderedMessage(richOrdered, changed)).toMatchObject({ kind: "different", rule: "compute_budget_cap" });
+    expect(compareOrderedMessage(richOrdered, changed, T)).toMatchObject({ kind: "different", rule: "compute_budget_cap" });
   });
   it("refuses an override beyond the caps", () => {
     expect(cmp([limit(400_000), price(100_000_000_000n), swap])).toMatchObject({ kind: "different", rule: "compute_budget_cap" });
@@ -138,12 +139,12 @@ describe("aggregator swap: wallet changed ComputeBudget (D-46)", () => {
   it("refuses an override combined with a changed swap instruction or a different lookup table index", () => {
     expect(cmp([limit(600_000), price(20_000n), { ...swap, data: "aabbdd" }]).kind).toBe("different");
     const moved = compileV0({ ...spec([limit(600_000), swap]), lookups: [{ table: TABLE, writable: [2], readonly: [] }] });
-    expect(compareOrderedMessage(ordered, moved).kind).toBe("different");
+    expect(compareOrderedMessage(ordered, moved, T).kind).toBe("different");
   });
   it("refuses a changed blockhash on a swap", () => {
-    expect(compareOrderedMessage(ordered, compileV0({ ...spec([limit(400_000), price(5_000n), swap]), blockhash: addr(99) }))).toMatchObject({ kind: "different", rule: "blockhash" });
+    expect(compareOrderedMessage(ordered, compileV0({ ...spec([limit(400_000), price(5_000n), swap]), blockhash: addr(99) }), T)).toMatchObject({ kind: "different", rule: "blockhash" });
   });
   it("identical bytes are still same", () => {
-    expect(compareOrderedMessage(ordered, ordered)).toEqual({ kind: "same" });
+    expect(compareOrderedMessage(ordered, ordered, T)).toEqual({ kind: "same" });
   });
 });

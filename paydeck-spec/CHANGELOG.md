@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - Convert to USDC with a Phantom repacked message (branch fix-lut-resolve, D-47)
+- Fixed: Convert to USDC (metis) in Phantom's in-app browser was refused with rule `lookup_tables` because Phantom recompiled the v0 message (lookup tables repacked, 2 instructions added) and Paydeck required identical lookup table entries.
+- Messages are now compared by effect. Lookup tables are read server side through Paydeck's Solana RPC (confirmed, owner and layout checked, once per table per request) and both messages are resolved to real addresses. Every ordered instruction must keep its program, data, account addresses and flags. No account may gain a signer or writable flag. Additions stay limited to Lighthouse and ComputeBudget within the D-46 caps, using read-only accounts or accounts already in the order.
+- An unreadable table, an RPC error or an index out of range refuses the payment with rule `lookup_table_unresolved`. Nothing is sent and the message says nothing was charged. JupiterZ still refuses every change. Direct transfers use the same resolution.
+- Added `getAddressLookupTable` to the Solana RPC adapter.
+- The refusal diff now names the failed rule at the resolved level, with truncated addresses and no amounts. A repack with no added instruction is logged as `repack_only`.
+- The Associated Token Account entry in the logged programs is most likely Jupiter's own idempotent output account creation. An ATA creation added by a wallet is refused.
+- Not tested with a real Phantom transaction.
+
 ## Unreleased - Wallet signing hardening (branch wallet-signing-hardening, D-46)
 - Audited every flow where a user approves something in a wallet (Pay, Send as is, Convert, invoices, guest checkout, Solana Pay, refunds, SIWS, wallet link, replace, recovery) against official wallet docs. See WALLET_SIGNING_AUDIT.md.
 - Fixed: a wallet that adds ComputeBudget limit and price instructions (Phantom documents this on every platform) no longer gets "wallet changed the transaction". Accepted when the limit is at most 1,400,000 units and limit times price is at most 5,000,000 lamports, on direct transfers and aggregator swaps. Paydeck adds no budget instructions itself. JupiterZ still refuses every change.

@@ -1,3 +1,4 @@
+import bs58 from "bs58";
 import { z } from "zod";
 
 export class RpcError extends Error {
@@ -72,6 +73,8 @@ export interface SolanaRpc {
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
   /** SPL token account data (mint, owner, amount, state). Null when the account does not exist or is not a token account. */
   getTokenAccount(address: string): Promise<TokenAccountInfo | null>;
+  /** Addresses held by an address lookup table (confirmed commitment). Null when the account is missing, not owned by the lookup table program or not a valid table. */
+  getAddressLookupTable(address: string): Promise<string[] | null>;
   /** Broadcasts a fully signed transaction (base64). Returns the first signature. Never treated as proof of payment. */
   sendTransaction(signedTransactionBase64: string): Promise<string>;
 }
@@ -100,6 +103,18 @@ const tokenAccountSchema = z.object({
     })
     .nullable(),
 });
+
+export const ADDRESS_LOOKUP_TABLE_PROGRAM = "AddressLookupTab1e1111111111111111111111111";
+const LOOKUP_TABLE_META_SIZE = 56;
+
+/** Parses address lookup table account data: 56 byte header (type 1 = LookupTable) then 32 byte addresses. Null for any other shape. */
+export function parseLookupTableData(data: Uint8Array): string[] | null {
+  if (data.length < LOOKUP_TABLE_META_SIZE || (data.length - LOOKUP_TABLE_META_SIZE) % 32 !== 0) return null;
+  if (Buffer.from(data.subarray(0, 4)).readUInt32LE(0) !== 1) return null;
+  const out: string[] = [];
+  for (let o = LOOKUP_TABLE_META_SIZE; o < data.length; o += 32) out.push(bs58.encode(data.subarray(o, o + 32)));
+  return out;
+}
 
 const envelope = z.object({ result: z.unknown().optional(), error: z.unknown().optional() });
 
@@ -241,6 +256,15 @@ export class HttpSolanaRpc implements SolanaRpc {
     if (!r.success || !r.data.value || r.data.value.data.parsed.type !== "account") return null;
     const info = r.data.value.data.parsed.info;
     return { mint: info.mint, owner: info.owner, amount: BigInt(info.tokenAmount.amount), state: info.state };
+  }
+
+  async getAddressLookupTable(address: string): Promise<string[] | null> {
+    const r = z
+      .object({ value: z.object({ owner: z.string(), data: z.tuple([z.string(), z.literal("base64")]) }).nullable() })
+      .safeParse(await this.call("getAccountInfo", [address, { encoding: "base64", commitment: "confirmed" }]));
+    if (!r.success) throw new RpcError("malformed");
+    if (!r.data.value || r.data.value.owner !== ADDRESS_LOOKUP_TABLE_PROGRAM) return null;
+    return parseLookupTableData(Buffer.from(r.data.value.data[0], "base64"));
   }
 
   async sendTransaction(signedTransactionBase64: string): Promise<string> {

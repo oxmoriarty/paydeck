@@ -129,11 +129,16 @@ Limitations: proportional scaling assumes output grows roughly linearly with inp
 
 ## Wallet modified transactions (D-45)
 - The docs do not say whether `/execute` accepts a signed message that differs from the `/order` transaction. They list `-3` "Invalid message bytes". Paydeck therefore treats acceptance as unknown.
-- A modified aggregator swap (metis, dflow, okx) that passes the structural check (see SECURITY.md) is sent to `/execute`. If `/execute` rejects it or reports a not sent code, the identical signed bytes are sent once through the server RPC. An ambiguous `/execute` result is never resent.
+- A modified aggregator swap (metis, dflow, okx) that passes the structural check by effect (see SECURITY.md and D-47) is sent to `/execute`. If `/execute` rejects it or reports a not sent code, the identical signed bytes are sent once through the server RPC. An ambiguous `/execute` result is never resent.
 - A modified JupiterZ swap is refused, because the market maker signed the original message. The next `/order` for that payer adds `excludeRouters=jupiterz` for 10 minutes. The routing matrix keeps metis, dflow and okx eligible with that parameter.
 
 ## Wallet added ComputeBudget (D-46)
-- A wallet that changes a ComputeBudget limit or price in a metis, dflow or okx swap, or adds one where the order has none, is accepted when the limit is at most 1,400,000 units and limit times price is at most 5,000,000 lamports. Every other ordered instruction and the lookup table entries must be unchanged. The modified, fully signed swap follows the D-45 submission path.
+- A wallet that changes a ComputeBudget limit or price in a metis, dflow or okx swap, or adds one where the order has none, is accepted when the limit is at most 1,400,000 units and limit times price is at most 5,000,000 lamports. Every other ordered instruction must be unchanged in effect (lookup tables may be repacked, see D-47). The modified, fully signed swap follows the D-45 submission path.
 - JupiterZ (RFQ) still refuses any change because the market maker signed the original message. Orders keep `excludeRouters=jupiterz` after a refusal for that payer.
 - Paydeck requests v0 transactions only. Version 1 is rejected by the parser (and not every wallet can sign v1).
 - Unverified: live Jupiter `/execute` behavior with a message whose budget instructions changed.
+
+## Lookup tables repacked by the wallet (D-47)
+- A wallet may recompile the v0 message when it adds instructions, which changes the lookup table section and the packing of accounts. Paydeck resolves both messages to real addresses using table contents it reads itself through its Solana RPC, and accepts the message when every ordered instruction is unchanged in effect and the additions pass the allowlist (see SECURITY.md). If a table cannot be read or parsed the message is refused and nothing is sent.
+- Jupiter's own ordered instructions (ComputeBudget, setup such as an idempotent output token account creation and SOL wrapping, the swap, cleanup) must all be present unchanged. An Associated Token Account creation added by a wallet is not allowed.
+- Unverified: whether `/execute` accepts a message whose lookup tables were repacked, and a real Phantom Convert after this change.

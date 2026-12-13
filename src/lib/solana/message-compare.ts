@@ -4,7 +4,8 @@ import bs58 from "bs58";
  * Structural comparison of an ordered message and the message a wallet signed. The default rule everywhere is exact
  * bytes. This module exists for one documented exception: Phantom may append Lighthouse assertion instructions to a
  * transaction before signing it (docs.phantom.com/developer-powertools/lighthouse). The exception is narrow and is
- * used for direct transfers (D-44) and Jupiter swaps (D-45), which use address lookup tables. See DECISIONS.md and SECURITY.md.
+ * used for direct transfers (D-44) and Jupiter swaps (D-45), which use address lookup tables. Messages are compared by
+ * effect after resolving lookup tables to real addresses (D-47), not by how accounts are packed. See DECISIONS.md and SECURITY.md.
  */
 
 /** Lighthouse program (mainnet beta and devnet). Assertion instructions read accounts and fail the transaction on a mismatch. */
@@ -60,10 +61,12 @@ export interface DecodedMessage {
   instructions: DecodedInstruction[];
   /**
    * Address lookup table entries exactly as serialized (table address, writable and readonly indexes, in order). The
-   * tables themselves are never fetched. An account loaded from a table is identified as `lut:<table>:<index>`, which
-   * stays stable when static keys are appended and shifts the flat account index of every loaded address.
+   * decoder does not fetch tables. An account loaded from a table is identified here as `lut:<table>:<index>`;
+   * `compareOrderedMessage` resolves these to real addresses using table contents the server fetched itself (D-47).
    */
   lookups: { table: string; writable: number[]; readonly: number[] }[];
+  /** Serialized structure (static keys, header counts and instruction indexes), used to resolve loaded addresses against real table contents. */
+  raw: { keys: string[]; readonlySigned: number; readonlyUnsigned: number; instructions: { program: number; accounts: number[]; data: string }[] };
 }
 
 function compactU16(bytes: Uint8Array, offset: number): { value: number; next: number } | null {
@@ -160,6 +163,7 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
     i >= keys.length ? loaded[i - keys.length].writable : i < numRequiredSignatures ? i < numRequiredSignatures - readonlySigned : i < keys.length - readonlyUnsigned;
   const keyOf = (i: number) => (i < keys.length ? keys[i] : loaded[i - keys.length].id);
   const instructions: DecodedInstruction[] = [];
+  const rawInstructions: DecodedMessage["raw"]["instructions"] = [];
   o = ixStart;
   const ixCount = compactU16(message, o);
   if (!ixCount) return null;
@@ -173,9 +177,11 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
     if (!acctCount) return null;
     o = acctCount.next;
     const accounts: DecodedAccount[] = [];
+    const indexes: number[] = [];
     for (let a = 0; a < acctCount.value; a++) {
       const idx = message[o];
       if (idx === undefined || idx >= total) return null;
+      indexes.push(idx);
       accounts.push({ key: keyOf(idx), signer: signer(idx), writable: writable(idx) });
       o += 1;
     }
@@ -184,8 +190,67 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
     const data = Buffer.from(message.subarray(dataLen.next, dataLen.next + dataLen.value)).toString("hex");
     o = dataLen.next + dataLen.value;
     instructions.push({ programId: keys[program], accounts, data });
+    rawInstructions.push({ program, accounts: indexes, data });
   }
-  return { version, numRequiredSignatures, feePayer: keys[0], recentBlockhash, signers: keys.slice(0, numRequiredSignatures), instructions, lookups };
+  return {
+    version,
+    numRequiredSignatures,
+    feePayer: keys[0],
+    recentBlockhash,
+    signers: keys.slice(0, numRequiredSignatures),
+    instructions,
+    lookups,
+    raw: { keys, readonlySigned, readonlyUnsigned, instructions: rawInstructions },
+  };
+}
+
+/** Contents of address lookup tables by table address, as fetched by the server. Never taken from the client. */
+export type LookupTables = ReadonlyMap<string, readonly string[]>;
+
+const short = (k: string) => `${k.slice(0, 4)}..`;
+
+interface Flags {
+  signer: boolean;
+  writable: boolean;
+}
+
+interface ResolvedMessage {
+  instructions: DecodedInstruction[];
+  /** Every account of the message by real address (static keys and loaded table entries), with its message level flags. */
+  accounts: Map<string, Flags>;
+}
+
+/** Replaces `lut:` ids by the real addresses held in the tables. A string is the reason the message cannot be resolved. */
+function resolveMessage(d: DecodedMessage, tables: LookupTables): ResolvedMessage | string {
+  const { keys, readonlySigned, readonlyUnsigned } = d.raw;
+  const flat: { key: string; signer: boolean; writable: boolean }[] = keys.map((key, i) => ({
+    key,
+    signer: i < d.numRequiredSignatures,
+    writable: i < d.numRequiredSignatures ? i < d.numRequiredSignatures - readonlySigned : i < keys.length - readonlyUnsigned,
+  }));
+  for (const writable of [true, false]) {
+    for (const l of d.lookups) {
+      const table = tables.get(l.table);
+      if (!table) return `lookup table ${short(l.table)} unresolved`;
+      for (const idx of writable ? l.writable : l.readonly) {
+        const key = table[idx];
+        if (key === undefined) return `lookup table ${short(l.table)} index ${idx} out of range`;
+        flat.push({ key, signer: false, writable });
+      }
+    }
+  }
+  const accounts = new Map<string, Flags>();
+  for (const a of flat) {
+    // The runtime rejects a message that lists one address twice, so a duplicate is never a valid signed message.
+    if (accounts.has(a.key)) return `account ${short(a.key)} listed twice`;
+    accounts.set(a.key, { signer: a.signer, writable: a.writable });
+  }
+  const instructions = d.raw.instructions.map((ix) => ({
+    programId: keys[ix.program],
+    accounts: ix.accounts.map((i) => ({ key: flat[i].key, signer: flat[i].signer, writable: flat[i].writable })),
+    data: ix.data,
+  }));
+  return { instructions, accounts };
 }
 
 const sameInstruction = (a: DecodedInstruction, b: DecodedInstruction) =>
@@ -194,42 +259,66 @@ const sameInstruction = (a: DecodedInstruction, b: DecodedInstruction) =>
   a.accounts.length === b.accounts.length &&
   a.accounts.every((x, i) => x.key === b.accounts[i].key && x.signer === b.accounts[i].signer && x.writable === b.accounts[i].writable);
 
+/** Names the first difference between two instructions without printing amounts or full addresses. */
+function describeDifference(a: DecodedInstruction, b: DecodedInstruction): string {
+  if (a.programId !== b.programId) return "program changed";
+  if (a.accounts.length !== b.accounts.length) return "account count changed";
+  for (let n = 0; n < a.accounts.length; n++) {
+    if (a.accounts[n].key !== b.accounts[n].key) return `account ${n} address changed`;
+    if (a.accounts[n].signer !== b.accounts[n].signer || a.accounts[n].writable !== b.accounts[n].writable) return `account ${n} flag changed`;
+  }
+  return a.data !== b.data ? "data changed" : "same";
+}
+
 export type MessageComparison =
   | { kind: "same" }
   | { kind: "wallet_additions"; added: string[] }
   | { kind: "different"; summary: string; /** Short stable name of the rule that failed, for logs. */ rule: string };
 
 /**
- * Compares the ordered message with the signed one.
+ * Compares the ordered message with the signed one by effect. Both are resolved to full account lists of real addresses
+ * (static keys plus the entries of every referenced lookup table, read from `tables`), so a wallet that repacks the
+ * lookup tables or moves an account between static keys and a table is judged on what the message does.
  * - `same`: identical bytes.
- * - `wallet_additions`: every ordered instruction is present, unchanged and in order, the fee payer, signers, blockhash
- *   and version are unchanged, and the only extra instructions call an allowlisted program with read-only, non-signer accounts.
- * - `different`: anything else. The summary names counts, program ids and the first differing field. It holds no
- *   transaction data, keys of accounts or amounts.
+ * - `wallet_additions`: the message bytes differ and every ordered instruction is present, unchanged (program, data, ordered account addresses and
+ *   flags) and in order, the fee payer, signers, blockhash and version are unchanged, no account of the signed message
+ *   gained a signer or writable flag, and the only extra instructions call an allowlisted program with accounts that
+ *   are read-only non-signers or already in the ordered message with the same flags.
+ * - `different`: anything else, including a lookup table that is missing from `tables` or an index out of range. The
+ *   summary names counts, program ids and the failed rule. It holds no transaction data, full keys or amounts.
  */
-export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): MessageComparison {
+export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array, tables: LookupTables = new Map()): MessageComparison {
   if (ordered.length === signed.length && Buffer.compare(ordered, signed) === 0) return { kind: "same" };
   const o = decodeMessage(ordered);
   const s = decodeMessage(signed);
   if (!o || !s) return { kind: "different", rule: "undecodable", summary: `undecodable ordered=${o ? "ok" : "no"} signed=${s ? "ok" : "no"}` };
   const diff = (reason: string, rule: string) => ({ kind: "different" as const, rule, summary: `${reason}; instructions ordered=${o.instructions.length} signed=${s.instructions.length}; signed programs=${s.instructions.map((i) => i.programId).join(",")}` });
   if (o.version !== s.version) return diff("version differs", "version");
-  // Lookup table entries must be identical (same tables, same indexes, same order), so every loaded address is unchanged.
-  if (JSON.stringify(o.lookups) !== JSON.stringify(s.lookups)) return diff("lookup tables differ", "lookup_tables");
   if (o.recentBlockhash !== s.recentBlockhash) return diff("blockhash differs", "blockhash");
   if (o.feePayer !== s.feePayer) return diff("fee payer differs", "fee_payer");
   if (o.numRequiredSignatures !== s.numRequiredSignatures || o.signers.join() !== s.signers.join()) return diff("signers differ", "signers");
+  const ro = resolveMessage(o, tables);
+  if (typeof ro === "string") return diff(`ordered: ${ro}`, "lookup_table_unresolved");
+  const rs = resolveMessage(s, tables);
+  if (typeof rs === "string") return diff(`signed: ${rs}`, "lookup_table_unresolved");
+
+  // No account of the signed message may hold a privilege it did not hold in the ordered message, whether or not an instruction uses it.
+  for (const [key, f] of rs.accounts) {
+    const was = ro.accounts.get(key);
+    if (f.signer && !was?.signer) return diff(`account ${short(key)} became a signer`, "account_flags");
+    if (f.writable && !was?.writable) return diff(`account ${short(key)} became writable`, "account_flags");
+  }
 
   // ComputeBudget limit and price are wallet managed: removed from both sides, validated on the signed side, then the rest is
   // compared as before (every other ordered instruction present, unchanged and in order).
-  const orderedBudget = o.instructions.filter((i) => parseBudget(i));
-  const signedBudget = s.instructions.filter((i) => parseBudget(i));
+  const orderedBudget = ro.instructions.filter((i) => parseBudget(i));
+  const signedBudget = rs.instructions.filter((i) => parseBudget(i));
   const budgets = signedBudget.map((i) => parseBudget(i)!);
   const limits = budgets.filter((b): b is Extract<Budget, { kind: "limit" }> => b.kind === "limit");
   const prices = budgets.filter((b): b is Extract<Budget, { kind: "price" }> => b.kind === "price");
   if (limits.length > 1 || prices.length > 1) return diff("duplicate compute budget instruction", "compute_budget_duplicate");
-  const oRest = o.instructions.filter((i) => !parseBudget(i));
-  const sRest = s.instructions.filter((i) => !parseBudget(i));
+  const oRest = ro.instructions.filter((i) => !parseBudget(i));
+  const sRest = rs.instructions.filter((i) => !parseBudget(i));
   const effectiveUnits = limits[0]?.units ?? Math.min(MAX_COMPUTE_UNIT_LIMIT, DEFAULT_UNITS_PER_INSTRUCTION * Math.max(1, sRest.length));
   const budgetKey = (list: DecodedInstruction[]) => list.map((i) => i.data).sort().join();
   const budgetChanged = budgetKey(orderedBudget) !== budgetKey(signedBudget);
@@ -240,8 +329,6 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
     if (prices[0] && (BigInt(effectiveUnits) * prices[0].microLamports + 999_999n) / 1_000_000n > MAX_PRIORITY_FEE_LAMPORTS) return diff("priority fee above the cap", "compute_budget_cap");
   }
 
-  const flags = new Map<string, { signer: boolean; writable: boolean }>([[o.feePayer, { signer: true, writable: true }]]);
-  for (const ix of o.instructions) for (const a of ix.accounts) flags.set(a.key, { signer: a.signer, writable: a.writable });
   const added: string[] = budgetChanged ? [COMPUTE_BUDGET_PROGRAM] : [];
   let next = 0;
   for (let i = 0; i < sRest.length; i++) {
@@ -250,19 +337,53 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
       next++;
       continue;
     }
-    if (!ALLOWED_WALLET_ADDITIONS.has(ix.programId)) return diff(`instruction ${i} is not an ordered instruction and program ${ix.programId} is not allowed`, "program_not_allowed");
+    if (!ALLOWED_WALLET_ADDITIONS.has(ix.programId)) {
+      // The next ordered instruction was rewritten in place (same program) or an unknown program was inserted.
+      const expected = oRest[next];
+      if (expected && expected.programId === ix.programId) return diff(`instruction ${i} ${describeDifference(expected, ix)}`, "ordered_instruction");
+      return diff(`added program ${short(ix.programId)} not allowed at instruction ${i}`, "program_not_allowed");
+    }
     // A flag is per message, so an account the order already had keeps its ordered flags (an assertion on the payer wallet
     // sees it as a writable signer). Any account that is new to the message must be read-only and not a signer.
-    // An account loaded from a lookup table that the order did not already use cannot be added at all.
-    const bad = ix.accounts.some((a) => {
-      const known = flags.get(a.key);
-      if (known) return known.signer !== a.signer || known.writable !== a.writable;
-      return a.key.startsWith("lut:") || a.signer || a.writable;
-    });
-    if (bad) return diff(`added instruction ${i} (${ix.programId}) changes an account flag or adds a signer or writable account`, "account_flags");
+    for (let n = 0; n < ix.accounts.length; n++) {
+      const a = ix.accounts[n];
+      const known = ro.accounts.get(a.key);
+      const ok = known ? known.signer === a.signer && known.writable === a.writable : !a.signer && !a.writable;
+      if (!ok) return diff(`added instruction ${i} account ${n} changes a flag or adds a signer or writable account`, "account_flags");
+    }
     added.push(ix.programId);
   }
-  if (next !== oRest.length) return diff(`ordered instruction ${next} is missing or changed`, "ordered_instruction");
-  if (added.length === 0) return diff("messages differ with no added instruction", "no_addition");
-  return { kind: "wallet_additions", added };
+  if (next !== oRest.length) {
+    const near = sRest[next];
+    return diff(`ordered instruction ${next} is missing or changed${near && near.programId === oRest[next].programId ? ` (${describeDifference(oRest[next], near)})` : ""}`, "ordered_instruction");
+  }
+  // No additions is a repack only (for example lookup tables rebuilt) with an identical effect. It is a modified message all the same.
+  return { kind: "wallet_additions", added: [...new Set(added)] };
+}
+
+/**
+ * Same comparison, loading lookup table contents through `loadTable` (the server's own RPC) once per table for this
+ * call. A table that cannot be loaded or parsed (null or an error) is left out, which refuses the message as
+ * `lookup_table_unresolved`. Table contents are never read from the client.
+ */
+export async function compareOrderedMessageWithTables(
+  ordered: Uint8Array,
+  signed: Uint8Array,
+  loadTable: (address: string) => Promise<readonly string[] | null>,
+): Promise<MessageComparison> {
+  if (ordered.length === signed.length && Buffer.compare(ordered, signed) === 0) return { kind: "same" };
+  const addresses = new Set<string>();
+  for (const m of [decodeMessage(ordered), decodeMessage(signed)]) for (const l of m?.lookups ?? []) addresses.add(l.table);
+  const tables = new Map<string, readonly string[]>();
+  await Promise.all(
+    [...addresses].map(async (a) => {
+      try {
+        const t = await loadTable(a);
+        if (t) tables.set(a, t);
+      } catch {
+        // Unavailable RPC leaves the table unresolved, which refuses the message. Nothing is sent.
+      }
+    }),
+  );
+  return compareOrderedMessage(ordered, signed, tables);
 }

@@ -66,11 +66,17 @@ export interface V0Spec {
   extraSigner?: string;
 }
 
-export function compileV0(spec: V0Spec): Uint8Array {
+/** Table contents where entry i is the name `lut:<table>:<i>`, matching the account names the V0Spec fixtures use. */
+export function identityTables(tables: string[], size = 16): Map<string, string[]> {
+  return new Map(tables.map((t) => [t, Array.from({ length: size }, (_, i) => `lut:${t}:${i}`)]));
+}
+
+/** `tables` gives real table contents: loaded accounts are then named by the address the table holds at that index. */
+export function compileV0(spec: V0Spec, tables?: ReadonlyMap<string, readonly string[]>): Uint8Array {
   const statics = [spec.feePayer, ...(spec.extraSigner ? [spec.extraSigner] : []), ...spec.writable, ...spec.readonly];
   const loaded = [
-    ...spec.lookups.flatMap((l) => l.writable.map((i) => `lut:${l.table}:${i}`)),
-    ...spec.lookups.flatMap((l) => l.readonly.map((i) => `lut:${l.table}:${i}`)),
+    ...spec.lookups.flatMap((l) => l.writable.map((i) => tables?.get(l.table)?.[i] ?? `lut:${l.table}:${i}`)),
+    ...spec.lookups.flatMap((l) => l.readonly.map((i) => tables?.get(l.table)?.[i] ?? `lut:${l.table}:${i}`)),
   ];
   const flat = [...statics, ...loaded];
   const out: number[] = [0x80, spec.extraSigner ? 2 : 1, spec.extraSigner ? 1 : 0, spec.readonly.length, ...compact(statics.length)];
