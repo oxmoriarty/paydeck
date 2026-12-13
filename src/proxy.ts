@@ -1,13 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isProtectedPath, loginUrlFor, parseReturnTo } from "@/lib/auth/return-to";
+import { embeddedConfig } from "@/lib/embedded/config";
 import { buildCsp, newNonce } from "@/lib/security/csp";
 
 // Refreshes the Supabase session cookie and gates the signed in application area.
 // Authorization is still enforced again in every route handler and by RLS.
 export async function proxy(request: NextRequest) {
   const nonce = newNonce();
-  const csp = buildCsp({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, isDev: process.env.NODE_ENV !== "production" });
+  const embedded = embeddedConfig(process.env);
+  const csp = buildCsp({
+    nonce,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    isDev: process.env.NODE_ENV !== "production",
+    // Privy hosts are allowed only when embedded wallets are enabled.
+    ...(embedded.enabled ? { privySolanaRpcUrl: embedded.solanaRpcUrl } : {}),
+  });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   // Validated destination for server components that must send a person to login or signup and back.

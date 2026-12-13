@@ -10,6 +10,7 @@ import { nowMs } from "@/lib/format/now";
 import { sumUsdcOutputs } from "@/lib/format/received-amount";
 import { usdc } from "@/lib/format/usdc";
 import { preferredCurrency } from "@/server/account";
+import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { usdRatesOrNull } from "@/server/market/rates";
@@ -29,6 +30,8 @@ export default async function AppHome() {
     activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => ({ ...a, amount: a.received_usdc_base_units })),
     usdcMint(),
   );
+  // The Deposit link shows only for a Paydeck (Privy) wallet while embedded wallets are enabled.
+  const showDeposit = embeddedWalletsConfig().enabled && (await walletKindFor(user.id)) === "embedded";
   const receivedValue = usdcToPreferred(received, currency, rates, nowMs());
   const short = `${state.walletAddress.slice(0, 4)}...${state.walletAddress.slice(-4)}`;
 
@@ -54,6 +57,7 @@ export default async function AppHome() {
             ["/app/pay", "Pay a username"],
             ["/app/receive", "Receive: your QR and link"],
             ["/app/activity", "Activity"],
+            ...(showDeposit ? [["/app/deposit", "Deposit to your Paydeck wallet"]] : []),
             ["/app/settings", "Settings and wallet"],
             ...(state.accountType === "merchant"
               ? [

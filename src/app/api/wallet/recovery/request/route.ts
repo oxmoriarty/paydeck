@@ -1,6 +1,7 @@
 import { errors, json } from "@/lib/api/respond";
 import { logError } from "@/lib/log";
 import { recoveryRequestSchema } from "@/lib/validation/schemas";
+import { walletKindFor } from "@/server/embedded";
 import { recordAudit } from "@/server/services/audit";
 import { requestRecovery } from "@/server/services/wallet-change";
 import { walletChangeDeps } from "@/server/wallet-change";
@@ -15,6 +16,10 @@ export async function POST(request: Request) {
   if (g instanceof Response) return g;
   const parsed = recoveryRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return errors.badRequest();
+  // Privy handles recovery of an embedded wallet. The 48 hour Paydeck recovery is for external wallets only.
+  if ((await walletKindFor(g.user.id)) === "embedded") {
+    return json({ error: "embedded_wallet", message: "Your wallet is recovered through Privy, not through Paydeck. Use the recovery options Privy offers for your wallet." }, 403);
+  }
   try {
     const r = await requestRecovery(walletChangeDeps(), {
       userId: g.user.id,

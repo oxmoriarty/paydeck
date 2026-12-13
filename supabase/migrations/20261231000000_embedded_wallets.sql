@@ -287,3 +287,60 @@ revoke all on function public.merchant_sales(uuid, integer) from public, anon, a
 revoke all on function public.payment_refunds(text) from public, anon, authenticated;
 revoke all on function public.admin_review_queue(uuid, integer) from public, anon, authenticated;
 revoke all on function public.admin_review_detail(uuid, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Part 4: wallet kind (external or embedded)
+--
+-- wallets.wallet_kind records how the account's one wallet is held:
+--   external   a wallet app the person already has (Wallet Standard). The default, and what every existing row is.
+--   embedded   a Solana wallet created inside Paydeck through Privy.
+-- The kind decides which signer the browser uses and whether the 48 hour lost wallet recovery applies (external
+-- only; Privy handles recovery of embedded wallets). It never changes who may receive money: the address stays
+-- unique and bound through the same signature proof as before. The application reads a missing column as
+-- 'external' and hides the Create a wallet option, so it keeps working before this part is applied.
+-- Client roles have select only on wallets, so the column is changed only through the functions below.
+
+alter table public.wallets
+  add column if not exists wallet_kind text not null default 'external';
+
+alter table public.wallets drop constraint if exists wallets_wallet_kind_supported;
+alter table public.wallets
+  add constraint wallets_wallet_kind_supported check (wallet_kind = any (array['external', 'embedded']));
+
+-- Replacement that also sets the kind of the new wallet, in the same transaction as the swap.
+-- Returns the same status values as replace_wallet.
+create or replace function public.replace_wallet_with_kind(
+  p_user_id uuid,
+  p_old_challenge_id uuid,
+  p_old_nonce_hash text,
+  p_new_challenge_id uuid,
+  p_new_nonce_hash text,
+  p_new_address text,
+  p_new_kind text,
+  p_wallet_name text default null,
+  p_ip_hash text default null,
+  p_now timestamptz default now()
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  result jsonb;
+begin
+  if p_new_kind is null or p_new_kind <> all (array['external', 'embedded']) then
+    return jsonb_build_object('status', 'challenge_invalid');
+  end if;
+  result := public.replace_wallet(
+    p_user_id, p_old_challenge_id, p_old_nonce_hash, p_new_challenge_id, p_new_nonce_hash,
+    p_new_address, p_wallet_name, p_ip_hash, p_now);
+  if result ->> 'status' = 'replaced' then
+    update public.wallets set wallet_kind = p_new_kind where user_id = p_user_id;
+  end if;
+  return result;
+end;
+$$;
+
+revoke all on function public.replace_wallet_with_kind(uuid, uuid, text, uuid, text, text, text, text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.replace_wallet_with_kind(uuid, uuid, text, uuid, text, text, text, text, text, timestamptz) to service_role;

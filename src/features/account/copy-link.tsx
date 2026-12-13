@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui";
 
-export function CopyLink({ value }: { value: string }) {
+export function CopyLink({ value, label = "Copy link" }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-2">
@@ -19,7 +19,7 @@ export function CopyLink({ value }: { value: string }) {
           }
         }}
       >
-        {copied ? "Copied" : "Copy link"}
+        {copied ? "Copied" : label}
       </Button>
     </div>
   );

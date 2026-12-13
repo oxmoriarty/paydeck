@@ -46,6 +46,15 @@ export const replaceRequestSchema = z.object({
   old: proofSchema,
   new: proofSchema,
   walletName: z.string().max(60).optional(),
+  /** Embedded (Privy) wallets only. Absent means an external wallet. */
+  newWalletKind: z.enum(["external", "embedded"]).optional(),
+});
+
+export const embeddedLinkSchema = z.object({
+  walletAddress: walletAddressSchema,
+  challengeId: z.string().uuid(),
+  nonce: z.string().min(16).max(128),
+  signature: z.string().min(64).max(128),
 });
 
 export const recoveryRequestSchema = z.object({ newWalletAddress: walletAddressSchema, proof: proofSchema });

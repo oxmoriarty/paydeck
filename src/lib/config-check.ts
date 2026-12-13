@@ -173,8 +173,27 @@ export function checkApp(env: Env): GroupResult {
   ]);
 }
 
+export function checkEmbeddedWallets(env: Env): GroupResult {
+  const id = val(env, "NEXT_PUBLIC_PRIVY_APP_ID");
+  const secret = val(env, "PRIVY_APP_SECRET");
+  const notes = ["Optional. Embedded wallets (Privy) are on only when BOTH the app id and the app secret are set. Otherwise nothing Privy related is shown or loaded."];
+  if ((id && !secret) || (!id && secret)) notes.push("Only one of NEXT_PUBLIC_PRIVY_APP_ID and PRIVY_APP_SECRET is set, so embedded wallets stay OFF. Set both or neither.");
+  return group(
+    "Embedded wallets (Privy)",
+    [
+      make(env, "NEXT_PUBLIC_PRIVY_APP_ID", false, (v) => (/^[A-Za-z0-9_-]{8,64}$/.test(v) ? null : "does not look like a Privy app id")),
+      make(env, "PRIVY_APP_SECRET", false, (v) => (v === id ? "must not equal the app id (the secret is server-only)" : null)),
+      make(env, "NEXT_PUBLIC_PRIVY_SOLANA_RPC_URL", false, (v) => {
+        const p = urlProblem(v);
+        return p ?? (new URL(v).protocol === "https:" ? null : "must use https");
+      }),
+    ],
+    notes,
+  );
+}
+
 export function checkConfig(env: Env): GroupResult[] {
-  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env), checkAdminRateLimits(env)];
+  return [checkApp(env), checkSupabase(env), checkCoinGecko(env), checkJupiter(env), checkSolanaRpc(env), checkPayments(env), checkReconcile(env), checkAdminRateLimits(env), checkEmbeddedWallets(env)];
 }
 
 /** Variables that block a live check. Used to record BLOCKED status with the exact names. */

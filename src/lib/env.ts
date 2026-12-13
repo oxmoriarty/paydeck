@@ -34,6 +34,13 @@ const serverSchema = z.object({
     .string()
     .optional()
     .transform((raw) => parseAdminLimit(raw, PUBLIC_ORDER_DEFAULTS.perInvoice)),
+  /**
+   * Embedded wallets (Privy). Optional. Both the app id and the secret must be set to turn the feature on; see
+   * src/lib/embedded/config.ts. Never required, never validated as a failure: a bad value just leaves it off.
+   */
+  NEXT_PUBLIC_PRIVY_APP_ID: z.string().optional(),
+  PRIVY_APP_SECRET: z.string().optional(),
+  NEXT_PUBLIC_PRIVY_SOLANA_RPC_URL: z.string().optional(),
   /** Single setting for Token-2022 transfer fee tokens. Unset or empty means off (fee tokens rejected). Only true or false are valid. */
   TOKEN_2022_TRANSFER_FEE_SUPPORT: z
     .string()
