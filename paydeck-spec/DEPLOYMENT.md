@@ -207,3 +207,19 @@ Recovery sweep failures: the route returns HTTP 500 when any completion throws, 
 
 Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
 
+
+## Embedded wallets (Privy, optional, 2027-01-10)
+
+**Plan warning:** Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.
+
+Variables (all optional, leave empty to keep the feature off): `NEXT_PUBLIC_PRIVY_APP_ID` (public), `PRIVY_APP_SECRET` (server only), `NEXT_PUBLIC_PRIVY_SOLANA_RPC_URL` (public https RPC for refund broadcast, default `https://api.mainnet-beta.solana.com`, never a key bearing URL). Setting only one of the first two keeps the feature off and `config:check` says so.
+
+Setup order:
+1. Apply migration `20261231000000_embedded_wallets.sql` in the Supabase SQL editor.
+2. Ensure Supabase asymmetric JWT signing keys are in use and note the JWKS URL `<supabase-url>/auth/v1/.well-known/jwks.json` (Privy accepts RS256 or ES256 only, not the legacy HS256 secret).
+3. Create the Privy app (Scale plan, request Custom authentication access): JWT based custom auth with the JWKS URL, JWT ID claim `sub`, Solana embedded wallets, passkey MFA, allowed origins for the production and preview domains.
+4. Set the env variables in Vercel.
+5. Redeploy.
+6. Run `npm run config:check`.
+
+The Content Security Policy adds Privy hosts only when enabled. Not verified against a real Privy app or browser.

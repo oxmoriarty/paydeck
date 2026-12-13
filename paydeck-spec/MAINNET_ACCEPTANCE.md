@@ -161,3 +161,18 @@ The setting `TOKEN_2022_TRANSFER_FEE_SUPPORT` is `false` by default and must sta
 1. On an HTTPS deployment scan an invoice QR and a receive QR with the in-app scanner on a phone and a desktop with a webcam, signed in and signed out. Expected: invoice opens `/i/<reference>`; personal signed in opens Pay, signed out goes to login and then Pay.
 2. The public landing page has no scanner and must not request the camera. Confirm no camera prompt appears on `/`. A signed in visitor who opens `/login` is forwarded to the app.
 3. Scan an external URL QR. Expected: rejected, not opened. Deny the camera: paste fallback works. Close the panel: camera indicator off. Record browser, OS and result. Untested.
+
+## R. Embedded wallet (device check, needs a configured Privy app on the Scale plan)
+Create a wallet in onboarding, confirm the address, deposit a small amount, pay from it (no extra prompts with MFA off), turn passkey MFA on and off, export the key, request a refund signed by it. Confirm the Privy lookup binds the wallet. Verify items 1 to 8 of the TESTING.md unverified list, including whether a JWT login counts as an MAU and CSP in a real browser.
+
+## S. Address recipient
+Pay a fresh System account address, an existing wallet, a Paydeck wallet (username shown), your own wallet (refused), a token account, a mint and a program (refused). Confirm funds arrive for the intended owner.
+
+## T. Send as is
+Pay with a non-USDC token and Recipient gets Send as is: recipient receives the exact token, receipt shows the token amount, no refund action, sales shows `sent_as_is_payments` outside the USDC total. Repeat with SOL (rent minimum for an empty recipient) and a Token-2022 fee token.
+
+## U. Solana Pay transfer request
+Scan a plain address and a transfer request (with reference and memo). Check recipient, token and amount lock, reference and memo on chain, and that a transaction request is refused. **To verify against docs.solanapay.com**: memo ordering and spec details (the site was unreachable from the sandbox).
+
+## V. Recipient gets default
+Change the default in Settings, confirm Normal Pay uses it, and that invoices stay USDC.

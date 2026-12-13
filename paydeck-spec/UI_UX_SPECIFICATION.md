@@ -205,3 +205,12 @@ The account's preferred currency (stored server side) is the default for new inv
 - Too many guest order requests: a short "try again shortly" state (HTTP 429 with `Retry-After`), not a failure of the invoice.
 - A swap quote that cannot guarantee the minimum after slippage is refused ("This quote cannot guarantee the amount this invoice needs. Try again or choose a different token.").
 - Estimates in the preferred currency are always labelled as estimates, never as settlement amounts.
+
+## Embedded wallets, address recipients, Recipient gets (2027-01-10)
+- **Onboarding:** two secondary buttons of equal weight, "Create a wallet", a separator "OR", "Connect my wallet". Shown only when embedded wallets are configured and the database migration is applied.
+- **Settings:** Embedded wallet panel (passkey MFA switch, off by default; Export key; recovery text; Deposit link). Recipient gets control (Send as is or Convert to USDC). Replace wallet warns that funds stay in the old wallet and must be moved first.
+- **Deposit** (`/app/deposit`): wallet address, copy and QR. No fee note.
+- **Pay:** heading "Pay a username or address". An address shows in full with "Transfers to an address can't be reversed. Check it carefully." A Paydeck wallet also shows the username. A segmented control under the Amount box sets Recipient gets for the payment. Rent row shows only when the recipient USDC account is missing.
+- **Receipt and activity:** Send as is shows the token amount, not USDC, and no refund action.
+- **Scanner:** reads address and Solana Pay transfer requests, locks recipient, token and amount from the request. UI text says "Solana Pay request".
+- Not verified in a browser.

@@ -186,3 +186,13 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 
 ## Order errors added by the approved decisions
 `POST /api/payments/order` (and the guest order) can also return: `422 insufficient_usdc` (USDC payer without enough USDC), `422 insufficient_sol` (not enough SOL for network fee and rent), `422 quote_unprotected` (the quote has no worst case figure), `422 token_ineligible` with `EXT_TRANSFER_FEE` for a fee token while `TOKEN_2022_TRANSFER_FEE_SUPPORT` is off, `503 chain_unavailable`. A signed in USDC order returns a direct transfer (router `direct_usdc`) with no Jupiter fields.
+
+## Embedded wallets, recipients and transfer requests (2027-01-10)
+- `GET /api/wallet/embedded/info`: whether embedded wallets are on (env set and `wallets.wallet_kind` exists) and the account's wallet kind. Everything stays hidden otherwise.
+- `POST /api/wallet/embedded/link`: binds the Privy wallet. Needs the Privy lookup (type wallet, chain solana, client privy, connector embedded), the signup challenge signature and the unique and one wallet rules.
+- `POST /api/wallet/replace`: new field `newWalletKind`. Embedded needs Privy ownership. `POST` recovery request returns `403` for embedded wallets.
+- `POST /api/recipients/resolve` `{ address }`: returns `adr_` reference, address, username if a Paydeck wallet. `503` when the safety check cannot run.
+- `POST /api/payments/order`: `addressReference` (exactly one target), `recipientGets` (`send_as_is` or `convert_usdc`, absent keeps swap, refused with invoices), `references` and `memo` for address transfers. Quote carries `sendAsIs`.
+- `POST /api/payments/transfer-request`: resolves a Solana Pay transfer request.
+- `POST /api/tokens/eligibility`: accepts `recipientGets=send_as_is` (price and mint policy only).
+- `GET|PATCH /api/account/preferences`: `recipientGets` added next to `currency`. `PATCH` returns `503` when the migration is not applied.

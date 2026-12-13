@@ -88,6 +88,8 @@ Order: `20261229000000_remove_payment_requests.sql` first, then `20261230000000_
 
 The list must match `ls supabase/migrations`. If a newer file exists, apply it too and update this table.
 
+**Migration 21: `20261231000000_embedded_wallets.sql`** (embedded wallets release, additive). Apply it after `20261230000000_preferred_currency.sql`. It adds `profiles.recipient_gets_default`, `wallets.wallet_kind`, their service role only functions (`get_recipient_gets_default`, `set_recipient_gets_default`, `replace_wallet_with_kind`) and replaces the sales, activity and admin review json functions so Send as is amounts are not added into USDC totals. Check: `select column_name from information_schema.columns where column_name in ('recipient_gets_default','wallet_kind');` returns two rows. Tested on PGlite and local PostgreSQL only. For embedded wallets Supabase must also use asymmetric JWT signing keys with a JWKS URL (see DEPLOYMENT.md).
+
 Check after applying: `select proname from pg_proc where proname in ('settle_payment','claim_payment_reconcile','replace_wallet','publish_invoice','admin_reopen_for_verification');` returns five rows. Every table in `public` shows `rowsecurity = true` in `pg_tables`.
 
 Identifiers were audited (unique, strictly ascending, CLI compatible, no correction needed); see DATABASE.md, Migration audit. New migrations must be hand named with a version above `20261230000000`, because `supabase migration new` would stamp an earlier real date and `db push` rejects that without `--include-all`.

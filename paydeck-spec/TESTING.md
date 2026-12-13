@@ -292,3 +292,19 @@ Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupit
 - Payment Request removal migration, duplicate stop and delete rules: `tests/integration/payment-requests-removal.test.ts`.
 - Results on branch `product-model-consolidation`: `npm run typecheck` exit 0, `npm run lint` exit 0, `npm test` 79 files passed and 2 skipped (81), 1232 tests passed and 34 skipped (1266), `npm run build` exit 0, `npm run pg:test` 3 files and 44 tests passed, `npm run config:check` exit 1 (expected without credentials; the new variables show as not set and optional).
 - NOT verified: all external behavior (fee token quotes, `otherAmountThreshold` on live orders, CoinGecko multi address responses and credits, rate limit behavior behind a real proxy, hosted Supabase migration run). See MAINNET_ACCEPTANCE.md M to Q.
+
+## Embedded wallets phase (2027-01-10)
+- Added tests: `address-recipient`, `embedded-wallets`, `send-as-is-amount`, `received-amount`, `solana-pay` (unit), `send-as-is`, `transfer-request`, `recipient-gets-preference`, `wallet-change` additions (integration), `send-as-is-totals` and wallet additions (pg-concurrency). Final run (2027-01-10): typecheck, lint and build clean; `npm test` 93 files passed (3 skipped files), 1488 tests passed, 41 skipped; `npm run pg:test` 4 files, 51 tests passed.
+- Mocked only: Privy lookup, RPC (`getAccountInfo`), CoinGecko. No Privy app, browser, live wallet or real transaction was used.
+- **Unverified items:**
+  1. Privy JWT auth needs the Scale plan and Custom authentication access.
+  2. Supabase must use asymmetric JWT signing keys with a JWKS URL (not checked on Paydeck's project).
+  3. Passkey linking and MFA enrollment for a JWT authenticated Privy user are not stated in the docs.
+  4. Whether `showWalletUIs: false` suppresses prompts on signing with MFA off.
+  5. A Privy user is assumed created on first JWT login with custom user id equal to the Supabase user id.
+  6. Refund broadcast from the browser over the public RPC (rate limits).
+  7. CSP completeness in a real browser (Privy may need more hosts).
+  8. Privy MAU rules and whether a JWT login counts as an MAU.
+  9. No UI was run in a browser (onboarding, Settings, Deposit, Pay, scanner, receipts).
+  10. Solana Pay spec details (memo order, references) could not be checked, docs.solanapay.com was unreachable.
+  11. Live CoinGecko and RPC behavior for Send as is.

@@ -9,7 +9,7 @@ This document records approved decisions and gates that remain to be verified.
 | Product name | Paydeck |
 | Product | Universal non-custodial Solana payments |
 | Network | Solana Mainnet |
-| Wallet custody | External wallets only; no app custody |
+| Wallet custody | External wallets, plus optional Privy embedded wallets (D-36). Paydeck never holds keys |
 | Account model | One account with Personal or Merchant type |
 | Wallet count | One verified wallet per account |
 | Settlement asset | USDC |
@@ -18,7 +18,7 @@ This document records approved decisions and gates that remain to be verified.
 | Swap execution | Jupiter Swap API V2 `/order` + `/execute` |
 | On-chain verification | Solana RPC, independently in backend |
 | Custom program | None |
-| Solana Pay | Excluded from v1 |
+| Solana Pay | Excluded from v1, revised: scanner reads Solana Pay transfer requests only (D-37) |
 | Username | Unique identity mapped server-side to verified wallet |
 | Fiat denominations | NGN, USD, EUR |
 | Invoices | One successful transaction per invoice |
@@ -282,3 +282,28 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Token amount:** the editable token field is removed. The computed input amount is sent as before and shown as "You send" in the review. Server calculation and validation are unchanged.
 - **No MAX chip:** omitted by decision for this change. It can be added later without changing the rules above.
 - **Unverified:** layout, focus trap and mobile sheet behavior in a real browser (no DOM test environment).
+
+## D-36: Privy embedded wallets (2027-01-10)
+- **Revision by user decision:** the earlier exclusion of app-generated wallets (PRODUCT_REQUIREMENTS "Out of scope", AGENTS.md) is revised. A person can now choose a wallet created for them. Paydeck still never sees or stores a private key. Keys live with Privy and are exportable by the owner.
+- **Provider:** Privy only for the embedded option. Connecting an existing wallet stays as before. Both are Solana wallets and the account still has one verified wallet.
+- **Onboarding:** two equal secondary buttons, "Create a wallet", then "OR", then "Connect my wallet". Shown only when the feature is configured.
+- **No second login:** the Supabase access token is given to Privy as a JWT (custom auth, JWT ID claim `sub`). Privy login is never called. The server confirms a wallet belongs to the account with Privy's REST lookup by custom user id and also requires a signup challenge signature by that wallet.
+- **Passkey MFA:** off by default. The owner turns it on or off in Settings. Export and unenroll need MFA verification once enrolled.
+- **Deposit screen:** `/app/deposit` shows the address and a QR code. It carries no fee note.
+- **Key export:** Settings, "Export key", through Privy's own export screen.
+- **Recovery:** an embedded wallet uses Privy recovery. The Paydeck 48 hour lost wallet flow applies only to external wallets (`403` for embedded).
+- **Replacement:** replacing a wallet (either kind) warns that funds stay in the old wallet and must be moved first. An embedded replacement wallet must be proven with Privy ownership.
+- **Plan correction:** Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.
+- **Lazy and gated:** Privy is loaded by dynamic import only for an embedded account or a person who clicked Create a wallet. CSP hosts for Privy are added only when enabled. Code fails safe when migration `20261231000000` is not applied.
+
+## D-37: Address recipients, Recipient gets, QR addresses and Solana Pay transfers (2027-01-10)
+- **Revision by user decision:** the earlier exclusion of Solana Pay and of QR codes carrying a raw address is revised for the scanner only. Paydeck's own QR codes still encode application URLs.
+- **Address recipients in Normal Pay:** the payer can enter a username or a Solana address. An address is checked server side (`POST /api/recipients/resolve`, signed 10 minute `adr_` reference): allowed if the account does not exist or is System owned and not executable, refused for programs, token accounts, mints and any other owner. It fails closed (503) on RPC error and is checked again at order creation. Own wallet is refused. UI states that transfers to an address cannot be reversed.
+- **Recipient gets:** `send_as_is` (default, the recipient gets the exact token the payer chose by direct transfer) or `convert_usdc` (swap to USDC through Jupiter). Chosen per account in Settings, stored in `profiles.recipient_gets_default`. Invoices and USDC payments ignore it, invoices are always USDC.
+- **QR scanner:** accepts a plain address and Solana Pay **transfer** requests only. Transaction requests are refused. References are added as read-only keys and the memo as a Memo program instruction placed first.
+- **Not verified:** the Solana Pay spec site (docs.solanapay.com) was unreachable from the sandbox, so memo ordering and other spec details are from memory. **To verify** against the spec and a real wallet.
+
+## D-38: Send as is accounting (2027-01-10)
+- **Fix:** for Send as is, `payments.output_usdc_value` holds token base units, not USDC (the column name is historical). `merchant_sales` and the activity and admin review functions now return `output_mint`, exclude Send as is from USDC totals and count them in `sent_as_is_payments`. The UI formats the amount by its token.
+- **Refunds:** the app layer refuses refunds for a non-USDC `output_mint`.
+- **Known gap (follow-up):** the SQL function `create_refund` still accepts a confirmed Send as is payment. Only the app layer refuses it. Move the rule into SQL in a later migration.

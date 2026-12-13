@@ -204,3 +204,11 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 
 ## Payment execute credentials
 `POST /api/payments/execute` needs a session or the guest proof, which is the `guestWallet` body field. With neither it returns `401` before any lookup. With credentials that do not match the payment it returns the uniform `404`.
+
+## Embedded wallets (Privy, 2027-01-10)
+- The Supabase access token is passed to Privy (custom auth, JWT ID claim `sub`). Privy login is never called, so there is no second login. Privy needs asymmetric Supabase JWT signing keys (JWKS at `<supabase-url>/auth/v1/.well-known/jwks.json`), not the legacy HS256 secret.
+- Binding: the server asks Privy for the user by custom id and accepts an address only if it is a Solana wallet with client privy and connector embedded. The wallet must also sign the signup challenge. One wallet per account, unique across accounts.
+- Passkey MFA is off by default, toggled in Settings. Once enrolled, unenroll and export need MFA verification (cached 15 minutes per Privy docs).
+- Recovery: embedded wallets use Privy recovery. The 48 hour Paydeck flow is for external wallets and returns `403` for embedded ones.
+- Replacement: the new wallet is proven by signature (and Privy ownership if embedded). The UI warns that funds are not moved and the owner must move them first.
+- Plan: Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.

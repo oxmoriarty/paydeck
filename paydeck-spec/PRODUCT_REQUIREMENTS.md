@@ -121,7 +121,7 @@ An unauthenticated visitor on a protected page is sent to login with a validated
 - Permanent receive QR for both account types.
 - Merchant invoice-specific QR and payment link.
 - QR encodes an application URL with username or invoice reference.
-- QR must not encode a raw wallet address or Solana Pay URI.
+- Paydeck's own QR must not encode a raw wallet address or Solana Pay URI. The scanner may read both (D-37).
 - QR links open a clear recipient/payment screen and resolve all sensitive payment details server-side.
 - Public invoice links must not reveal private account information.
 
@@ -152,9 +152,9 @@ These are invoice/amount denomination and display currencies, not payment tokens
 
 ## 12. Out of scope for v1
 
-- Solana Pay.
+- Solana Pay beyond reading transfer requests in the scanner (revised by user decision, D-37).
 - Custom Solana program.
-- Custodial or app-generated wallets.
+- Custodial wallets. Optional Privy embedded wallets are in scope by user decision (D-36); Paydeck never holds keys.
 - Bank transfers, bank accounts, or manual invoice settlement.
 - Partial invoice payments and invoice top-ups.
 - Automatic refunds.
@@ -163,3 +163,10 @@ These are invoice/amount denomination and display currencies, not payment tokens
 - Guaranteed support for all Token-2022 extensions.
 - Coinbase Wallet.
 - Telegram Mini App as a required launch feature. Backend APIs should remain reusable by a future Telegram frontend, but Telegram is optional and only if time permits.
+
+## 13. Embedded wallets, address recipients and Send as is (2027-01-10)
+- Onboarding offers Create a wallet (Privy embedded) or Connect my wallet. Privy only. The feature is hidden unless configured.
+- Passkey MFA is off by default and toggled in Settings. Owners can export their key and see a Deposit screen.
+- Normal Pay accepts a username or a safe Solana address. Recipient gets: Send as is (default) or Convert to USDC, default set in Settings.
+- The scanner accepts a plain address and Solana Pay transfer requests.
+- Plan: Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.

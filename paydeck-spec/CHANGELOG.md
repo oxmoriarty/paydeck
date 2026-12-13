@@ -1,5 +1,15 @@
 # Changelog
 
+## 2027-01-10 - Embedded wallets (Privy), address recipients, Send as is, QR addresses and Solana Pay transfers
+- Optional Privy embedded wallets: onboarding shows "Create a wallet", "OR", "Connect my wallet". Supabase JWT auth into Privy, no second login. Passkey MFA off by default and toggled in Settings. Deposit screen (`/app/deposit`, address and QR, no fee note). Key export. Privy recovery for embedded wallets, the 48 hour flow stays for external wallets. Replacement warns to move funds first. Hidden and inert unless `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set.
+- Normal Pay accepts a username or an address with server side safety rules. "Recipient gets": Send as is (default) or Convert to USDC, set in Settings (`profiles.recipient_gets_default`).
+- QR scanner reads a plain address and Solana Pay transfer requests (transaction requests refused).
+- Accounting fix: `merchant_sales` excludes Send as is from USDC totals and returns `sent_as_is_payments`.
+- Migration `20261231000000_embedded_wallets.sql` (additive). Earlier "no app-generated wallets" and "no Solana Pay" exclusions are revised by user decision (D-36, D-37).
+- **Plan correction:** Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.
+- Known gap: SQL `create_refund` still accepts a confirmed Send as is payment, the app layer refuses it.
+- Not verified: Privy flows, passkey MFA, Solana Pay details, anything in a browser or with a live wallet. See MAINNET_ACCEPTANCE.md R to V and TESTING.md.
+
 ## 2027-01-09 - CoinGecko / GeckoTerminal link on token search results
 - Each search result (not the wallet holdings list) shows a small official CoinGecko logo to the right of the copyable short mint, linking to `https://www.coingecko.com/en/coins/<coingeckoId>`. Without a valid coin id it shows the GeckoTerminal logo linking to `https://www.geckoterminal.com/solana/tokens/<mint>`. Ids and mints are validated and encoded; with neither valid, no logo is shown. Links carry `utm_source=paydeck&utm_medium=referral`, open in a new tab with `rel="noopener noreferrer"`, and have a 44px hit area.
 - The link and the copy button are outside the selectable row button, so clicking them never selects a token (also on inactive rows). The search row now carries `coingeckoId` (already known server side).

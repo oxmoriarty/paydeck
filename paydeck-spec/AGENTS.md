@@ -14,7 +14,7 @@ These instructions apply to Kiro, Antigravity, Codex, and any future coding agen
 - The application is non-custodial. Never request, store, log, transmit, or expose wallet private keys or seed phrases.
 - Solana Mainnet is the target network.
 - Do not create a custom Solana program.
-- Do not add Solana Pay in v1. The app uses its own username-based QR codes and invoice/payment links.
+- Do not add Solana Pay in v1 beyond the scanner reading transfer requests (revised by user decision, D-37). The app uses its own username-based QR codes and invoice/payment links.
 - CoinGecko is the exclusive source of token discovery, prices, liquidity, volume, market history, on-chain market/pool data, and market intelligence.
 - Jupiter is used exclusively to construct and execute swap routes. Never use Jupiter as a token discovery, pricing, liquidity, volume, metadata, or market-data fallback.
 - Solana RPC is for on-chain account/mint/program inspection, balances, transaction retrieval, and independent verification. Never use RPC as a market-data source.

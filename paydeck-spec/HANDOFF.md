@@ -585,3 +585,16 @@ Decisions D-23 to D-32 in DECISIONS.md. Done in code (doubles, PGlite and local 
 Checks (2026-12-30): typecheck and lint exit 0; `npm test` 79 files passed and 2 skipped, 1232 tests passed and 34 skipped; build exit 0; `npm run pg:test` 44 passed; `config:check` exit 1 (expected without credentials).
 
 **Open items for the owner:** MAINNET_ACCEPTANCE.md steps M to Q. Step Q decides whether `TOKEN_2022_TRANSFER_FEE_SUPPORT` may be turned on. If Jupiter's quote already includes the transfer fee, a code follow-up is needed to skip the fee add-on for that token (only the single flag exists). Hosted Supabase: apply migrations 19 and 20 as described in SUPABASE_RUNBOOK.md. NOT verified live: Jupiter `otherAmountThreshold` and `slippageBps` on real orders, CoinGecko multi address batches and credit cost, rate limiting behind the real proxy, any wallet or device.
+
+## Embedded wallets handoff (2027-01-10, branch `embedded-wallets`)
+- Implemented: Privy embedded wallets (lazy, env gated), address recipients, Recipient gets / Send as is, QR address and Solana Pay transfer scanner, Send as is accounting fix. Decisions D-36 to D-38.
+- **Decision the owner must confirm before enabling:** Privy JWT based auth is a Privy **Scale plan** feature (confirmed at https://docs.privy.io/authentication/user-authentication/jwt-based-auth/overview.md). This conflicts with the earlier assumption that the free tier would be enough. **The owner must confirm the plan cost before enabling embedded wallets.** Until `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` are both set, the feature is hidden and inert, so production is unaffected.
+- **User setup order:**
+  1. Apply `20261231000000_embedded_wallets.sql` in the Supabase SQL editor (after `20261230000000`). Until then the feature stays off.
+  2. Ensure Supabase uses asymmetric JWT signing keys and note the JWKS URL (`<supabase-url>/auth/v1/.well-known/jwks.json`).
+  3. Create a Privy app on the Scale plan: custom authentication with that JWKS, JWT ID claim `sub`, Solana embedded wallets, passkey MFA, allowed origins (production and preview domains).
+  4. Set `NEXT_PUBLIC_PRIVY_APP_ID` and `PRIVY_APP_SECRET` (optional `NEXT_PUBLIC_PRIVY_SOLANA_RPC_URL`) in Vercel.
+  5. Redeploy.
+  6. Run `npm run config:check`.
+- Known gaps: SQL `create_refund` accepts a confirmed Send as is payment (app layer refuses). Native SOL is not in the portfolio list (reachable by search). Payer non-ATA token accounts are not used as a source.
+- Unverified: see TESTING.md list (11 items). Nothing was run in a browser or with a live wallet.

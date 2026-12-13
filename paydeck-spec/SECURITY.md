@@ -190,3 +190,11 @@ For suspected compromised account, incorrect recipient, or inconsistent transact
 - **Preferred currency:** the column is written only by a service role function that re-validates the code. It is not in the authenticated update grant.
 - **Migration safety (D-32):** the Payment Request removal stops on duplicate confirmed payments and never rewrites payment records to resolve them. It deletes request data and only never-submitted request attempts (no signature, status initiated, awaiting_signature, failed or expired); in-flight and signed payments are kept and detached. The `payment_events` append only trigger is disabled and re-enabled inside one `DO` block, so a failure rolls both back.
 - **Landing page:** no scanner and no camera request.
+
+## Embedded wallets and address recipients (2027-01-10)
+- `PRIVY_APP_SECRET` is server only. `NEXT_PUBLIC_PRIVY_APP_ID` is public. Privy CSP hosts are added only when enabled. `NEXT_PUBLIC_PRIVY_SOLANA_RPC_URL` is public, never put a key in it.
+- A client cannot claim a wallet: the server needs Privy's lookup plus a signature by the wallet.
+- Address recipients: only nonexistent or System owned non-executable accounts. Programs, token accounts, mints and other owners are refused so funds cannot be sent to an address that cannot be spent. Fails closed, rechecked at order creation, own wallet refused. The client never sends a plain recipient wallet, only a signed reference.
+- Solana Pay: transfer requests only, transaction requests refused (a transaction request could ask for an arbitrary signed transaction).
+- Send as is verification is done on finalized chain data, not on the client.
+- Unverified: CSP completeness in a real browser, `showWalletUIs: false` behavior, passkey MFA for a JWT user, refunds over the public RPC. `npm audit` reports 15 high findings in transitive packages added by Privy, not triaged.

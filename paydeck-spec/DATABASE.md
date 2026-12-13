@@ -231,3 +231,13 @@ Migration `20261230000000_preferred_currency.sql` (applied after `20261229000000
 - `profiles.preferred_currency text not null default 'USD'` with check `profiles_preferred_currency_supported` (`NGN`, `USD`, `EUR`). Every existing account becomes USD. The list mirrors `FIAT` in `src/lib/market/fx.ts` and a unit test keeps them equal.
 - Functions `get_preferred_currency(uuid)` (returns the code, or null when the account does not exist) and `set_preferred_currency(uuid, text)` (outcome `updated`, `invalid_currency` or `not_found`). Both are revoked from `public`, `anon` and `authenticated`: service role only. The column is not in the authenticated update grant, so a client cannot write it directly.
 - Not verified on hosted Supabase (PGlite and local PostgreSQL only).
+
+## Embedded wallets release (2027-01-10)
+
+Migration `20261231000000_embedded_wallets.sql`, additive, applied after `20261230000000`:
+- `profiles.recipient_gets_default` (`send_as_is` default, `convert_usdc`) with service role only `get_recipient_gets_default` and `set_recipient_gets_default`.
+- `wallets.wallet_kind` (external or embedded) and `replace_wallet_with_kind` (swap and kind in one transaction).
+- Replaced SQL json functions (`merchant_sales`, activity and admin review) return `output_mint`, exclude Send as is from USDC totals, `merchant_sales` adds `sent_as_is_payments`.
+- For Send as is (`jupiter_router = 'direct_token'`) `payments.output_usdc_value` holds token base units. `payments.recipient_user_id` is null for an address recipient with no Paydeck account.
+- Known gap: `create_refund` still accepts a confirmed Send as is payment.
+- Tested on PGlite only, not on hosted Supabase. The app treats missing columns and functions as off (embedded hidden, recipient gets `send_as_is`).
