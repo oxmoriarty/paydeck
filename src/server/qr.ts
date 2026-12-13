@@ -1,6 +1,7 @@
 import "server-only";
 import QRCode from "qrcode";
 import { parseQrPayload } from "@/lib/qr/parse";
+import { isValidSolanaAddress } from "@/lib/solana/siws";
 
 /**
  * QR for an application URL. Callers pass only Paydeck links (an invoice link or a username link),
@@ -18,4 +19,13 @@ export async function qrDataUrl(url: string): Promise<string> {
 export function appUrl(path: string): string {
   const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
   return `${base}${path}`;
+}
+
+/**
+ * QR holding only a Solana wallet address, for the Deposit screen of an embedded wallet. This is the one place a
+ * wallet address is encoded: it is the account owner's own address, shown to the owner, so someone can send funds in.
+ */
+export async function addressQrDataUrl(address: string): Promise<string> {
+  if (!isValidSolanaAddress(address)) throw new Error("qr_requires_solana_address");
+  return QRCode.toDataURL(address, { errorCorrectionLevel: "M", margin: 2, width: 320, color: { dark: "#0b0b0c", light: "#ffffff" } });
 }

@@ -14,6 +14,7 @@ const out = (o: Outcome) => {
   return o.value as Row;
 };
 const okAll = (os: Outcome[]) => os.map(out);
+const one = async (call: ReturnType<typeof fn>) => out((await race(env, [call]))[0]);
 
 async function challenge(user: string, address: string, purpose: string, expiresInMs = HOURS): Promise<{ id: string; hash: string }> {
   const id = randomUUID();
@@ -61,6 +62,55 @@ describe.skipIf(!pgUrlConfigured)("real PostgreSQL concurrency: wallets", () => 
   });
   afterAll(async () => {
     await env?.close();
+  });
+
+  describe("embedded wallets: wallet kind", () => {
+    it("every wallet starts as external and the constraint rejects other kinds", async () => {
+      const user = await seedAccount(env.pool);
+      const kind = (await env.pool.query("select wallet_kind from wallets where user_id = $1", [user.id])).rows[0].wallet_kind;
+      expect(kind).toBe("external");
+      await expect(env.pool.query("update wallets set wallet_kind = 'custodial' where user_id = $1", [user.id])).rejects.toThrow();
+    });
+
+    it("replace_wallet_with_kind swaps the wallet and sets the kind in one step", async () => {
+      const user = await seedAccount(env.pool);
+      const to = randomAddress();
+      const old = await challenge(user.id, user.wallet, "wallet-replace-old");
+      const nu = await challenge(user.id, to, "wallet-replace-new");
+      const r = await one(
+        fn("replace_wallet_with_kind", {
+          p_user_id: user.id, p_old_challenge_id: old.id, p_old_nonce_hash: old.hash,
+          p_new_challenge_id: nu.id, p_new_nonce_hash: nu.hash, p_new_address: to, p_new_kind: "embedded",
+        }),
+      );
+      expect(r.status).toBe("replaced");
+      expect(await walletOf(user.id)).toBe(to);
+      expect((await env.pool.query("select wallet_kind from wallets where user_id = $1", [user.id])).rows[0].wallet_kind).toBe("embedded");
+    });
+
+    it("a failed replacement leaves the kind alone, and an unknown kind is refused before anything changes", async () => {
+      const user = await seedAccount(env.pool);
+      const to = randomAddress();
+      const old = await challenge(user.id, user.wallet, "wallet-replace-old");
+      const nu = await challenge(user.id, to, "wallet-replace-new");
+      const bad = await one(
+        fn("replace_wallet_with_kind", {
+          p_user_id: user.id, p_old_challenge_id: old.id, p_old_nonce_hash: old.hash,
+          p_new_challenge_id: nu.id, p_new_nonce_hash: nu.hash, p_new_address: to, p_new_kind: "custodial",
+        }),
+      );
+      expect(bad.status).toBe("challenge_invalid");
+      expect(await walletOf(user.id)).toBe(user.wallet);
+      expect(await consumed(old.id)).toBe(false);
+      const wrongNonce = await one(
+        fn("replace_wallet_with_kind", {
+          p_user_id: user.id, p_old_challenge_id: old.id, p_old_nonce_hash: "nope",
+          p_new_challenge_id: nu.id, p_new_nonce_hash: nu.hash, p_new_address: to, p_new_kind: "embedded",
+        }),
+      );
+      expect(wrongNonce.status).toBe("challenge_invalid");
+      expect((await env.pool.query("select wallet_kind from wallets where user_id = $1", [user.id])).rows[0].wallet_kind).toBe("external");
+    });
   });
 
   describe("scenario 6: two concurrent replacement or recovery requests on one account", () => {
