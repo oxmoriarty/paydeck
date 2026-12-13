@@ -33,6 +33,12 @@ export default async function SalesPage() {
           </dd>
           <dt className="text-muted">Confirmed payments</dt>
           <dd className="tabular-nums">{s.confirmed_payments}</dd>
+          {!!s.sent_as_is_payments && (
+            <>
+              <dt className="text-muted">Received as other tokens</dt>
+              <dd className="tabular-nums">{s.sent_as_is_payments} (not in the USDC total)</dd>
+            </>
+          )}
           <dt className="text-muted">Paid invoices</dt>
           <dd className="tabular-nums">{s.paid_invoices}</dd>
           <dt className="text-muted">Underpaid invoices</dt>

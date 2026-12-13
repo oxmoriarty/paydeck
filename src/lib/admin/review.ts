@@ -36,6 +36,9 @@ export interface QueueItem {
   input_mint: string;
   input_amount_base_units: string | null;
   settlement_mint: string;
+  /** Only for a Send as is payment, and only after the embedded wallets migration is applied. */
+  settlement_symbol?: string | null;
+  settlement_decimals?: number | null;
   payment_type: "invoice" | "username";
   verification_status: string;
   review_reason: string | null;

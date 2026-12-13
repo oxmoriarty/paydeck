@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, PageShell } from "@/components/ui";
-import { usdc } from "@/lib/format/usdc";
+import { isUsdcOutput, receivedAmountText } from "@/lib/format/received-amount";
 import { usdcToPreferred } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
 import { preferredCurrency } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
+import { usdcMint } from "@/server/payments";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Activity" };
@@ -16,6 +17,7 @@ export default async function ActivityPage() {
   const { user } = await requireAccount();
   const [items, currency, rates] = await Promise.all([invoiceStore().activity(user.id, 100), preferredCurrency(user.id), usdRatesOrNull()]);
   const now = nowMs();
+  const mint = usdcMint();
   return (
     <PageShell>
       <Card className="space-y-3">
@@ -30,8 +32,8 @@ export default async function ActivityPage() {
                   {a.direction === "sent" ? "Sent to" : "Received from"} {a.counterparty_username ? `@${a.counterparty_username}` : "a guest wallet"}
                   {a.received_usdc_base_units && (
                     <span className="ml-2 tabular-nums">
-                      {usdc(a.received_usdc_base_units)}
-                      {usdcToPreferred(a.received_usdc_base_units, currency, rates, now) && ` (about ${usdcToPreferred(a.received_usdc_base_units, currency, rates, now)}, estimate)`}
+                      {receivedAmountText(a.received_usdc_base_units, a, mint)}
+                      {isUsdcOutput(a, mint) && usdcToPreferred(a.received_usdc_base_units, currency, rates, now) && ` (about ${usdcToPreferred(a.received_usdc_base_units, currency, rates, now)}, estimate)`}
                     </span>
                   )}
                   <span className="block text-muted">{new Date(a.created_at).toUTCString()}</span>
