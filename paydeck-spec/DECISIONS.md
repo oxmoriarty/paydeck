@@ -9,7 +9,7 @@ This document records approved decisions and gates that remain to be verified.
 | Product name | Paydeck |
 | Product | Universal non-custodial Solana payments |
 | Network | Solana Mainnet |
-| Wallet custody | External wallets only; no app custody |
+| Wallet custody | External wallets, plus optional embedded wallets (D-36). Paydeck never holds keys |
 | Account model | One account with Personal or Merchant type |
 | Wallet count | One verified wallet per account |
 | Settlement asset | USDC |
@@ -18,7 +18,7 @@ This document records approved decisions and gates that remain to be verified.
 | Swap execution | Jupiter Swap API V2 `/order` + `/execute` |
 | On-chain verification | Solana RPC, independently in backend |
 | Custom program | None |
-| Solana Pay | Excluded from v1 |
+| Solana Pay | Excluded from v1, revised: scanner reads Solana Pay transfer requests only (D-37) |
 | Username | Unique identity mapped server-side to verified wallet |
 | Fiat denominations | NGN, USD, EUR |
 | Invoices | One successful transaction per invoice |
@@ -282,3 +282,23 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Token amount:** the editable token field is removed. The computed input amount is sent as before and shown as "You send" in the review. Server calculation and validation are unchanged.
 - **No MAX chip:** omitted by decision for this change. It can be added later without changing the rules above.
 - **Unverified:** layout, focus trap and mobile sheet behavior in a real browser (no DOM test environment).
+
+## D-36: Embedded wallets with Openfort (2027-01-10)
+- **Revision by user decision:** the earlier exclusion of app-generated wallets (PRODUCT_REQUIREMENTS "Out of scope", AGENTS.md) is revised. A person can choose a wallet created for them. Paydeck still never sees or stores a private key.
+- **Provider:** Openfort only for the embedded option. Connecting an existing wallet stays as before. The account still has one verified wallet, and the unique wallet rules are unchanged.
+- **Privy evaluated and set aside:** Privy was built first (branch `embedded-wallets`, left unmerged). Its "use your own login" (JWT based auth) requires the Scale plan. Openfort supports Supabase login (third party auth) on its free plan, so Openfort replaces it. No Privy package, variable, CSP host or text is in the merged code.
+- **Onboarding:** two equal secondary buttons, "Create a wallet", then "OR", then "Connect my wallet". Shown only when the feature is configured and the database can store the wallet kind. Personal and Merchant accounts can use either.
+- **Lazy and gated:** the Openfort SDK is loaded by dynamic import only for an embedded account or a person who clicked Create a wallet. With the Openfort variables unset or migration `20261231000000` not applied, the feature is hidden and inert and no Openfort host is in the Content Security Policy.
+- **Replacement:** replacing a wallet (either kind) warns that funds stay in the old wallet and must be moved first.
+
+## D-37: Address recipients, Recipient gets, QR addresses and Solana Pay transfers (2027-01-10)
+- **Revision by user decision:** the earlier exclusion of Solana Pay and of QR codes carrying a raw address is revised for the scanner only. Paydeck's own QR codes still encode application URLs.
+- **Address recipients in Normal Pay:** the payer can enter a username or a Solana address. An address is checked server side (`POST /api/recipients/resolve`, signed 10 minute `adr_` reference): allowed if the account does not exist or is System owned and not executable, refused for programs, token accounts, mints and any other owner. It fails closed (503) on RPC error and is checked again at order creation. Own wallet is refused. UI states that transfers to an address cannot be reversed.
+- **Recipient gets:** `send_as_is` (default, the recipient gets the exact token the payer chose by direct transfer) or `convert_usdc` (swap to USDC through Jupiter). Chosen per account in Settings, stored in `profiles.recipient_gets_default`. Invoices and USDC payments ignore it, invoices are always USDC.
+- **QR scanner:** accepts a plain address and Solana Pay **transfer** requests only. Transaction requests are refused. References are added as read-only keys and the memo as a Memo program instruction placed first.
+- **Not verified:** the Solana Pay spec site (docs.solanapay.com) was unreachable from the sandbox, so memo ordering and other spec details are from memory. **To verify** against the spec and a real wallet.
+
+## D-38: Send as is accounting (2027-01-10)
+- **Fix:** for Send as is, `payments.output_usdc_value` holds token base units, not USDC (the column name is historical). `merchant_sales` and the activity and admin review functions now return `output_mint`, exclude Send as is from USDC totals and count them in `sent_as_is_payments`. The UI formats the amount by its token.
+- **Refunds:** the app layer refuses refunds for a non-USDC `output_mint`.
+- **Refund rule in SQL:** `create_refund` also refuses a Send as is (`direct_token`) payment, as defense in depth next to the app check. The same migration file carries it.

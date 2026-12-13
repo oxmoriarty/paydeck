@@ -5,6 +5,13 @@
 - Breaking changes reviewed (8.0: `NoAuth` error code renamed `ENOAUTH`; 9.0: remote content and OAuth2 fetches validate TLS by default; 10.0: Node 20 or newer). None affect Paydeck: it only calls `createTransport` with host, port, secure and auth, and `sendMail` with fixed from and user-visible to, subject, text. No attachments, OAuth2 or envelope options are used. No code change was needed.
 - Removed `@types/nodemailer` because nodemailer 10 ships its own types. SMTP configuration (`SMTP_*`) is unchanged. Real delivery was not tested.
 
+## 2027-01-10 - Address recipients, Recipient gets and Send as is, QR addresses and Solana Pay transfers
+- Normal Pay accepts a username or an address with server side safety rules. "Recipient gets": Send as is (default) or Convert to USDC, set in Settings (`profiles.recipient_gets_default`).
+- QR scanner reads a plain address and Solana Pay transfer requests (transaction requests refused).
+- Accounting fix: `merchant_sales` excludes Send as is from USDC totals and returns `sent_as_is_payments`.
+- Migration `20261231000000_embedded_wallets.sql` (additive). Earlier "no app-generated wallets" and "no Solana Pay" exclusions are revised by user decision (D-36, D-37).
+- `create_refund` refuses a Send as is payment in SQL as well as in the app (defense in depth).
+
 ## 2027-01-09 - CoinGecko / GeckoTerminal link on token search results
 - Each search result (not the wallet holdings list) shows a small official CoinGecko logo to the right of the copyable short mint, linking to `https://www.coingecko.com/en/coins/<coingeckoId>`. Without a valid coin id it shows the GeckoTerminal logo linking to `https://www.geckoterminal.com/solana/tokens/<mint>`. Ids and mints are validated and encoded; with neither valid, no logo is shown. Links carry `utm_source=paydeck&utm_medium=referral`, open in a new tab with `rel="noopener noreferrer"`, and have a 44px hit area.
 - The link and the copy button are outside the selectable row button, so clicking them never selects a token (also on inactive rows). The search row now carries `coingeckoId` (already known server side).
