@@ -6,7 +6,7 @@ import { guardPasskeyReset } from "@/server/passkey/reset-guard";
 
 /** Cancels the pending reset at any time during the wait. The check was never off. */
 export async function POST(request: Request) {
-  const g = await guardPasskeyReset(request);
+  const g = await guardPasskeyReset(request, { cancel: true });
   if (g instanceof Response) return g;
   try {
     const cancelled = await cancelReset(resetRpc, { userId: g.userId, ipHash: g.ipHash });

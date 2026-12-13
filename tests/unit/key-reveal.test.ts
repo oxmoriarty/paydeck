@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createKeyReveal, KEY_VISIBLE_MS } from "@/features/embedded/key-reveal";
+import { createKeyReveal, KEY_VISIBLE_MS, passkeyConfirmNeeded } from "@/features/embedded/key-reveal";
 
 function harness(opts: { verify?: () => Promise<void>; exportKey?: () => Promise<string> } = {}) {
   const shown: Array<string | null> = [];
@@ -93,5 +93,33 @@ describe("Export key panel (source scan)", () => {
     expect(panel).toContain("visibilitychange");
     expect(panel).toContain("r.dispose()");
     expect(panel).toContain("/api/passkey/confirm");
+  });
+});
+
+describe("passkeyConfirmNeeded fails closed", () => {
+  it("throws when the state cannot be read, so the export does not proceed", async () => {
+    await expect(passkeyConfirmNeeded(async () => null)).rejects.toThrow(/not shown/);
+    await expect(
+      passkeyConfirmNeeded(async () => {
+        throw new Error("network");
+      }),
+    ).rejects.toThrow(/not shown/);
+  });
+
+  it("reveal does not export when the state fetch fails", async () => {
+    const calls: string[] = [];
+    const r = createKeyReveal({
+      verify: async () => void (await passkeyConfirmNeeded(async () => null)),
+      exportKey: async () => (calls.push("export"), "K"),
+      onChange: () => {},
+    });
+    await expect(r.reveal()).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+
+  it("needs confirmation only when available and enabled", async () => {
+    expect(await passkeyConfirmNeeded(async () => ({ available: true, enabled: true }))).toBe(true);
+    expect(await passkeyConfirmNeeded(async () => ({ available: true, enabled: false }))).toBe(false);
+    expect(await passkeyConfirmNeeded(async () => ({ available: false, enabled: true }))).toBe(false);
   });
 });

@@ -50,3 +50,13 @@ export function createKeyReveal(deps: KeyRevealDeps) {
 
   return { reveal, hide, dispose };
 }
+
+/**
+ * Decides whether a Paydeck passkey confirmation is needed before the export. Fails closed: when the state cannot be read the
+ * export stops, it is never skipped. `available: false` (feature hidden) or `enabled: false` means no confirmation is needed.
+ */
+export async function passkeyConfirmNeeded(fetchState: () => Promise<{ available?: boolean; enabled?: boolean } | null>): Promise<boolean> {
+  const st = await fetchState().catch(() => null);
+  if (!st) throw new Error("Could not check your passkey setting, so the key was not shown. Try again.");
+  return Boolean(st.available && st.enabled);
+}

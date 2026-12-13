@@ -11,11 +11,11 @@ import { guardWalletChange } from "@/server/wallet-change/guard";
  * Gate for the reset routes: same origin, signed in, verified email, a sign in within 15 minutes (a stolen older session is
  * refused), an embedded wallet, both passkey migrations applied and a per account limit. Hidden (404) when unavailable.
  */
-export async function guardPasskeyReset(request: Request): Promise<{ userId: string; email: string; ipHash: string } | Response> {
+export async function guardPasskeyReset(request: Request, opts: { cancel?: boolean } = {}): Promise<{ userId: string; email: string; ipHash: string } | Response> {
   const g = await guardWalletChange(request, { fresh: true });
   if (g instanceof Response) return g;
   if (!g.user.email) return errors.forbidden();
-  if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.passkeyResetUser, subject: g.user.id }]))) return errors.rateLimited();
+  if (!(await checkRateLimits(rateLimitStore(), [{ policy: opts.cancel ? POLICIES.passkeyResetCancel : POLICIES.passkeyResetUser, subject: g.user.id }]))) return errors.rateLimited();
   if ((await walletKindFor(g.user.id)) !== "embedded") return errors.forbidden();
   try {
     if (!(await passkeyAvailability(g.user.id)).available) return json({ error: "not_found", message: "Not available." }, 404);

@@ -53,8 +53,10 @@ export const POLICIES = {
   refundVerify: { name: "refund-verify", windowSeconds: 60, max: 30 },
   /** Paydeck passkey check: challenge, register, enable and disable calls per account. */
   passkeyAttempt: { name: "passkey-attempt", windowSeconds: 60, max: 20 },
-  /** Passkey check reset: request, cancel and verify calls per account. */
+  /** Passkey check reset: email code, verify, request and complete calls per account. Cancel is NOT counted here. */
   passkeyResetUser: { name: "passkey-reset-user", windowSeconds: 600, max: 10 },
+  /** Passkey reset cancel has its own bucket so a flood of other reset calls cannot lock the owner out of cancelling. */
+  passkeyResetCancel: { name: "passkey-reset-cancel", windowSeconds: 600, max: 30 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

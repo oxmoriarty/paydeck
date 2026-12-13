@@ -7,14 +7,16 @@ import { PasskeyCheckControl } from "@/features/passkey/passkey-check-control";
 import { getAssertion, requestChallenge } from "@/features/passkey/webauthn-client";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { EmbeddedMount } from "./embedded-mount";
-import { createKeyReveal } from "./key-reveal";
+import { createKeyReveal, passkeyConfirmNeeded } from "./key-reveal";
 import { useEmbeddedApi } from "./use-embedded-api";
 
 /** Fresh Paydeck passkey confirmation right before the key is exported, when the person has the check on. */
 async function confirmPasskeyIfOn(): Promise<void> {
-  const res = await fetch("/api/passkey/state", { cache: "no-store" }).catch(() => null);
-  const st = res && res.ok ? ((await res.json().catch(() => null)) as { available?: boolean; enabled?: boolean } | null) : null;
-  if (!st || !st.available || !st.enabled) return;
+  const needed = await passkeyConfirmNeeded(async () => {
+    const res = await fetch("/api/passkey/state", { cache: "no-store" });
+    return res.ok ? ((await res.json()) as { available?: boolean; enabled?: boolean }) : null;
+  });
+  if (!needed) return;
   const ch = await requestChallenge("enable");
   const r = await fetch("/api/passkey/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await getAssertion(ch)) });
   if (!r.ok) {

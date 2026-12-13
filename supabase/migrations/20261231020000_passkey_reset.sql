@@ -186,16 +186,6 @@ as $$
     from public.passkey_reset_requests r where r.user_id = p_user and r.status = 'pending'
 $$;
 
-create or replace function public.passkey_reset_user(p_request_id uuid)
-returns uuid
-language sql
-stable
-security definer
-set search_path = public, pg_temp
-as $$
-  select r.user_id from public.passkey_reset_requests r where r.id = p_request_id
-$$;
-
 create or replace function public.passkey_reset_set_notification(p_request_id uuid, p_kind text, p_status text)
 returns void
 language plpgsql
@@ -222,7 +212,6 @@ revoke all on function public.passkey_reset_cancel(uuid, text, timestamptz) from
 revoke all on function public.passkey_reset_complete(uuid, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.passkey_reset_due(timestamptz, integer) from public, anon, authenticated;
 revoke all on function public.passkey_reset_pending(uuid) from public, anon, authenticated;
-revoke all on function public.passkey_reset_user(uuid) from public, anon, authenticated;
 revoke all on function public.passkey_reset_set_notification(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.passkey_reset_record_email_check(uuid, timestamptz) to service_role;
 grant execute on function public.passkey_reset_request(uuid, text, timestamptz) to service_role;
@@ -230,5 +219,4 @@ grant execute on function public.passkey_reset_cancel(uuid, text, timestamptz) t
 grant execute on function public.passkey_reset_complete(uuid, text, timestamptz) to service_role;
 grant execute on function public.passkey_reset_due(timestamptz, integer) to service_role;
 grant execute on function public.passkey_reset_pending(uuid) to service_role;
-grant execute on function public.passkey_reset_user(uuid) to service_role;
 grant execute on function public.passkey_reset_set_notification(uuid, text, text) to service_role;
