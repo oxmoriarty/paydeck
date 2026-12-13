@@ -5,7 +5,11 @@ import { JupiterError, type ExecuteOutcome } from "@/lib/jupiter/client";
 import { MarketService } from "@/lib/market/service";
 import { createOrder, executePayment, ORDER_UPDATED_MESSAGE, reconcilePayment, reconcileStale, WALLET_CHANGED_MESSAGE, type PaymentDeps } from "@/lib/payments/service";
 import { LIGHTHOUSE_PROGRAM } from "@/lib/solana/message-compare";
-import { modifiedTx } from "../fixtures/message";
+import { compileV0, modifiedTx, txOf, type V0Spec } from "../fixtures/message";
+import { deriveAta } from "@/lib/solana/ata";
+import { clearJupiterzNotes } from "@/lib/payments/route-exclusions";
+import { WALLET_CHECKS_ROUTE_MESSAGE } from "@/lib/payments/service";
+import { RpcError } from "@/lib/solana/rpc";
 import { PaymentStore } from "@/lib/payments/store";
 import { parseTransaction } from "@/lib/solana/transaction";
 import { mintAccount, pool, poolsResponse, token } from "../fixtures/market";
@@ -352,7 +356,7 @@ describe("order binding (never trust the client transaction)", () => {
     expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
   });
 
-  it("keeps Jupiter swap orders exact: a wallet added Lighthouse instruction is refused", async () => {
+  it("refuses a swap whose message changed version even when a Lighthouse instruction was added", async () => {
     fresh();
     const p = await placed();
     const guard = { programId: LIGHTHOUSE_PROGRAM, accounts: [{ key: PAYER, signer: true, writable: true }], data: "01" };
@@ -442,5 +446,136 @@ describe("parse helper sanity", () => {
     const o = await orderFixture();
     const signed = sign(o.transaction as string, walletSig);
     expect(Buffer.from(parseTransaction(signed).messageBytes).equals(Buffer.from(parseTransaction(o.transaction as string).messageBytes))).toBe(true);
+  });
+});
+
+describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-45)", () => {
+  const JUP = addr(40);
+  const TABLE = addr(43);
+  const lut = (i: number) => `lut:${TABLE}:${i}`;
+  const payerKey = { key: PAYER, signer: true, writable: true };
+  const spec = async (): Promise<V0Spec> => {
+    const ata = await deriveAta(RECIPIENT, TOKEN_PROGRAM, USDC);
+    return {
+      feePayer: PAYER,
+      writable: [ata],
+      readonly: [JUP, TOKEN_PROGRAM],
+      lookups: [{ table: TABLE, writable: [1, 2], readonly: [5, 6] }],
+      instructions: [
+        {
+          programId: JUP,
+          accounts: [payerKey, { key: ata, signer: false, writable: true }, { key: lut(1), signer: false, writable: true }, { key: lut(5), signer: false, writable: false }],
+          data: "aabbcc",
+        },
+      ],
+      blockhash: BLOCKHASH,
+    };
+  };
+  const guarded = (b: V0Spec): V0Spec => ({
+    ...b,
+    readonly: [...b.readonly, LIGHTHOUSE_PROGRAM, addr(90)],
+    instructions: [...b.instructions, { programId: LIGHTHOUSE_PROGRAM, accounts: [payerKey, { key: addr(90), signer: false, writable: false }], data: "0102" }],
+  });
+  async function placedSwap(router: "metis" | "jupiterz" | "dflow" | "okx") {
+    fresh();
+    clearJupiterzNotes();
+    const base = await spec();
+    order.mockImplementation(async (p: { inputMint: string; amount: string; taker?: string }) =>
+      orderFixture({ inputMint: p.inputMint, inAmount: p.amount, taker: p.taker, router, transaction: txOf(compileV0(base), null) }),
+    );
+    const p = await placed();
+    return { p, base, signed: txOf(compileV0(guarded(base)), walletSig) };
+  }
+
+  it("accepts a swap with lookup tables plus Lighthouse, sends it through /execute and records the path", async () => {
+    const { p, signed } = await placedSwap("metis");
+    execute.mockResolvedValueOnce(success());
+    const r = ok(await executePayment(deps, execInput(p, { signedTransaction: signed })));
+    expect(r.payment.status).toBe("confirming");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][0].signedTransaction).toBe(signed);
+    expect(rpc.sent).toHaveLength(0);
+    const ev = await db.query<{ evidence: { submissionPath?: string } }>("select execute_evidence as evidence from payments where reference = $1", [p.ref]);
+    expect(ev.rows[0].evidence.submissionPath).toBe("execute");
+  });
+
+  it("falls back to the server RPC exactly once, with the identical signed bytes, when /execute refuses the modified swap", async () => {
+    const { p, signed } = await placedSwap("dflow");
+    execute.mockResolvedValueOnce({ kind: "rejected", code: -3, error: "Invalid message bytes" });
+    const r = ok(await executePayment(deps, execInput(p, { signedTransaction: signed })));
+    expect(r.payment.status).toBe("confirming");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(rpc.sent).toEqual([signed]);
+    // The same payment cannot be submitted again.
+    expect(await executePayment(deps, execInput(p, { signedTransaction: signed }))).toMatchObject({ ok: false, status: 409 });
+    expect(rpc.sent).toHaveLength(1);
+    const ev = await db.query<{ evidence: { submissionPath?: string } }>("select execute_evidence as evidence from payments where reference = $1", [p.ref]);
+    expect(ev.rows[0].evidence.submissionPath).toBe("execute_then_rpc");
+  });
+
+  it("does not resend through RPC when /execute is ambiguous (timeout) and leaves it to the chain", async () => {
+    const { p, signed } = await placedSwap("metis");
+    execute.mockRejectedValueOnce(new JupiterError("timeout"));
+    expect(ok(await executePayment(deps, execInput(p, { signedTransaction: signed }))).payment.status).toBe("confirming");
+    expect(rpc.sent).toHaveLength(0);
+  });
+
+  it("an RPC error on the fallback is ambiguous, not a failure, and is never retried", async () => {
+    const { p, signed } = await placedSwap("okx");
+    execute.mockResolvedValueOnce({ kind: "rejected", code: -2, error: "bad" });
+    rpc.sendError = new RpcError("unavailable");
+    expect(ok(await executePayment(deps, execInput(p, { signedTransaction: signed }))).payment.status).toBe("confirming");
+    expect(rpc.sent).toHaveLength(0);
+  });
+
+  it("refuses a modified JupiterZ swap with a clear message, sends nothing, and the next order for that payer excludes jupiterz", async () => {
+    const { p, signed } = await placedSwap("jupiterz");
+    const res = await executePayment(deps, execInput(p, { signedTransaction: signed }));
+    expect(res).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHECKS_ROUTE_MESSAGE });
+    expect(WALLET_CHECKS_ROUTE_MESSAGE).toBe("Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route.");
+    expect(execute).not.toHaveBeenCalled();
+    expect(rpc.sent).toHaveLength(0);
+    expect((await store.get(p.ref))?.payment_status).toBe("awaiting_signature");
+    order.mockClear();
+    await placed();
+    expect(order).toHaveBeenCalledWith(expect.objectContaining({ taker: PAYER, excludeRouters: "jupiterz" }));
+    clearJupiterzNotes();
+  });
+
+  it("refuses a swap with a changed instruction, a new writable account or changed lookup tables, and sends nothing", async () => {
+    const { p, base } = await placedSwap("metis");
+    const changed = guarded(base);
+    changed.instructions[0] = { ...changed.instructions[0], data: "aabbdd" };
+    const writableNew = guarded(base);
+    writableNew.writable = [...base.writable, addr(91)];
+    writableNew.instructions[1] = { ...writableNew.instructions[1], accounts: [payerKey, { key: addr(91), signer: false, writable: true }] };
+    const tables = guarded(base);
+    tables.lookups = [{ table: TABLE, writable: [1, 2], readonly: [5, 7] }];
+    for (const bad of [changed, writableNew, tables]) {
+      const r = await executePayment(deps, execInput(p, { signedTransaction: txOf(compileV0(bad), walletSig) }));
+      expect(r).toMatchObject({ ok: false, status: 422, error: "order_binding", message: WALLET_CHANGED_MESSAGE });
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(rpc.sent).toHaveLength(0);
+  });
+
+  it("verifies a finalized swap that carries Lighthouse instructions and records Paid only from balance changes", async () => {
+    const { p, signed } = await placedSwap("metis");
+    execute.mockResolvedValueOnce(success());
+    ok(await executePayment(deps, execInput(p, { signedTransaction: signed })));
+    const lighthouseIx = { programId: LIGHTHOUSE_PROGRAM, accounts: [PAYER, addr(90)], data: "3Bxs" };
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, extraInstructions: [lighthouseIx] }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("confirmed");
+  });
+
+  it("records Failed, not Paid, when a Lighthouse assertion fails the transaction on chain, and never retries", async () => {
+    const { p, signed } = await placedSwap("dflow");
+    execute.mockResolvedValueOnce({ kind: "rejected", code: -3, error: "Invalid message bytes" });
+    ok(await executePayment(deps, execInput(p, { signedTransaction: signed })));
+    rpc.finalize(SIG, await finalizedTx({ signature: SIG, err: { InstructionError: [1, { Custom: 6005 }] } }));
+    expect(ok(await reconcilePayment(deps, p.ref)).payment.status).toBe("failed");
+    await reconcilePayment(deps, p.ref);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(rpc.sent).toHaveLength(1);
   });
 });

@@ -104,10 +104,11 @@ export class JupiterClient {
   }
 
   /** `taker` omitted returns a quote without a transaction (route feasibility check only). */
-  async getOrder(params: { inputMint: string; outputMint: string; amount: string; taker?: string; receiver?: string }): Promise<OrderResponse> {
+  async getOrder(params: { inputMint: string; outputMint: string; amount: string; taker?: string; receiver?: string; excludeRouters?: string }): Promise<OrderResponse> {
     const qs = new URLSearchParams({ inputMint: params.inputMint, outputMint: params.outputMint, amount: params.amount });
     if (params.taker) qs.set("taker", params.taker);
     if (params.receiver) qs.set("receiver", params.receiver);
+    if (params.excludeRouters) qs.set("excludeRouters", params.excludeRouters);
     const res = await this.request(`${this.baseUrl}/order?${qs}`, { method: "GET", headers: this.headers(false) }, 10_000, true);
     if (!res.ok) throw new JupiterError("http", res.status);
     const parsed = orderResponseSchema.safeParse(await res.json().catch(() => undefined));

@@ -126,3 +126,8 @@ Slippage. `slippageBps` is not sent, so Jupiter's RTSE (real time slippage estim
 Transfer fee tokens: whether the Jupiter quote already includes a Token-2022 transfer fee is NOT VERIFIED. The server adds the fee on top (conservative) only when `TOKEN_2022_TRANSFER_FEE_SUPPORT` is true. Live check: MAINNET_ACCEPTANCE.md, Q.
 
 Limitations: proportional scaling assumes output grows roughly linearly with input; large price impact can need all 4 quotes or fail. Two quotes for the same input can differ, so the final order is the only truth. Not verified against live Jupiter or CoinGecko.
+
+## Wallet modified transactions (D-45)
+- The docs do not say whether `/execute` accepts a signed message that differs from the `/order` transaction. They list `-3` "Invalid message bytes". Paydeck therefore treats acceptance as unknown.
+- A modified aggregator swap (metis, dflow, okx) that passes the structural check (see SECURITY.md) is sent to `/execute`. If `/execute` rejects it or reports a not sent code, the identical signed bytes are sent once through the server RPC. An ambiguous `/execute` result is never resent.
+- A modified JupiterZ swap is refused, because the market maker signed the original message. The next `/order` for that payer adds `excludeRouters=jupiterz` for 10 minutes. The routing matrix keeps metis, dflow and okx eligible with that parameter.

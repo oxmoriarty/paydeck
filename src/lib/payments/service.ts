@@ -6,8 +6,9 @@ import { hasTransferFeeExtension, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../s
 import { effectiveTransferFee, grossAmountForNet, transferFeeOf, type TransferFee } from "../solana/transfer-fee";
 import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
-import { knownSignature, parseTransaction, signedBy, TxParseError } from "../solana/transaction";
+import { isPresentSignature, knownSignature, parseTransaction, signedBy, TxParseError } from "../solana/transaction";
 import { compareOrderedMessage } from "../solana/message-compare";
+import { noteJupiterzRefused, shouldExcludeJupiterz } from "./route-exclusions";
 import { locateSignatureByBlockhash, verifyFinalizedPayment, type VerificationExpectation } from "../solana/verify-payment";
 import { FRESH_MAX_MS } from "../market/config";
 import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
@@ -44,6 +45,7 @@ export { DIRECT_ROUTER, DIRECT_TOKEN_ROUTER };
 
 /** A direct transfer (USDC or Send as is): signed by the payer, broadcast through RPC, no swap provider. */
 export const ORDER_UPDATED_MESSAGE = "This payment was updated. Review it again before sending.";
+export const WALLET_CHECKS_ROUTE_MESSAGE = "Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route.";
 export const WALLET_CHANGED_MESSAGE = "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again.";
 const isDirectRouter = (router: string | null) => router === DIRECT_ROUTER || router === DIRECT_TOKEN_ROUTER;
 
@@ -452,6 +454,8 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
       amount: inAmount.toString(),
       taker: input.payer.wallet,
       receiver: input.recipient.wallet,
+      // Only after a JupiterZ route was refused for this payer because the wallet added checks (D-45).
+      ...(shouldExcludeJupiterz(input.payer.wallet, nowOf(deps)) ? { excludeRouters: "jupiterz" } : {}),
     });
     const v = await validateOrder(o, {
       inputMint: input.inputMint,
@@ -608,10 +612,15 @@ async function buildOrder(deps: PaymentDeps, input: CreateOrderInput): Promise<O
 /** Codes where Jupiter did not send the transaction. Everything else is reconciled on chain. */
 const NOT_SENT_CODES = new Set([-1, -2, -3, -1002, -1003, -2002]);
 
-function sanitizeEvidence(outcome: ExecuteOutcome): Record<string, unknown> {
-  if (outcome.kind === "rejected") return { kind: "rejected", code: outcome.code, error: outcome.error?.slice(0, 200) ?? null };
+/** How the signed bytes reached the network. `execute_then_rpc` means /execute refused a wallet modified swap and the same bytes were sent once through RPC. */
+type SubmissionPath = "rpc" | "execute" | "execute_then_rpc";
+
+function sanitizeEvidence(outcome: ExecuteOutcome, path?: SubmissionPath): Record<string, unknown> {
+  const extra = path ? { submissionPath: path } : {};
+  if (outcome.kind === "rejected") return { ...extra, kind: "rejected", code: outcome.code, error: outcome.error?.slice(0, 200) ?? null };
   const r = outcome.response;
   return {
+    ...extra,
     kind: outcome.kind,
     status: r.status,
     code: r.code,
@@ -635,6 +644,27 @@ export interface ExecuteInput {
   idempotencyKey: string;
   /** Guest proof for a guest (userId null): the payer wallet the order was bound to. */
   guestWallet?: string;
+}
+
+/**
+ * Sends the exact signed bytes through the server RPC. The node's answer is a hint, never proof: settlement only happens in
+ * reconcile after finalized verification. Never builds or signs anything.
+ */
+async function broadcastSignedBytes(deps: PaymentDeps, ref: string, signedTransaction: string, signature: string | null, path: SubmissionPath): Promise<void> {
+  const { store } = deps;
+  const evidence = { submissionPath: path };
+  try {
+    const sent = await deps.rpc.sendTransaction(signedTransaction);
+    if (signature && sent !== signature) {
+      await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", { failureCode: "verification_signature_mismatch", evidence });
+    } else {
+      await store.transition(ref, ["submitted"], "confirming", "broadcast", { evidence });
+    }
+  } catch (e) {
+    if (!(e instanceof RpcError)) throw e;
+    // The node may or may not have accepted it. The chain decides: reconcile checks the signature and blockhash validity.
+    await store.transition(ref, ["submitted"], "confirming", "broadcast_ambiguous", { failureCode: "execute_ambiguous", evidence });
+  }
 }
 
 export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Promise<{ ok: true; payment: PaymentView } | Failure> {
@@ -686,14 +716,26 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     }
   }
 
-  // The signed transaction must be exactly the transaction the server ordered, signed by the payer.
+  // The signed transaction must be exactly the transaction the server ordered, signed by the payer. The one exception is
+  // read-only Lighthouse assertions a wallet appended (D-44 direct transfers, D-45 aggregator swaps).
   let signature: string | null;
+  let walletAdded: string[] | null = null;
   try {
     const signed = parseTransaction(input.signedTransaction);
     const ordered = parseTransaction(payment.order_transaction);
-    // Exact bytes always. Only a direct transfer may carry the read-only guard instructions a wallet documents adding.
     const compared = compareOrderedMessage(ordered.messageBytes, signed.messageBytes);
-    const modifiedOk = compared.kind === "wallet_additions" && isDirectRouter(payment.jupiter_router);
+    const direct = isDirectRouter(payment.jupiter_router);
+    const router = payment.jupiter_router ?? "none";
+    // JupiterZ: the market maker signed the original message, so a modified message can never land. Refuse it clearly.
+    if (compared.kind === "wallet_additions" && !direct && router === "jupiterz") {
+      await release();
+      noteJupiterzRefused(payment.payer_wallet_address, nowOf(deps));
+      logWarn("execute_wallet_additions_refused", { reference: payment.reference, router, added: compared.added.join(","), reason: "rfq_market_maker_signed" });
+      return fail(422, "order_binding", WALLET_CHECKS_ROUTE_MESSAGE);
+    }
+    // A modified swap is sent as is, so every signature must already be present (RPC cannot add one).
+    const fullySigned = signed.signatures.every(isPresentSignature);
+    const modifiedOk = compared.kind === "wallet_additions" && (direct || fullySigned);
     const messageOk = compared.kind === "same" || modifiedOk;
     const signerOk = signedBy(signed, payment.payer_wallet_address);
     if (!messageOk || !signerOk) {
@@ -701,18 +743,21 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
       logWarn("execute_order_binding", {
         check: !messageOk ? "message_bytes" : "signer_missing",
         reference: payment.reference,
-        router: payment.jupiter_router ?? "none",
-        diff: compared.kind === "different" ? compared.summary : compared.kind === "wallet_additions" ? `wallet added ${compared.added.join(",")} on a non direct order` : "same",
+        router,
+        diff: compared.kind === "different" ? compared.summary : compared.kind === "wallet_additions" ? "wallet additions on a transaction that is not fully signed" : "same",
       });
       return fail(422, "order_binding", WALLET_CHANGED_MESSAGE);
     }
-    if (compared.kind === "wallet_additions") logInfo("execute_wallet_additions_accepted", { reference: payment.reference, added: compared.added.join(",") });
+    if (compared.kind === "wallet_additions") walletAdded = compared.added;
     signature = knownSignature(signed);
   } catch (e) {
     await release();
     if (e instanceof TxParseError) return fail(400, "invalid_transaction", "The signed transaction is not valid.");
     throw e;
   }
+  const logAccepted = (path: SubmissionPath) => {
+    if (walletAdded) logInfo("execute_wallet_additions_accepted", { reference: payment.reference, router: payment.jupiter_router ?? "none", added: walletAdded.join(","), submissionPath: path });
+  };
 
   // Record the submission (and signature when known) before talking to Jupiter, so a timeout can be reconciled.
   let submitted;
@@ -736,18 +781,8 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
   if (isDirectRouter(payment.jupiter_router)) {
     // Direct USDC transfer: broadcast through RPC. The node's answer is a hint, never proof. Settlement
     // only happens in reconcile after independent finalized verification, exactly as for swaps.
-    try {
-      const sent = await deps.rpc.sendTransaction(input.signedTransaction);
-      if (signature && sent !== signature) {
-        await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", { failureCode: "verification_signature_mismatch" });
-      } else {
-        await store.transition(ref, ["submitted"], "confirming", "broadcast", {});
-      }
-    } catch (e) {
-      if (!(e instanceof RpcError)) throw e;
-      // The node may or may not have accepted it. The chain decides: reconcile checks the signature and blockhash validity.
-      await store.transition(ref, ["submitted"], "confirming", "broadcast_ambiguous", { failureCode: "execute_ambiguous" });
-    }
+    logAccepted("rpc");
+    await broadcastSignedBytes(deps, ref, input.signedTransaction, signature, "rpc");
     const settledDirect = await runReconcileAttempt(deps, ref, "immediate");
     return settledDirect.payment ? { ok: true, payment: settledDirect.payment } : { ok: true, payment: toView((await store.get(ref)) ?? payment) };
   }
@@ -759,14 +794,26 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
     if (!(e instanceof JupiterError)) throw e;
   }
 
-  if (!outcome) {
-    await store.transition(ref, ["submitted"], "confirming", "execute_ambiguous", { failureCode: "execute_ambiguous" });
-  } else if (outcome.kind === "rejected" || (outcome.kind === "failed" && NOT_SENT_CODES.has(outcome.response.code))) {
+  const notSent = !!outcome && (outcome.kind === "rejected" || (outcome.kind === "failed" && NOT_SENT_CODES.has(outcome.response.code)));
+  if (walletAdded && notSent) {
+    // Jupiter documents /execute for the transaction it ordered, so it may refuse a message with wallet added checks. It
+    // did not send anything, so the identical signed bytes go through the server RPC exactly once. Same transaction, same
+    // signature: not a second payment. A failure here is ambiguous and left to reconcile. Nothing is rebuilt or re-signed.
+    logAccepted("execute_then_rpc");
+    logWarn("execute_refused_modified_swap", { reference: ref, router: payment.jupiter_router ?? "none", code: outcome?.kind === "rejected" ? outcome.code : outcome?.kind === "failed" ? outcome.response.code : null });
+    await broadcastSignedBytes(deps, ref, input.signedTransaction, signature, "execute_then_rpc");
+  } else if (!outcome) {
+    logAccepted("execute");
+    await store.transition(ref, ["submitted"], "confirming", "execute_ambiguous", { failureCode: "execute_ambiguous", evidence: walletAdded ? { submissionPath: "execute" } : undefined });
+  } else if (notSent) {
     await store.transition(ref, ["submitted"], "failed", "execute_rejected", {
       failureCode: "jupiter_rejected",
       evidence: sanitizeEvidence(outcome),
     });
+  } else if (outcome.kind === "rejected") {
+    throw new Error("unreachable: a rejected outcome is handled above");
   } else {
+    logAccepted("execute");
     const reported = outcome.response.signature;
     if (reported && signature && reported !== signature) {
       await store.transition(ref, ["submitted"], "requires_review", "signature_mismatch", {
@@ -785,7 +832,7 @@ export async function executePayment(deps: PaymentDeps, input: ExecuteInput): Pr
       }
       // Jupiter's word is evidence only. Settlement happens in reconcile after finalized verification.
       await store.transition(ref, ["submitted"], "confirming", outcome.kind === "success" ? "execute_success" : "execute_failed_ambiguous", {
-        evidence: sanitizeEvidence(outcome),
+        evidence: sanitizeEvidence(outcome, walletAdded ? "execute" : undefined),
         failureCode: outcome.kind === "success" ? undefined : "execute_ambiguous",
       });
     }

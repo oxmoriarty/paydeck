@@ -183,7 +183,8 @@ Off by default (`TOKEN_2022_TRANSFER_FEE_SUPPORT=false`): a token with a transfe
 - **Network fees:** paid by the person (no sponsorship).
 - **Quota:** a 402 or 429 from Openfort (anywhere in the error cause chain) stops signing with the unavailable text. No retry and no other signer.
 
-## Order binding when a wallet adds instructions (D-44)
+## Order binding when a wallet adds instructions (D-44, D-45)
 - Execute compares the signed message with the ordered message. Exact bytes are accepted for every payment. A direct transfer (`direct_usdc`, `direct_token`) is also accepted when the wallet only added read-only Lighthouse assertion instructions (see SECURITY.md). Jupiter swap orders must match exactly.
 - Failed checks are logged (`execute_order_binding`: `request_id`, `message_bytes` or `signer_missing`). The payer sees "This payment was updated. Review it again before sending." for a request id mismatch and "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again." for a message or signer problem. Nothing is resubmitted automatically.
 - The phone return flow creates its own order after connect and signs and submits that order's reference and request id only. The order made at review is not used.
+- D-45: Convert to USDC swaps from metis, dflow and okx are accepted the same way, including lookup tables (entries must be unchanged). The modified, fully signed transaction goes to Jupiter `/execute`. If `/execute` refuses without sending, the same bytes go once through the server RPC. The path is stored as `submissionPath` in the execute evidence. A modified JupiterZ swap is refused with "Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route." and the next order for that payer excludes `jupiterz` for 10 minutes. Invoice swaps keep the worst-case sizing check before submission. A failed assertion makes the payment failed.

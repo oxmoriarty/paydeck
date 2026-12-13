@@ -4,7 +4,7 @@ import bs58 from "bs58";
  * Structural comparison of an ordered message and the message a wallet signed. The default rule everywhere is exact
  * bytes. This module exists for one documented exception: Phantom may append Lighthouse assertion instructions to a
  * transaction before signing it (docs.phantom.com/developer-powertools/lighthouse). The exception is narrow and is
- * only used for direct transfers. See DECISIONS.md D-44 and SECURITY.md.
+ * used for direct transfers (D-44) and Jupiter swaps (D-45), which use address lookup tables. See DECISIONS.md and SECURITY.md.
  */
 
 /** Lighthouse program (mainnet beta and devnet). Assertion instructions read accounts and fail the transaction on a mismatch. */
@@ -33,8 +33,12 @@ export interface DecodedMessage {
   /** Signer keys, in message order. */
   signers: string[];
   instructions: DecodedInstruction[];
-  /** Address lookup tables are not resolved, so a message that uses them is never accepted as modified. */
-  usesLookupTables: boolean;
+  /**
+   * Address lookup table entries exactly as serialized (table address, writable and readonly indexes, in order). The
+   * tables themselves are never fetched. An account loaded from a table is identified as `lut:<table>:<index>`, which
+   * stays stable when static keys are appended and shifts the flat account index of every loaded address.
+   */
+  lookups: { table: string; writable: number[]; readonly: number[] }[];
 }
 
 function compactU16(bytes: Uint8Array, offset: number): { value: number; next: number } | null {
@@ -77,14 +81,67 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
   if (o + 32 > message.length) return null;
   const recentBlockhash = bs58.encode(message.subarray(o, o + 32));
   o += 32;
+  // Instructions are read first (they reference the flat account list), then the lookup table section.
+  const ixStart = o;
+  const skipInstructions = (): boolean => {
+    const c = compactU16(message, ixStart);
+    if (!c) return false;
+    let p = c.next;
+    for (let n = 0; n < c.value; n++) {
+      if (message[p] === undefined) return false;
+      p += 1;
+      const ac = compactU16(message, p);
+      if (!ac) return false;
+      p = ac.next + ac.value;
+      const dl = compactU16(message, p);
+      if (!dl) return false;
+      p = dl.next + dl.value;
+    }
+    if (p > message.length) return false;
+    o = p;
+    return true;
+  };
+  if (!skipInstructions()) return null;
+  const lookups: DecodedMessage["lookups"] = [];
+  if (version === 0) {
+    const count = compactU16(message, o);
+    if (!count) return null;
+    o = count.next;
+    for (let t = 0; t < count.value; t++) {
+      if (o + 32 > message.length) return null;
+      const table = bs58.encode(message.subarray(o, o + 32));
+      o += 32;
+      const w = compactU16(message, o);
+      if (!w || w.next + w.value > message.length) return null;
+      const writableIdx = Array.from(message.subarray(w.next, w.next + w.value));
+      o = w.next + w.value;
+      const r = compactU16(message, o);
+      if (!r || r.next + r.value > message.length) return null;
+      const readonlyIdx = Array.from(message.subarray(r.next, r.next + r.value));
+      o = r.next + r.value;
+      lookups.push({ table, writable: writableIdx, readonly: readonlyIdx });
+    }
+  }
+  if (o !== message.length) return null;
+
+  // Flat account list: static keys, then loaded writable (all tables in order), then loaded readonly.
+  const loaded: { id: string; writable: boolean }[] = [
+    ...lookups.flatMap((l) => l.writable.map((i) => ({ id: `lut:${l.table}:${i}`, writable: true }))),
+    ...lookups.flatMap((l) => l.readonly.map((i) => ({ id: `lut:${l.table}:${i}`, writable: false }))),
+  ];
+  const total = keys.length + loaded.length;
+  const signer = (i: number) => i < numRequiredSignatures;
+  const writable = (i: number) =>
+    i >= keys.length ? loaded[i - keys.length].writable : i < numRequiredSignatures ? i < numRequiredSignatures - readonlySigned : i < keys.length - readonlyUnsigned;
+  const keyOf = (i: number) => (i < keys.length ? keys[i] : loaded[i - keys.length].id);
+  const instructions: DecodedInstruction[] = [];
+  o = ixStart;
   const ixCount = compactU16(message, o);
   if (!ixCount) return null;
   o = ixCount.next;
-  const signer = (i: number) => i < numRequiredSignatures;
-  const writable = (i: number) => (i < numRequiredSignatures ? i < numRequiredSignatures - readonlySigned : i < keys.length - readonlyUnsigned);
-  const instructions: DecodedInstruction[] = [];
   for (let n = 0; n < ixCount.value; n++) {
     const program = message[o];
+    // A program id is always a static key.
     if (program === undefined || program >= keys.length) return null;
     o += 1;
     const acctCount = compactU16(message, o);
@@ -93,8 +150,8 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
     const accounts: DecodedAccount[] = [];
     for (let a = 0; a < acctCount.value; a++) {
       const idx = message[o];
-      if (idx === undefined || idx >= keys.length) return null;
-      accounts.push({ key: keys[idx], signer: signer(idx), writable: writable(idx) });
+      if (idx === undefined || idx >= total) return null;
+      accounts.push({ key: keyOf(idx), signer: signer(idx), writable: writable(idx) });
       o += 1;
     }
     const dataLen = compactU16(message, o);
@@ -103,16 +160,7 @@ export function decodeMessage(message: Uint8Array): DecodedMessage | null {
     o = dataLen.next + dataLen.value;
     instructions.push({ programId: keys[program], accounts, data });
   }
-  let usesLookupTables = false;
-  if (version === 0) {
-    const lookups = compactU16(message, o);
-    if (!lookups) return null;
-    usesLookupTables = lookups.value > 0;
-    if (usesLookupTables) o = message.length;
-    else o = lookups.next;
-  }
-  if (o !== message.length) return null;
-  return { version, numRequiredSignatures, feePayer: keys[0], recentBlockhash, signers: keys.slice(0, numRequiredSignatures), instructions, usesLookupTables };
+  return { version, numRequiredSignatures, feePayer: keys[0], recentBlockhash, signers: keys.slice(0, numRequiredSignatures), instructions, lookups };
 }
 
 const sameInstruction = (a: DecodedInstruction, b: DecodedInstruction) =>
@@ -141,7 +189,8 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
   if (!o || !s) return { kind: "different", summary: `undecodable ordered=${o ? "ok" : "no"} signed=${s ? "ok" : "no"}` };
   const diff = (reason: string) => ({ kind: "different" as const, summary: `${reason}; instructions ordered=${o.instructions.length} signed=${s.instructions.length}; signed programs=${s.instructions.map((i) => i.programId).join(",")}` });
   if (o.version !== s.version) return diff("version differs");
-  if (o.usesLookupTables || s.usesLookupTables) return diff("lookup tables in use");
+  // Lookup table entries must be identical (same tables, same indexes, same order), so every loaded address is unchanged.
+  if (JSON.stringify(o.lookups) !== JSON.stringify(s.lookups)) return diff("lookup tables differ");
   if (o.recentBlockhash !== s.recentBlockhash) return diff("blockhash differs");
   if (o.feePayer !== s.feePayer) return diff("fee payer differs");
   if (o.numRequiredSignatures !== s.numRequiredSignatures || o.signers.join() !== s.signers.join()) return diff("signers differ");
@@ -159,9 +208,11 @@ export function compareOrderedMessage(ordered: Uint8Array, signed: Uint8Array): 
     if (!ALLOWED_WALLET_ADDITIONS.has(ix.programId)) return diff(`instruction ${i} is not an ordered instruction and program ${ix.programId} is not allowed`);
     // A flag is per message, so an account the order already had keeps its ordered flags (an assertion on the payer wallet
     // sees it as a writable signer). Any account that is new to the message must be read-only and not a signer.
+    // An account loaded from a lookup table that the order did not already use cannot be added at all.
     const bad = ix.accounts.some((a) => {
       const known = flags.get(a.key);
-      return known ? known.signer !== a.signer || known.writable !== a.writable : a.signer || a.writable;
+      if (known) return known.signer !== a.signer || known.writable !== a.writable;
+      return a.key.startsWith("lut:") || a.signer || a.writable;
     });
     if (bad) return diff(`added instruction ${i} (${ix.programId}) changes an account flag or adds a signer or writable account`);
     added.push(ix.programId);

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Convert to USDC works with Phantom's Lighthouse checks (branch fix-swap-lighthouse)
+- Fixed: Convert to USDC (Jupiter swap) in Phantom showed "Your wallet changed or did not sign this payment..." because Phantom added Lighthouse instructions and swaps were still compared byte for byte.
+- `compareOrderedMessage` now reads v0 messages with address lookup tables. Swaps from metis, dflow and okx are accepted when the lookup table entries are unchanged, every ordered instruction is unchanged and in order, and the only additions are read-only Lighthouse instructions. Loaded accounts are compared by table and index. See D-45.
+- Submission: a modified swap must be fully signed. It goes to `/execute`. If `/execute` refuses without sending, the identical signed bytes are sent once through the server RPC. The path is recorded in `execute_evidence.submissionPath` and the `execute_wallet_additions_accepted` log (now with `router` and `submissionPath`).
+- A modified JupiterZ swap is refused with "Your wallet added extra checks this route does not allow. Try again; Paydeck will pick a different route." The next order for that payer sends `excludeRouters=jupiterz` for 10 minutes (per server instance, best effort).
+- Jupiter's docs do not say whether `/execute` accepts a modified message. Verification and reconcile are unchanged. A swap that fails on chain is failed, never retried.
+- Not tested with a real Phantom swap or live Jupiter or RPC.
+
 ## Unreleased - Tokens load for new wallets, clearer token errors (branch fix-tokens-new-account)
 - Fixed: a new account could see "Your tokens are unavailable right now. Try again shortly." while CoinGecko worked for another account. Any 400, 404 or 422 answer (for example an address CoinGecko refuses) or a body that failed the strict schema (a `null` price entry) marked every mint in the batch as failed, so a wallet whose holdings were all in that batch was reported as `coingecko_unavailable`. Refused chunks are now split until the bad address is isolated and skipped. Missing or null fields are tolerated. Only timeouts, network errors, 5xx, 401, 403 and 429 count as unavailable.
 - An empty wallet returns an empty list without calling CoinGecko.

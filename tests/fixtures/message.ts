@@ -49,3 +49,40 @@ export function modifiedTx(orderedTxBase64: string, extra: DecodedInstruction[],
   const message = compileMessage({ feePayer: decoded.feePayer, blockhash: decoded.recentBlockhash, instructions });
   return Buffer.from([...compact(1), ...sig, ...message]).toString("base64");
 }
+
+/**
+ * A v0 message with address lookup tables, like a Jupiter swap. Account names are static addresses or `lut:<table>:<index>`.
+ * Static keys are laid out as: fee payer (signer), `writable`, `readonly`. Loaded accounts follow in table order,
+ * writable first, then read-only, so appending a static key shifts the flat index of every loaded account.
+ */
+export interface V0Spec {
+  feePayer: string;
+  writable: string[];
+  readonly: string[];
+  lookups: { table: string; writable: number[]; readonly: number[] }[];
+  instructions: DecodedInstruction[];
+  blockhash: string;
+  /** A second required signer (read-only), placed right after the fee payer. */
+  extraSigner?: string;
+}
+
+export function compileV0(spec: V0Spec): Uint8Array {
+  const statics = [spec.feePayer, ...(spec.extraSigner ? [spec.extraSigner] : []), ...spec.writable, ...spec.readonly];
+  const loaded = [
+    ...spec.lookups.flatMap((l) => l.writable.map((i) => `lut:${l.table}:${i}`)),
+    ...spec.lookups.flatMap((l) => l.readonly.map((i) => `lut:${l.table}:${i}`)),
+  ];
+  const flat = [...statics, ...loaded];
+  const out: number[] = [0x80, spec.extraSigner ? 2 : 1, spec.extraSigner ? 1 : 0, spec.readonly.length, ...compact(statics.length)];
+  for (const k of statics) out.push(...bs58.decode(k));
+  out.push(...bs58.decode(spec.blockhash), ...compact(spec.instructions.length));
+  for (const ix of spec.instructions) {
+    const data = Buffer.from(ix.data, "hex");
+    out.push(flat.indexOf(ix.programId), ...compact(ix.accounts.length), ...ix.accounts.map((a) => flat.indexOf(a.key)), ...compact(data.length), ...data);
+  }
+  out.push(...compact(spec.lookups.length));
+  for (const l of spec.lookups) out.push(...bs58.decode(l.table), ...compact(l.writable.length), ...l.writable, ...compact(l.readonly.length), ...l.readonly);
+  return Uint8Array.from(out);
+}
+
+export const txOf = (message: Uint8Array, sig: Uint8Array | null): string => Buffer.from([1, ...(sig ?? new Uint8Array(64)), ...message]).toString("base64");
