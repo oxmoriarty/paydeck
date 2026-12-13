@@ -7,6 +7,7 @@ export function Button({
   className = "",
   children,
   disabled,
+  type = "button",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary"; loading?: boolean }) {
   const base =
@@ -16,7 +17,7 @@ export function Button({
       ? "bg-primary text-primary-text hover:bg-[#c8ff5c]"
       : "border border-border bg-surface text-fg hover:bg-[#222226]";
   return (
-    <button className={`${base} ${styles} ${className}`} disabled={disabled || loading} {...rest}>
+    <button type={type} className={`${base} ${styles} ${className}`} disabled={disabled || loading} {...rest}>
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
     </button>

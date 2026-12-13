@@ -235,3 +235,9 @@ The account's preferred currency (stored server side) is the default for new inv
 
 ## Wallet detected at Review, quote updated at Send (D-49)
 - Review payment finds the signing wallet without a wallet popup. At Send, if the wallet is Phantom and the quote used a route Phantom cannot sign, the wallet does not open. The review is replaced with a fresh quote and the info notice "The quote was updated for your wallet. Review it and press Send." is shown above the Back and Send buttons. The payer presses Send again. The notice clears on the next Send or when leaving review.
+
+## Copy link and button types (fix-invoice-copy-link)
+- After an invoice is created, the success panel (message, link, Copy link, Open invoice and QR) replaces the form and is not inside a form. Copy link never submits anything. It shows "Copied" for a successful copy. If the clipboard is blocked, the link text is selected and "Copy the link manually." is shown. The panel stays visible.
+- The form returns only when the user taps "Create another invoice", so the same create request cannot be sent twice by accident.
+- The shared Button defaults to type="button". Real submit buttons set type="submit" explicitly.
+- The invoice create API names the field that failed, for example "Enter a valid amount, for example 25 or 25.50.".

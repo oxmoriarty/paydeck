@@ -10,6 +10,18 @@ import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
 import { logError } from "@/lib/log";
 
+const FIELD_MESSAGES: Record<string, string> = {
+  description: "Enter a description (up to 280 characters).",
+  amount: "Enter a valid amount, for example 25 or 25.50.",
+  currency: "Choose a currency.",
+  expiry: "Choose how long the invoice stays open.",
+};
+
+/** Names the field that failed, never the submitted value or any internal detail. */
+function invoiceFieldMessage(field: unknown): string {
+  return (typeof field === "string" && FIELD_MESSAGES[field]) || "The request is not valid.";
+}
+
 /** Merchant only. The server computes the USDC settlement target and minimum. */
 export async function POST(request: Request) {
   const env = serverEnv();
@@ -18,7 +30,7 @@ export async function POST(request: Request) {
   if (!user) return errors.unauthorized();
   if (!(await checkRateLimits(rateLimitStore(), [{ policy: POLICIES.invoiceCreate, subject: user.id }]))) return errors.rateLimited();
   const parsed = createInvoiceSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return errors.badRequest();
+  if (!parsed.success) return json({ error: "invalid_request", message: invoiceFieldMessage(parsed.error.issues[0]?.path[0]) }, 400);
   const state = await onboardingState(user);
   if (state.stage !== "complete") return errors.forbidden();
 

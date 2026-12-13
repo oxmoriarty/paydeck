@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Copy link no longer wipes the invoice success panel (branch fix-invoice-copy-link)
+- Cause: the shared Button had no default type, so it acted as a submit button. Copy link sat inside the invoice form, so clicking it submitted the form again with the cleared fields. The server answered "The request is not valid." and the success panel was replaced by that error. No second invoice was created, because the empty fields failed validation and nothing was written.
+- The shared Button now defaults to type="button". Real submit buttons already set type="submit".
+- The success panel renders outside the form with a "Create another invoice" button. Copy link shows "Copied", or selects the link and shows "Copy the link manually." when the clipboard fails.
+- POST /api/invoices now names the invalid field in its 400 message.
+- Unchanged: payment, verification and invoice business rules.
+
 ## Unreleased - Detect the signing wallet at Review, re-quote at Send for Phantom (branch phantom-route-detect, D-49)
 - Review payment now checks, with no popup, which installed wallet already has the account's verified address authorized (the Wallet Standard accounts list only, no connect call). Exactly one match is the signing wallet: it is sent as `signingWallet` and used again at Send. With none or several, the remembered wallet for that address is used, otherwise nothing is sent.
 - The order route falls back to the wallet app the account was linked with (`wallets.wallet_standard_name` mapped to a catalog id) when the request has no valid `signingWallet`. Same untrusted, narrowing-only use as D-48. Embedded stays embedded.

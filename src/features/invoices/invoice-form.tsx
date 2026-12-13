@@ -47,6 +47,23 @@ export function InvoiceForm({ defaultCurrency = "USD" }: { defaultCurrency?: "NG
     }
   }
 
+  if (created) {
+    return (
+      <div className="space-y-3">
+        <div className="space-y-2">
+          <Notice tone="success">
+            {created.link ? "Invoice created. Each invoice can be paid once." : "Draft saved. It is private until you publish it."}
+          </Notice>
+          {created.link && <CopyLink value={created.link} />}
+          <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/app/invoices/${created.reference}`}>
+            {created.link ? "Open invoice and QR" : "Open draft"}
+          </a>
+        </div>
+        <Button type="button" variant="secondary" onClick={() => setCreated(null)}>Create another invoice</Button>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="space-y-4">
       <Field id="inv-desc" label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={280} />
@@ -76,17 +93,6 @@ export function InvoiceForm({ defaultCurrency = "USD" }: { defaultCurrency?: "NG
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      {created && (
-        <div className="space-y-2">
-          <Notice tone="success">
-            {created.link ? "Invoice created. Each invoice can be paid once." : "Draft saved. It is private until you publish it."}
-          </Notice>
-          {created.link && <CopyLink value={created.link} />}
-          <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/app/invoices/${created.reference}`}>
-            {created.link ? "Open invoice and QR" : "Open draft"}
-          </a>
-        </div>
-      )}
     </form>
   );
 }
