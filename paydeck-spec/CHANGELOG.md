@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Export key Reveal step (branch passkey-reset-export)
+- Export key now has a Reveal step. The key is not requested or in the page until Reveal is tapped. It is removed on Hide, when the tab is hidden, on navigation or unmount, and after 30 seconds (was 60). Right before the export, a user with the Paydeck passkey check on confirms with the passkey (`POST /api/passkey/confirm`, no side effect, single use, reuses the `enable` challenge purpose so no migration change). Openfort's own verification still runs inside the export.
+- Openfort's built in Export key screen was checked and not used (D-42).
+
 ## 2027-01-12 - Dependabot configuration (branch add-dependabot)
 - Added `.github/dependabot.yml`: weekly checks for npm and github-actions at `/`, minor and patch npm updates grouped into one pull request, major updates separate, limit of 5 open pull requests per ecosystem entry. No auto-merge, no workflow changes, no application code changes.
 - `DEPLOYMENT.md` explains that Dependabot only opens pull requests, and that the owner must turn on "Dependabot alerts" and "Dependabot security updates" in Settings > Code security.
@@ -369,3 +373,8 @@ Addresses `2026-12-10-150000-review.md`.
 - Added automatic invoice input calculation: bounded ExactIn requote (`invoice-calc.ts`), invoice checkout without an amount field, a separate row review breakdown, execute time revalidation (`order_insufficient`), optional ignored `inputAmountBaseUnits` for invoices, `detail` on order failures. Normal Pay and guest USDC checkout unchanged. Docs: JUPITER_INTEGRATION, PAYMENT_FLOWS, API_CONTRACTS, UI_UX_SPECIFICATION, TESTING, TASKS, HANDOFF, DECISIONS (D-21).
 
 Implementation changes should be added above this entry using date, summary, and relevant commit references.
+
+## Unreleased - Passkey check email reset (branch passkey-reset-export)
+- New migration `20261231020000_passkey_reset.sql` (additive, apply after `20261231010000`): `passkey_reset_email_checks`, `passkey_reset_requests` and service role functions `passkey_reset_*`.
+- Routes `POST /api/passkey/reset/{email-code,email-verify,request,cancel,complete}` and `GET /api/passkey/reset/state`. The daily recovery sweep also completes due resets (response gains `passkeyReset` only when it did or failed something). Hidden before the migration is applied (D-43).
+- Security emails on request and completion. Audit events `passkey_reset_requested`, `_cancelled`, `_completed`, `_superseded`, `_failed`.

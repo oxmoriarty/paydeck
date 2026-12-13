@@ -320,3 +320,10 @@ Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupit
   13. Hosted Supabase (migrations tested on PGlite and local PostgreSQL only).
   14. The Openfort docs MCP was not reachable from the sandbox. Docs were read from the `.md` pages at https://www.openfort.io/docs/ and the installed package type definitions.
 - Earlier unverified items 9 to 11 above still apply to onboarding, Settings, Deposit, Pay, scanner and receipts.
+
+## Export key Reveal step (branch passkey-reset-export)
+- `tests/unit/key-reveal.test.ts` (controller: nothing before Reveal, verify then export, 30 second timer, Hide, unmount and in flight export discarded, panel source scan), `tests/integration/passkey-check.test.ts` (fresh confirmation: single use, no side effect, wrong authenticator refused). `tests/unit/openfort-no-ui.test.ts` unchanged and passing. NOT verified in a browser: the Reveal button, the passkey prompt, Openfort verification, tab switch clearing.
+
+## Passkey check email reset (branch passkey-reset-export)
+- `tests/unit/passkey-reset-view.test.ts` maps the reset state endpoint to the Settings view (hidden, idle, waiting, completed) and formats the completion time. Backend: reset library and routes, `tests/integration` (PGlite) and `tests/pg-concurrency` (real PostgreSQL) cover request, cancel, completion, supersede and the sweep.
+- **NOT verified:** the Settings control in a browser, real email delivery, the real wait. See MAINNET_ACCEPTANCE.md section R.

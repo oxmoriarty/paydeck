@@ -15,7 +15,12 @@ export type AuditEventType =
   | "refund_created"
   | "refund_state"
   | "passkey_check_enabled"
-  | "passkey_check_disabled";
+  | "passkey_check_disabled"
+  | "passkey_reset_requested"
+  | "passkey_reset_cancelled"
+  | "passkey_reset_completed"
+  | "passkey_reset_superseded"
+  | "passkey_reset_failed";
 
 /**
  * Appends an audit event. Metadata must never contain passwords, signatures, nonces,

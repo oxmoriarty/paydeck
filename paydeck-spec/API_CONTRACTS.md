@@ -207,3 +207,15 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 - `POST /api/refunds/[reference]/submit-signed`: embedded merchant wallets only, rate limited, same origin. Body: the signed transaction, plus `passkey` when the check is on. Errors: `502 send_failed`, `403 passkey_required`, `403 passkey_failed`, `503` when the passkey state cannot be read.
 - `POST /api/payments/execute`: accepts a `passkey` body field. With the check on for an embedded wallet account: missing returns `403 passkey_required`, invalid returns `403 passkey_failed`, state unreadable returns `503` (fail closed). Before the migration nothing is enforced.
 - All passkey routes are session only and same origin.
+
+- `POST /api/passkey/confirm`: body is an assertion for a challenge of purpose `enable`. Single use, no side effect. `200 { ok: true }` or the same refusal as other passkey routes. Used right before Export key shows the key.
+- `POST /api/passkey/reset/email-code`: sends a one time code to the REGISTERED email (never an address from the request). Fresh sign in required (403 `reauth_required`).
+- `POST /api/passkey/reset/email-verify`: body `{ code }`. A valid code records a 15 minute, single use proof (400 `code_invalid` otherwise).
+- `POST /api/passkey/reset/request`: needs the proof. Creates a pending reset with `completesAt` 48 hours later. Returns `{ ok, requestId, completesAt, notification }`. 409 `already_pending` or `not_enabled`, 403 `email_not_verified`. The check stays on and enforced during the wait.
+- `POST /api/passkey/reset/cancel`: cancels the pending reset (409 `not_pending` if none).
+- `POST /api/passkey/reset/complete`: completes a reset whose wait is over (atomic, `superseded` if the check changed after the request). Normally run by the sweep or the state read.
+- `GET /api/passkey/reset/state`: `{ available, completed, pending: { completesAt, requestedAt } | null }`. `{ available: false }` before migration `20261231020000` is applied or for non-embedded accounts.
+- Sweep: `/api/internal/wallet-recovery/complete` also completes due resets (same bearer secret).
+
+### Passkey check reset (D-43)
+All need same origin, a session, a verified email, a sign in within 15 minutes (403 `reauth_required`), an embedded wallet and both passkey migrations (else 404 `not_found`). `POST /api/passkey/reset/email-code` sends a code to the registered email (3 per 10 minutes). `POST .../email-verify` body `{ code }` records a 15 minute single use proof. `POST .../request` creates the pending reset: 200 `{ ok, requestId, completesAt, notification: sent|not_configured|failed, message }`, 403 `email_not_verified`, 409 `already_pending|not_enabled`. `POST .../cancel`: 200 or 409 `not_pending`. `POST .../complete`: 200 `{ ok, completed }` only after the wait, else 409 `wait_not_over|not_pending`. `GET .../state`: `{ available, pending: { completesAt, requestedAt } | null, completed }`, and completes a due reset first. The check stays on until completion.

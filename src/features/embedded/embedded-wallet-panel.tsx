@@ -4,11 +4,26 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { PasskeyCheckControl } from "@/features/passkey/passkey-check-control";
+import { getAssertion, requestChallenge } from "@/features/passkey/webauthn-client";
 import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { EmbeddedMount } from "./embedded-mount";
+import { createKeyReveal, passkeyConfirmNeeded } from "./key-reveal";
 import { useEmbeddedApi } from "./use-embedded-api";
 
-const KEY_VISIBLE_MS = 60_000;
+/** Fresh Paydeck passkey confirmation right before the key is exported, when the person has the check on. */
+async function confirmPasskeyIfOn(): Promise<void> {
+  const needed = await passkeyConfirmNeeded(async () => {
+    const res = await fetch("/api/passkey/state", { cache: "no-store" });
+    return res.ok ? ((await res.json()) as { available?: boolean; enabled?: boolean }) : null;
+  });
+  if (!needed) return;
+  const ch = await requestChallenge("enable");
+  const r = await fetch("/api/passkey/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await getAssertion(ch)) });
+  if (!r.ok) {
+    const d = (await r.json().catch(() => ({}))) as { message?: string };
+    throw new Error(d.message ?? "The passkey was not confirmed. The key was not shown.");
+  }
+}
 
 /** Settings for an account whose wallet is a Paydeck (Openfort) wallet. Openfort's verification runs before a key is shown. */
 export function EmbeddedWalletPanel({ address }: { address: string }) {
@@ -16,29 +31,43 @@ export function EmbeddedWalletPanel({ address }: { address: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [exported, setExported] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reveal = useRef<ReturnType<typeof createKeyReveal> | null>(null);
+  const apiRef = useRef(api);
   const recovery = version >= 0 && api ? api.recoveryMethod() : null;
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    apiRef.current = api;
+  });
 
-  function hideKey() {
-    if (timer.current) clearTimeout(timer.current);
-    setExported(null);
-  }
+  useEffect(() => {
+    const r = createKeyReveal({
+      verify: confirmPasskeyIfOn,
+      exportKey: async () => {
+        const current = apiRef.current;
+        if (!current) throw new Error("Your Paydeck wallet is still loading. Wait a moment and try again.");
+        return current.exportKey(address);
+      },
+      onChange: setExported,
+    });
+    reveal.current = r;
+    // Leaving the tab hides the key. Unmount (navigation) clears it too.
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") r.hide();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      r.dispose();
+      reveal.current = null;
+    };
+  }, [address]);
 
-  async function exportKey() {
-    if (!api) return;
+  async function revealKey() {
+    if (!reveal.current) return;
     setError("");
     setBusy(true);
     try {
-      const key = await api.exportKey(address);
-      setExported(key);
-      timer.current = setTimeout(() => setExported(null), KEY_VISIBLE_MS);
+      await reveal.current.reveal();
     } catch (e) {
       setError(embeddedErrorMessage(e, "The key was not exported."));
     } finally {
@@ -66,19 +95,22 @@ export function EmbeddedWalletPanel({ address }: { address: string }) {
       <div className="space-y-2">
         <h4 className="text-sm font-semibold">Export key</h4>
         <p className="text-sm text-muted">
-          Show your private key so you can move to another wallet app. You verify with your recovery method first. Anyone who has the key controls the funds, so keep it
-          private. The key is shown for one minute on this screen and is never sent to Paydeck&apos;s server.
+          Show your private key so you can move to another wallet app. The key stays hidden until you tap Reveal. If you turned on the Paydeck passkey check you confirm with
+          your passkey first, then you verify with your recovery method. Anyone who has the key controls the funds, so keep it private. The key is shown for 30 seconds on
+          this screen, then removed. It is never sent to Paydeck&apos;s server.
         </p>
-        <Button variant="secondary" onClick={exportKey} loading={busy} disabled={!api || busy || exported !== null}>
-          Export key
-        </Button>
+        {exported === null && (
+          <Button variant="secondary" onClick={revealKey} loading={busy} disabled={!api || busy}>
+            Reveal key
+          </Button>
+        )}
         {!api && <p className="text-xs text-muted">Loading your wallet.</p>}
-        {exported && (
+        {exported !== null && (
           <div className="space-y-2">
             <p className="break-all rounded-lg border border-border bg-bg p-3 font-mono text-xs" data-testid="exported-key">
               {exported}
             </p>
-            <Button variant="secondary" onClick={hideKey}>
+            <Button variant="secondary" onClick={() => reveal.current?.hide()}>
               Hide key
             </Button>
           </div>

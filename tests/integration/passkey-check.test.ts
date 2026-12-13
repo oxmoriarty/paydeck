@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CHALLENGE_TTL_SECONDS,
+  confirmPasskeyNow,
   disablePasskeyCheck,
   enablePasskeyCheck,
   issueChallenge,
@@ -202,6 +203,25 @@ describe("disabling the check", () => {
     const good = await issue(user, "disable");
     ok(await disablePasskeyCheck(deps(), { userId: user, body: assertionFor(a, good) }));
     expect(await store.state(user)).toEqual({ enabled: false, credentials: 0, verified: 0 });
+  });
+});
+
+describe("fresh confirmation before a key export", () => {
+  it("accepts one valid assertion, changes nothing and cannot be replayed", async () => {
+    const user = IDS.recipient;
+    const a = await setup(user);
+    const c = await issue(user, "enable");
+    const body = assertionFor(a, c);
+    ok(await confirmPasskeyNow(deps(), { userId: user, body }));
+    expect((await store.state(user)).enabled).toBe(true);
+    expect(await confirmPasskeyNow(deps(), { userId: user, body })).toMatchObject({ ok: false });
+  });
+  it("refuses another authenticator", async () => {
+    const user = IDS.recipient;
+    const a = await setup(user);
+    const c = await issue(user, "enable");
+    const wrong = softAuthenticator();
+    expect(await confirmPasskeyNow(deps(), { userId: user, body: { ...assertionFor(wrong, c), credentialId: a.credentialId } })).toMatchObject({ ok: false });
   });
 });
 

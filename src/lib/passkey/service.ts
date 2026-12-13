@@ -228,6 +228,15 @@ export async function enablePasskeyCheck(deps: PasskeyDeps, input: { userId: str
   return outcome === "enabled" ? { ok: true } : refuse(409, "no_passkey", "No passkey is set up for this account.");
 }
 
+/**
+ * A fresh passkey confirmation with no side effect, used right before a key is shown (Settings, Export key). It reuses the
+ * "enable" challenge purpose so no new database purpose is needed: the challenge is single use, tied to this account and expires.
+ */
+export async function confirmPasskeyNow(deps: PasskeyDeps, input: { userId: string; body: AssertionBody }): Promise<{ ok: true } | Refused> {
+  const proven = await verifyPasskeyAssertion(deps, { userId: input.userId, purpose: "enable", binding: "", body: input.body });
+  return proven.ok ? { ok: true } : proven;
+}
+
 /** Turning the check off needs a successful passkey check first. It also removes the stored passkeys. */
 export async function disablePasskeyCheck(deps: PasskeyDeps, input: { userId: string; body: AssertionBody }): Promise<{ ok: true } | Refused> {
   const proven = await verifyPasskeyAssertion(deps, { userId: input.userId, purpose: "disable", binding: "", body: input.body });

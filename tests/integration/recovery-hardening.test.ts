@@ -27,6 +27,10 @@ vi.mock("@/server/payments", () => ({
   PaymentsNotConfigured: class extends Error {},
   supabaseRpc: (fn: string, args: Record<string, unknown>) => pgliteRpc(h.db)(fn, args),
 }));
+vi.mock("@/server/passkey/reset", () => ({
+  ResetUnavailable: class extends Error {},
+  passkeyResetDeps: () => ({ rpc: (fn: string, args: Record<string, unknown>) => pgliteRpc(h.db)(fn, args), notify: async () => "not_configured" }),
+}));
 vi.mock("@/server/wallet-change", () => ({ walletChangeDeps: () => h.deps!() }));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({ NEXT_PUBLIC_APP_URL: "https://app.example" }) }));
 
