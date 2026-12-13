@@ -22,6 +22,9 @@ export const orderRequestSchema = z
     inputAmountBaseUnits: amountBaseUnits.optional(),
     /** Normal Pay only: what the recipient gets for a token other than USDC. Absent keeps the swap to USDC. An invoice always settles USDC. */
     recipientGets: z.enum(["send_as_is", "convert_usdc"]).optional(),
+    /** Solana Pay transfer request only: read-only reference keys and a memo for the transfer. Address payments only. */
+    references: z.array(walletAddressSchema).max(5).optional(),
+    memo: z.string().min(1).max(200).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/).optional(),
     idempotencyKey: idempotencyKeySchema,
   })
   .strict()
@@ -29,6 +32,7 @@ export const orderRequestSchema = z
     message: "Provide exactly one target.",
   })
   .refine((v) => !(v.recipientReference || v.addressReference) || v.inputAmountBaseUnits !== undefined, { message: "Provide an amount." })
+  .refine((v) => !(v.references?.length || v.memo) || (!!v.addressReference && v.recipientGets !== "convert_usdc"), { message: "References and a memo apply to a direct address payment only." })
   .refine((v) => !v.invoiceReference || v.recipientGets !== "send_as_is", { message: "An invoice always settles in USDC." });
 
 /**

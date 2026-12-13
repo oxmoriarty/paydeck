@@ -41,6 +41,7 @@ export async function POST(request: Request) {
       inputMint: d.inputMint,
       inputAmountBaseUnits: d.inputAmountBaseUnits === undefined ? undefined : BigInt(d.inputAmountBaseUnits),
       recipientGets: d.recipientGets,
+      extras: d.references?.length || d.memo ? { references: d.references, memo: d.memo } : undefined,
       idempotencyKey: d.idempotencyKey,
     });
     if (!result.ok) return json({ error: result.error, message: result.message, reasons: "reasons" in result ? result.reasons : undefined, detail: "detail" in result ? result.detail : undefined }, result.status);

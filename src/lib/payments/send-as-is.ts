@@ -8,7 +8,7 @@ import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, hasTransferFeeExtension } from "../s
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { parseTransaction } from "../solana/transaction";
 import { effectiveTransferFee, grossAmountForNet, type TransferFee } from "../solana/transfer-fee";
-import { buildSolTransfer, buildUsdcTransfer } from "../solana/transfer";
+import { buildSolTransfer, buildUsdcTransfer, type TransferExtras } from "../solana/transfer";
 import { SOL_SAFETY_MARGIN_LAMPORTS, solShortfallMessage } from "./direct-usdc";
 import type { QuoteBreakdown } from "./quote";
 import type { Failure } from "./service";
@@ -125,7 +125,7 @@ export interface SendAsIsPrepared {
 export async function prepareSendAsIsTransfer(
   deps: SendAsIsDeps,
   token: SendAsIsToken,
-  p: { payerWallet: string; recipientWallet: string; amountBaseUnits: bigint },
+  p: { payerWallet: string; recipientWallet: string; amountBaseUnits: bigint; extras?: TransferExtras },
 ): Promise<SendAsIsPrepared | Failure> {
   const { rpc } = deps;
   const symbol = token.symbol ?? "tokens";
@@ -150,7 +150,7 @@ export async function prepareSendAsIsTransfer(
     if (recipientLamports + p.amountBaseUnits < rentZero) return fail(422, "amount_below_minimum", SOL_BELOW_MINIMUM_MESSAGE);
     let built;
     try {
-      built = buildSolTransfer({ sender: p.payerWallet, recipient: p.recipientWallet, lamports: p.amountBaseUnits, recentBlockhash: blockhash.blockhash });
+      built = buildSolTransfer({ sender: p.payerWallet, recipient: p.recipientWallet, lamports: p.amountBaseUnits, recentBlockhash: blockhash.blockhash, extras: p.extras });
     } catch {
       return fail(422, "amount_invalid", "The amount is not valid.");
     }
@@ -209,16 +209,22 @@ export async function prepareSendAsIsTransfer(
     payerAccount !== null && payerAccount.mint === token.mint && payerAccount.owner === p.payerWallet && payerAccount.state === "initialized" && payerAccount.amount >= gross;
   if (!spendable) return fail(422, "insufficient_token", `Your wallet does not have enough ${symbol} for this payment.`, undefined, { requiredInputBaseUnits: gross.toString(), spendableBaseUnits: (payerAccount?.amount ?? 0n).toString() });
 
-  const built = await buildUsdcTransfer({
-    sender: p.payerWallet,
-    recipient: p.recipientWallet,
-    usdcMint: token.mint,
-    usdcTokenProgram: program,
-    amountBaseUnits: gross,
-    decimals: token.decimals,
-    recentBlockhash: blockhash.blockhash,
-    createRecipientAta: !recipientAtaExists,
-  });
+  let built;
+  try {
+    built = await buildUsdcTransfer({
+      sender: p.payerWallet,
+      recipient: p.recipientWallet,
+      usdcMint: token.mint,
+      usdcTokenProgram: program,
+      amountBaseUnits: gross,
+      decimals: token.decimals,
+      recentBlockhash: blockhash.blockhash,
+      createRecipientAta: !recipientAtaExists,
+      extras: p.extras,
+    });
+  } catch {
+    return fail(422, "amount_invalid", "The Solana Pay request is not valid.");
+  }
   let networkFee: bigint | null;
   try {
     networkFee = await rpc.getFeeForMessage(Buffer.from(parseTransaction(built.transactionBase64).messageBytes).toString("base64"));

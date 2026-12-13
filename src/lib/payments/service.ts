@@ -12,6 +12,7 @@ import { FRESH_MAX_MS } from "../market/config";
 import { DIRECT_ROUTER, prepareDirectUsdcTransfer } from "./direct-usdc";
 import { DIRECT_TOKEN_ROUTER, inspectSendAsIs, prepareSendAsIsTransfer, sendAsIsRejectionText } from "./send-as-is";
 import type { RecipientGets } from "../account/preferences";
+import type { TransferExtras } from "../solana/transfer";
 import { calculateInvoiceInput, netExpectedUsdc, worstCaseOutput } from "./invoice-calc";
 import { ORDER_REJECTION_TEXT, validateOrder, type OrderRejection } from "./order";
 import { buildQuote, type InvoiceQuote, type QuoteBreakdown } from "./quote";
@@ -124,6 +125,11 @@ export interface CreateOrderInput {
    * Anything else, and always for an invoice, keeps the Jupiter conversion to USDC. Ignored for USDC.
    */
   recipientGets?: RecipientGets;
+  /**
+   * Solana Pay references and memo. Only a direct transfer (USDC, or Send as is) can carry them: a swap through Jupiter
+   * cannot, so the order is refused rather than silently dropping them.
+   */
+  extras?: TransferExtras;
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
   requirement?: Requirement;
@@ -162,6 +168,14 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
 
   const scope = `payment-order:${input.payer.userId ?? `guest:${input.payer.wallet}`}`;
   const sendAsIs = wantsSendAsIs(deps, input);
+  const extras = hasExtras(input.extras) ? input.extras : undefined;
+  if (extras) {
+    if (input.requirement || (input.inputMint !== deps.config.usdcMint && !sendAsIs)) {
+      return fail(422, "transfer_request_unsupported", "This Solana Pay request can only be paid as is, in the requested token.");
+    }
+    const taken = [input.payer.wallet, input.recipient.wallet];
+    if ((extras.references ?? []).some((r) => taken.includes(r))) return fail(422, "reference_invalid", "The Solana Pay request is not valid.");
+  }
   const hash = sha256(
     JSON.stringify([
       input.recipient.wallet,
@@ -170,6 +184,7 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
       input.invoiceId ?? null,
       // Added only for Send as is, so a retry of an older request keeps the hash it had.
       ...(sendAsIs ? ["send_as_is"] : []),
+      ...(extras ? ["extras", extras.references ?? [], extras.memo ?? null] : []),
     ]),
   );
   const claim = await store.claimIdempotency(scope, input.idempotencyKey, hash);
@@ -206,6 +221,8 @@ export async function createOrder(deps: PaymentDeps, input: CreateOrderInput): P
   }
 }
 
+const hasExtras = (e: TransferExtras | undefined): e is TransferExtras => !!e && ((e.references?.length ?? 0) > 0 || !!e.memo);
+
 /** Send as is applies to a plain payment in a token other than USDC. An invoice always settles USDC. */
 function wantsSendAsIs(deps: PaymentDeps, input: CreateOrderInput): boolean {
   return input.recipientGets === "send_as_is" && !input.requirement && input.inputMint !== deps.config.usdcMint;
@@ -234,7 +251,7 @@ async function buildDirectOrder(deps: PaymentDeps, input: CreateOrderInput): Pro
   const invoiceReq = input.requirement;
   const amount = invoiceReq ? invoiceReq.targetUsdcBaseUnits : (input.inputAmountBaseUnits as bigint);
   if (amount <= 0n || amount > 0xffff_ffff_ffff_ffffn) return fail(422, "amount_invalid", "The amount is not valid.");
-  const prepared = await prepareDirectUsdcTransfer(deps, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount });
+  const prepared = await prepareDirectUsdcTransfer(deps, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount, extras: input.extras });
   if (!prepared.ok) return prepared;
 
   const requestId = `direct_${randomBytes(15).toString("base64url")}`;
@@ -320,7 +337,7 @@ async function buildSendAsIsOrder(deps: PaymentDeps, input: CreateOrderInput): P
     );
   }
   const token = inspected.token;
-  const prepared = await prepareSendAsIsTransfer(deps, token, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount });
+  const prepared = await prepareSendAsIsTransfer(deps, token, { payerWallet: input.payer.wallet, recipientWallet: input.recipient.wallet, amountBaseUnits: amount, extras: input.extras });
   if (!prepared.ok) return prepared;
 
   const requestId = `direct_${randomBytes(15).toString("base64url")}`;
