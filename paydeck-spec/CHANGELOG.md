@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-10 - nodemailer 7.0.13 to 10.6.6 (security advisories)
+- Upgraded `nodemailer` to 10.6.6 to clear the high severity advisories reported by `npm audit --omit=dev` (SMTP command injection via `envelope.size` and the transport `name` option, among others). `npm audit --omit=dev` now reports 0 vulnerabilities.
+- Breaking changes reviewed (8.0: `NoAuth` error code renamed `ENOAUTH`; 9.0: remote content and OAuth2 fetches validate TLS by default; 10.0: Node 20 or newer). None affect Paydeck: it only calls `createTransport` with host, port, secure and auth, and `sendMail` with fixed from and user-visible to, subject, text. No attachments, OAuth2 or envelope options are used. No code change was needed.
+- Removed `@types/nodemailer` because nodemailer 10 ships its own types. SMTP configuration (`SMTP_*`) is unchanged. Real delivery was not tested.
+
 ## 2027-01-09 - CoinGecko / GeckoTerminal link on token search results
 - Each search result (not the wallet holdings list) shows a small official CoinGecko logo to the right of the copyable short mint, linking to `https://www.coingecko.com/en/coins/<coingeckoId>`. Without a valid coin id it shows the GeckoTerminal logo linking to `https://www.geckoterminal.com/solana/tokens/<mint>`. Ids and mints are validated and encoded; with neither valid, no logo is shown. Links carry `utm_source=paydeck&utm_medium=referral`, open in a new tab with `rel="noopener noreferrer"`, and have a 44px hit area.
 - The link and the copy button are outside the selectable row button, so clicking them never selects a token (also on inactive rows). The search row now carries `coingeckoId` (already known server side).
