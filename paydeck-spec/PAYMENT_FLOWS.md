@@ -196,3 +196,10 @@ Off by default (`TOKEN_2022_TRANSFER_FEE_SUPPORT=false`): a token with a transfe
 - Embedded refunds still require exact bytes. External refunds are verified from finalized balances, extra instructions do not matter, and a different blockhash goes to review.
 - A wallet reported signature is recorded and reconciled from chain. An on-chain failure is `failed` with a reason and is never resubmitted or paid twice.
 - Refusals are logged as `wallet_signing_refused` with wallet name, platform, flow and rule.
+
+## Pay with a token from the Tokens page (tokens-pay-button)
+- The Tokens page links each held, active row to `/app/pay?token=<mint>`. The Pay page accepts the query only as a base58 address of exactly 32 bytes and ignores anything else. The recipient step is unchanged: the token is not a recipient, nothing is skipped or prefilled, and the preference is kept while the recipient is entered and across the review Back behavior (Checkout stays mounted).
+- When the portfolio loads, Checkout selects the token if it is held and active, then runs the existing `/api/tokens/eligibility` check for it (nominal 1 USDC, no amount exists yet; Send as is when that is the account default). A rejection for a reason other than INSUFFICIENT_BALANCE, a missing token or an inactive row keeps USDC and shows one note with the existing reason text. A failed or unavailable check keeps the token, and the normal check after the amount is entered reports it.
+- A token that cannot cover the amount stays chosen with "Not enough <token>. Choose another token." and Review payment disabled (it no longer reverts to USDC). Opening the token modal reloads `/api/tokens`, so a top up is picked up.
+- Normal Pay only. Invoice and guest checkout, orders, eligibility rules, verification and provider calls are unchanged. The server still checks balance and eligibility when the order is created.
+

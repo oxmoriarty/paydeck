@@ -10,6 +10,7 @@ import { changeView, filterTokens, weightedChange, wantsOtherTokens, type Change
 import { TokenLogo } from "@/features/tokens/token-logo";
 import { TokenPageLink } from "@/features/tokens/token-page-link";
 import { PORTFOLIO_ERROR_TEXT, usePortfolio, type Row } from "@/features/tokens/use-portfolio";
+import { isActiveRow, payTokenHref } from "@/lib/payments/preselect";
 import { TOKENS_NOT_SHOWN_NOTE, visibleTokenCount } from "@/features/tokens/visible";
 
 type Currency = "NGN" | "USD" | "EUR";
@@ -28,6 +29,8 @@ const MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
 const SEARCH_DEBOUNCE_MS = 350;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const PILL = `inline-flex min-h-11 items-center justify-center rounded-full border px-5 text-sm font-semibold transition-colors ${FOCUS}`;
+
+const PAY_BUTTON = `inline-flex min-h-11 min-w-16 items-center justify-center rounded-full border border-transparent bg-primary px-4 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c] ${FOCUS}`;
 
 function shortMint(mint: string): string {
   return mint.length > 12 ? `${mint.slice(0, 4)}...${mint.slice(-4)}` : mint;
@@ -71,6 +74,8 @@ export function TokenList({ currency, deposit }: { currency: Currency; deposit: 
   const [other, setOther] = useState<SearchResponse | null>(null);
   const [otherFailed, setOtherFailed] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // Phones: the row whose Pay button is showing. Tapping another row moves it, tapping the same row hides it.
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const all = useMemo(() => portfolio.data?.tokens ?? [], [portfolio.data]);
@@ -251,11 +256,14 @@ export function TokenList({ currency, deposit }: { currency: Currency; deposit: 
                   <th scope="col" className="py-2 text-right font-medium">
                     Balance
                   </th>
+                  <th scope="col" className="w-24 py-2 pl-3 text-right font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map((t) => (
-                  <tr key={key(t)} className="h-16">
+                  <tr key={key(t)} className="group h-16">
                     <td className="py-2 pr-3">
                       <span className="flex items-center gap-3">
                         <TokenLogo symbol={t.symbol} imageUrl={t.imageUrl} />
@@ -270,29 +278,63 @@ export function TokenList({ currency, deposit }: { currency: Currency; deposit: 
                       <span className="block font-medium">{show(t.fiatText)}</span>
                       <span className="block text-xs text-muted">{show(`${t.spendableText} ${t.symbol ?? ""}`.trim())}</span>
                     </td>
+                    <td className="py-2 pl-3 text-right">
+                      {isActiveRow(t) && (
+                        // Hidden until the row is hovered or focused, and always shown where there is no hover (touch). Stays in the tab order and the accessibility tree.
+                        <Link
+                          href={payTokenHref(t.mint)}
+                          aria-label={`Pay with ${t.symbol ?? t.name ?? "this token"}`}
+                          className={`${PAY_BUTTON} opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`}
+                        >
+                          Pay
+                        </Link>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
 
             <ul className="mt-3 divide-y divide-border md:hidden" aria-label="Your tokens">
-              {rows.map((t) => (
-                <li key={key(t)} className="flex min-h-16 items-center gap-3 py-2">
-                  <TokenLogo symbol={t.symbol} imageUrl={t.imageUrl} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{t.name ?? t.symbol ?? "Unknown"}</span>
-                    <span className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted">
-                      <span>{t.priceText ?? ""}</span>
-                      <Change view={changeView(t.change24hPct)} />
+              {rows.map((t) => {
+                const active = isActiveRow(t);
+                const open = active && openRow === key(t);
+                const body = (
+                  <>
+                    <TokenLogo symbol={t.symbol} imageUrl={t.imageUrl} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{t.name ?? t.symbol ?? "Unknown"}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted">
+                        <span>{t.priceText ?? ""}</span>
+                        <Change view={changeView(t.change24hPct)} />
+                      </span>
+                      {t.frozenText && <span className="block text-xs text-muted">{t.frozenText} frozen, not spendable</span>}
                     </span>
-                    {t.frozenText && <span className="block text-xs text-muted">{t.frozenText} frozen, not spendable</span>}
-                  </span>
-                  <span className="shrink-0 text-right text-sm tabular-nums">
-                    <span className="block font-medium">{show(t.fiatText)}</span>
-                    <span className="block text-xs text-muted">{show(`${t.spendableText} ${t.symbol ?? ""}`.trim())}</span>
-                  </span>
-                </li>
-              ))}
+                    <span className="shrink-0 text-right text-sm tabular-nums">
+                      <span className="block font-medium">{show(t.fiatText)}</span>
+                      <span className="block text-xs text-muted">{show(`${t.spendableText} ${t.symbol ?? ""}`.trim())}</span>
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={key(t)} className="py-2">
+                    {active ? (
+                      <button type="button" aria-expanded={open} onClick={() => setOpenRow(open ? null : key(t))} className={`flex min-h-16 w-full items-center gap-3 rounded-lg text-left ${FOCUS}`}>
+                        {body}
+                      </button>
+                    ) : (
+                      <div className="flex min-h-16 items-center gap-3">{body}</div>
+                    )}
+                    {open && (
+                      <div className="mt-2 flex justify-end">
+                        <Link href={payTokenHref(t.mint)} aria-label={`Pay with ${t.symbol ?? t.name ?? "this token"}`} className={PAY_BUTTON}>
+                          Pay
+                        </Link>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}

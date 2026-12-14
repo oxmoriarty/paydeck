@@ -3,6 +3,7 @@ import { Card, PageShell } from "@/components/ui";
 import { QrScanner } from "@/features/scanner/qr-scanner";
 import { PayForm } from "@/features/payments/pay-form";
 import { parseSolanaAddress } from "@/lib/solana/address";
+import { parsePreferredToken } from "@/lib/payments/preselect";
 import { parseTransferRequest } from "@/lib/solana/solana-pay";
 import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
 import { preferredCurrency, recipientGetsDefault, sendAsIsAvailable, verifiedWalletName } from "@/server/account";
@@ -13,7 +14,7 @@ import { requireAccount } from "@/server/services/page-auth";
 export const metadata: Metadata = { title: "Pay" };
 export const dynamic = "force-dynamic";
 
-export default async function PayPage({ searchParams }: { searchParams: Promise<{ to?: string; address?: string; sp?: string }> }) {
+export default async function PayPage({ searchParams }: { searchParams: Promise<{ to?: string; address?: string; sp?: string; token?: string | string[] }> }) {
   const { user } = await requireAccount();
   const q = await searchParams;
 
@@ -21,11 +22,13 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const to = address ?? (q.to && USERNAME_PATTERN.test(normalizeUsername(q.to)) ? normalizeUsername(q.to) : "");
   // A scanned Solana Pay transfer request. Syntax is checked here, the server validates the rest when the form loads it.
   const sp = typeof q.sp === "string" && q.sp.length <= 512 && parseTransferRequest(q.sp).ok ? q.sp : "";
+  // The Pay button on the Tokens page links here with ?token=<mint>. Only a strict base58 32 byte address is used, anything else is ignored.
+  const token = parsePreferredToken(q.token);
   return (
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Pay a username or address</h1>
-        <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} verifiedWallet={(await walletForUser(user.id))?.wallet} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
+        <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} initialToken={token} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} verifiedWallet={(await walletForUser(user.id))?.wallet} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
         <QrScanner authenticated />
       </Card>
     </PageShell>

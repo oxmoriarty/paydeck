@@ -71,20 +71,6 @@ export function balanceTooSmall(token: PillToken, owedUsdcBaseUnits: bigint | nu
   return need !== null && BigInt(token.spendableBaseUnits) < need;
 }
 
-/**
- * Which token the pill shows after the amount changed. A chosen token that can no longer cover the new
- * amount reverts to USDC (the default). Otherwise the choice stays.
- */
-export function tokenAfterAmountChange(
-  chosen: PillToken | null,
-  owedUsdcBaseUnits: bigint | null,
-  usdcMint: string,
-  opts: SendAsIsOpt = {},
-): "keep" | "revert_to_usdc" {
-  if (!chosen || chosen.mint === usdcMint) return "keep";
-  return balanceTooSmall(chosen, owedUsdcBaseUnits, usdcMint, opts) ? "revert_to_usdc" : "keep";
-}
-
 /** Review payment is active only with a valid amount and a selected token that passed the eligibility check. */
 export function reviewEnabled(input: {
   owedUsdcBaseUnits: bigint | null;

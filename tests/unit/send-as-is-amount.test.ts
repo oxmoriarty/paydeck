@@ -8,7 +8,6 @@ import {
   NO_PRICE_SEND_AS_IS,
   requiredTokenUnits,
   reviewEnabled,
-  tokenAfterAmountChange,
   type PillToken,
 } from "@/lib/payments/amount-box";
 import { isNativeSolMint, RECIPIENT_GETS_OPTIONS, showRecipientGets, tokenBaseUnitsForUsdc } from "@/lib/payments/recipient-gets";
@@ -61,8 +60,6 @@ describe("Send as is in the Amount box rules", () => {
     const exactOnly = tok({ spendableBaseUnits: "1500000" });
     expect(balanceTooSmall(exactOnly, 3_000_000n, USDC, { sendAsIs: true })).toBe(false);
     expect(balanceTooSmall(exactOnly, 3_000_000n, USDC)).toBe(true);
-    expect(tokenAfterAmountChange(exactOnly, 3_000_000n, USDC, { sendAsIs: true })).toBe("keep");
-    expect(tokenAfterAmountChange(exactOnly, 3_000_000n, USDC)).toBe("revert_to_usdc");
     expect(reviewEnabled({ owedUsdcBaseUnits: 3_000_000n, token: exactOnly, eligibility: "eligible", usdcMint: USDC, sendAsIs: true })).toBe(true);
   });
 

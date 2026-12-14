@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Pay button on the Tokens page (branch tokens-pay-button)
+- Each held, active row on `/app/tokens` has a Pay button linking to `/app/pay?token=<mint>`. Desktop: shown on row hover and keyboard focus within the row, always focusable, always visible where there is no hover. Phones: tap a row to show its Pay button, tap another row to move it, tap again to hide it. No Pay button on inactive rows or "Other tokens" rows.
+- Pay reads `token` (strict base58, 32 bytes, else ignored) and, after the usual recipient step, selects that token in the Amount box when it is held and active and passes the existing eligibility check. Otherwise USDC stays and a note says why ("<symbol> can't be used to pay: <reason>."). New pure rules in `src/lib/payments/preselect.ts`.
+- Changed: a chosen token that cannot cover the amount now stays chosen with "Not enough <token>. Choose another token." and Review payment disabled. It no longer switches back to USDC (`tokenAfterAmountChange` and its notice removed). Opening the token modal reloads the portfolio so a top up shows.
+- Normal Pay only. No change to payments, eligibility rules, verification, providers or APIs. Not checked in a browser.
+
 ## Unreleased - Tokens not showing after the Tokens page redesign (branch fix-portfolio-empty)
 - Symptom: Home and Tokens showed "No tokens yet." for wallets that hold tokens. Cause (not reproduced against live CoinGecko): the price batch treated a refused request (400, 404, 422 or an unparsable body) as "these addresses are unknown" and split it down to single addresses. If CoinGecko refused every price request, for example because of the added `include_24hr_price_change` parameter, every mint became unknown and the list came back empty without an error.
 - Fix: `tokenPrices` asks again without `include_24hr_price_change` when the request carrying it is refused, so the change can never hide a token. If CoinGecko refuses every price request and answers none, `batchSnapshots` now marks all mints failed and the portfolio raises the pricing error (Retry state), not the empty state. `priceText` is optional and left out when it cannot be computed. A change that does not parse is already left out.

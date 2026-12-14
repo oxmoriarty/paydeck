@@ -11,7 +11,6 @@ import {
   pillPressAction,
   requiredTokenUnits,
   reviewEnabled,
-  tokenAfterAmountChange,
   type PillToken,
 } from "@/lib/payments/amount-box";
 import { INSUFFICIENT_BALANCE_TEXT, rowState } from "@/lib/payments/token-row-state";
@@ -87,17 +86,12 @@ describe("amountBoxMessage", () => {
   });
 });
 
-describe("tokenAfterAmountChange", () => {
-  it("keeps USDC and a token that still covers the amount", () => {
-    expect(tokenAfterAmountChange(null, 5_000_000n, USDC)).toBe("keep");
-    expect(tokenAfterAmountChange(usdc("1"), 5_000_000n, USDC)).toBe("keep");
-    expect(tokenAfterAmountChange(bonk("2000000"), 5_000_000n, USDC)).toBe("keep");
-  });
-  it("reverts to USDC when the chosen token can no longer cover the amount", () => {
-    expect(tokenAfterAmountChange(bonk("1000000"), 5_000_000n, USDC)).toBe("revert_to_usdc");
-  });
-  it("keeps the choice while the amount is cleared", () => {
-    expect(tokenAfterAmountChange(bonk("1"), null, USDC)).toBe("keep");
+describe("a chosen token that cannot cover the amount", () => {
+  it("stays chosen: the shortfall message shows and Review payment is disabled", () => {
+    const t = bonk("1000000");
+    const base = { owedUsdcBaseUnits: 5_000_000n, token: t, eligibility: "idle" as const, rejectionText: "", usdcMint: USDC };
+    expect(amountBoxMessage(base)).toBe(NO_BALANCE_CHOOSE_ANOTHER(t.symbol));
+    expect(reviewEnabled(base)).toBe(false);
   });
 });
 

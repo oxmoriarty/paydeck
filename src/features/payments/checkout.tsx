@@ -31,12 +31,12 @@ import {
   pillPressAction,
   requiredTokenUnits,
   reviewEnabled,
-  tokenAfterAmountChange,
   type EligibilityState,
   type PillToken,
   defaultUsdcToken,
 } from "@/lib/payments/amount-box";
 import { fiatToUsdcBaseUnits } from "@/lib/payments/estimate";
+import { decideAfterEligibility, decidePreselection, preselectNote, refreshChosen } from "@/lib/payments/preselect";
 import { invoiceReviewRows } from "@/lib/payments/invoice-review";
 import type { QuoteBreakdown } from "@/lib/payments/quote";
 import type { PaymentView, RequirementCheck } from "@/lib/payments/service";
@@ -91,6 +91,11 @@ export type CheckoutConfig = {
    * is converted, and the order is always a direct transfer of exactly this token amount with the references and memo.
    */
   transfer?: LockedTransfer;
+  /**
+   * Normal Pay only: a validated token mint to select first (the Pay button on the Tokens page). Used when the portfolio loads.
+   * If the token cannot be used, USDC stays and a short note says why. It never skips or fills the recipient.
+   */
+  preferredMint?: string | null;
 };
 
 export type LockedTransfer = {
@@ -135,7 +140,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const [modalOpen, setModalOpen] = useState(false);
   // The per payment choice. Null means the account default.
   const [recipientChoice, setRecipientChoice] = useState<RecipientGets | null>(null);
-  const [revertedFrom, setRevertedFrom] = useState<string | null>(null);
+  // Why the preferred token (from the Tokens page) was not selected. Cleared when the payer picks a token.
+  const [tokenNote, setTokenNote] = useState<string | null>(null);
+  const preselectDone = useRef(false);
+  const userPicked = useRef(false);
+  const probeCtl = useRef<AbortController | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [elig, setElig] = useState<{ key: string; status: "eligible" | "rejected" | "error"; message: string } | null>(null);
   const portfolio = usePortfolio(currency);
@@ -208,7 +217,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       : null;
   const usdcRow = portfolio.data?.tokens.find((t) => t.mint === config.usdcMint);
   const defaultToken: PillToken | null = portfolio.data ? defaultUsdcToken(config.usdcMint, usdcRow, config.usdcImageUrl) : null;
-  const token = chosen ?? defaultToken;
+  const token = refreshChosen(chosen, portfolio.data?.tokens ?? []) ?? defaultToken;
   // The control exists only for a plain payment in a token other than USDC. An invoice always settles USDC.
   const choiceApplies = !config.guest && showRecipientGets({ tokenMint: token?.mint ?? null, usdcMint: config.usdcMint, invoice: invoiceMode });
   // The control is shown only when the server can create Send as is orders.
@@ -223,6 +232,52 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
   const needText = need === null ? null : need.toString();
   const short = token ? balanceTooSmall(token, owedUsdc, config.usdcMint, sendMode) : false;
   const tokenMint = token?.mint ?? null;
+
+  // Select the preferred token once, when the portfolio first loads, and run the same eligibility check as a modal pick (at a nominal
+  // 1 USDC, since no amount is entered yet). Not held, inactive, or rejected for a reason other than the amount: USDC stays, with a note.
+  const portfolioTokens = portfolio.data?.tokens;
+  useEffect(() => {
+    if (!portfolioTokens || preselectDone.current) return;
+    const t = setTimeout(() => {
+      preselectDone.current = true;
+      if (!config.preferredMint || config.guest || invoiceMode || config.transfer) return;
+      const d = decidePreselection(config.preferredMint, portfolioTokens, config.usdcMint);
+      if (d.kind === "none") return;
+      if (d.kind === "fallback") {
+        setTokenNote(preselectNote(d.symbol, d.reason));
+        return;
+      }
+      const r = d.row;
+      const pill: PillToken = { mint: r.mint, symbol: r.symbol, decimals: r.decimals, priceUsd: r.priceUsd, imageUrl: r.imageUrl, spendableBaseUnits: r.spendableBaseUnits, spendableText: r.spendableText };
+      setChosen(pill);
+      const asIs = config.sendAsIsAvailable === true && config.defaultRecipientGets === "send_as_is" && r.mint !== config.usdcMint;
+      const probe = requiredTokenUnits(pill, 1_000_000n, config.usdcMint, { sendAsIs: asIs });
+      if (probe === null) return;
+      const ctl = new AbortController();
+      probeCtl.current = ctl;
+      void (async () => {
+        try {
+          const res = await fetch("/api/tokens/eligibility", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mint: pill.mint, amountBaseUnits: probe.toString(), ...(asIs ? { recipientGets: "send_as_is" } : {}) }),
+            signal: ctl.signal,
+          });
+          const body = (await res.json().catch(() => ({}))) as { status?: string; reasons?: { code?: string; message: string }[] };
+          if (!res.ok || ctl.signal.aborted || userPicked.current) return;
+          const after = decideAfterEligibility(body.reasons ?? [], body.status ?? "");
+          if (after.kind === "fallback") {
+            setChosen(null);
+            setTokenNote(preselectNote(pill.symbol, after.reason));
+          }
+        } catch {
+          // The normal check after an amount is entered reports a failure. The token stays chosen.
+        }
+      })();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [portfolioTokens, config.preferredMint, config.guest, config.transfer, config.usdcMint, config.sendAsIsAvailable, config.defaultRecipientGets, invoiceMode]);
+  useEffect(() => () => probeCtl.current?.abort(), []);
 
   // Server eligibility for the selected token at this amount. Debounced so typing does not hit the rate limit.
   const checkKey = tokenMint && needText !== null && !short ? `${tokenMint}:${needText}:${sendAsIs ? "as_is" : "swap"}:${attempt}` : null;
@@ -258,12 +313,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
 
   function changeAmount(value: string) {
     setFiatAmount(value);
-    const next = rates?.[currency] && value.trim() ? fiatToUsdcBaseUnits(value.trim(), rates[currency]) : null;
-    // A chosen token that can no longer cover the new amount goes back to USDC, which is then checked again.
-    if (chosen && tokenAfterAmountChange(chosen, next, config.usdcMint, sendMode) === "revert_to_usdc") {
-      setRevertedFrom(chosen.symbol ?? "The chosen token");
-      setChosen(null);
-    }
+    // A chosen token that cannot cover the new amount stays chosen. The box shows "Not enough <token>. Choose another token." and the review button stays disabled.
   }
 
   // Mobile "Connect with <wallet> app": the order is created after connect, so the inputs travel in the flow record.
@@ -572,7 +622,11 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
             balanceText={token ? token.spendableText : null}
             expanded={modalOpen}
             hintOnPress={!invoiceMode && pillPressAction(owedUsdc, portfolio.data !== null || portfolio.failed) === "hint"}
-            onPillClick={() => setModalOpen(true)}
+            onPillClick={() => {
+              // Reopening the selector loads the balances again, so a top up is picked up.
+              portfolio.retry?.();
+              setModalOpen(true);
+            }}
           />
           <TokenModal open={modalOpen} onClose={() => setModalOpen(false)}>
             <TokenSelector
@@ -583,8 +637,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               owedUsdcBaseUnits={owedUsdc === null ? undefined : owedUsdc.toString()}
               selectedMint={token?.mint ?? null}
               onSelect={(t) => {
+                userPicked.current = true;
                 setChosen(t.mint === config.usdcMint ? null : t);
-                setRevertedFrom(null);
+                setTokenNote(null);
                 setModalOpen(false);
               }}
             />
@@ -625,7 +680,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
               )}
             </>
           )}
-          {revertedFrom && !boxMessage && <Notice tone="info">{revertedFrom} no longer covers this amount. Switched back to USDC.</Notice>}
+          {tokenNote && <Notice tone="info">{tokenNote}</Notice>}
           {boxMessage && <Notice tone="error">{boxMessage}</Notice>}
           {eligibility === "error" && (
             <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
