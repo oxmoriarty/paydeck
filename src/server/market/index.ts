@@ -68,3 +68,14 @@ const resolveUsdcLogo = createUsdcLogoResolver({
 export function usdcLogoUrl(mint: string): Promise<string | null> {
   return resolveUsdcLogo(mint);
 }
+
+/** CoinGecko name, symbol and logo of several mints in one batch (cached). For the Activity page. */
+export function tokenIdentities(mints: string[]) {
+  return marketService().tokenIdentities(mints);
+}
+
+/** Decimals of several mints from one Solana RPC mint inspection (cached). Null when a mint cannot be read. */
+export async function mintDecimals(mints: string[]): Promise<Map<string, number | null>> {
+  const inspected = await marketService().inspectMints(mints);
+  return new Map(mints.map((m) => [m, inspected.get(m)?.decimals ?? null]));
+}

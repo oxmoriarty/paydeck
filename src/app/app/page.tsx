@@ -1,6 +1,7 @@
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, FileText, Store } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { counterpartyName } from "@/features/activity/logic";
 import { HomeTop } from "@/features/home/home-top";
 import { usdcToPreferred } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
@@ -77,7 +78,7 @@ export default async function AppHome() {
             {recent.map((a) => {
               const sent = a.direction === "sent";
               const Icon = sent ? ArrowUpRight : ArrowDownLeft;
-              const who = a.counterparty_username ? `@${a.counterparty_username}` : "Guest wallet";
+              const who = counterpartyName(a);
               return (
                 <li key={a.reference}>
                   <Link href={`/receipt/${a.reference}`} className="flex min-h-14 items-center gap-3 py-2">

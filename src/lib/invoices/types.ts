@@ -175,4 +175,10 @@ export interface ActivityItem {
   input_amount_base_units: string | null;
   invoice_reference: string | null;
   counterparty_username: string | null;
+  /** The other side's wallet (address only). Absent before migration 20261231040000 is applied. */
+  counterparty_address?: string | null;
+  /** The paying token's identity saved with the payment. Absent before the migration, null for older payments. */
+  input_symbol?: string | null;
+  input_name?: string | null;
+  input_decimals?: number | null;
 }

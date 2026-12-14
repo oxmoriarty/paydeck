@@ -18,6 +18,16 @@ export interface MarketServiceDeps {
   transferFeeSupport?: boolean;
 }
 
+/** What CoinGecko says a token is called and looks like. Missing values stay null. */
+export interface TokenIdentity {
+  symbol: string | null;
+  name: string | null;
+  imageUrl: string | null;
+}
+
+const IDENTITY_HIT_TTL_MS = 6 * 60 * 60 * 1000;
+const IDENTITY_MISS_TTL_MS = 60 * 1000;
+
 /** Snapshots by mint. `failure` is the last CoinGecko error that made entries null, for logs only. */
 export class SnapshotBatch extends Map<string, MarketSnapshot | null> {
   failure?: CoinGeckoError;
@@ -37,6 +47,7 @@ export class MarketService {
   private markets: TtlCache<MarketSnapshot>;
   private rates: TtlCache<UsdRates>;
   private mints: TtlCache<MintInspection>;
+  private identities = new Map<string, { value: TokenIdentity | null; until: number }>();
 
   constructor(private deps: MarketServiceDeps) {
     this.now = deps.now ?? (() => Date.now());
@@ -172,6 +183,38 @@ export class MarketService {
       if (e instanceof CoinGeckoError) return null;
       throw e;
     }
+  }
+
+  /**
+   * CoinGecko name, symbol and logo of several mints with one token info call (tokens/multi, 50 mints per call).
+   * Answers are cached in this process (a hit for hours, a miss for a minute), so a repeat load makes no call.
+   * A null entry means unknown or CoinGecko unavailable. Never throws on a CoinGecko failure.
+   */
+  async tokenIdentities(mints: string[]): Promise<Map<string, TokenIdentity | null>> {
+    const out = new Map<string, TokenIdentity | null>();
+    const missing: string[] = [];
+    for (const m of new Set(mints)) {
+      const hit = this.identities.get(m);
+      if (hit && hit.until > this.now()) out.set(m, hit.value);
+      else missing.push(m);
+    }
+    const { tokensMulti } = this.deps.client;
+    for (let i = 0; i < missing.length; i += TOKENS_MULTI_BATCH_MAX) {
+      const chunk = missing.slice(i, i + TOKENS_MULTI_BATCH_MAX);
+      let found: Awaited<ReturnType<CoinGeckoClient["tokensMulti"]>> = [];
+      try {
+        if (tokensMulti) found = await tokensMulti.call(this.deps.client, chunk);
+      } catch (e) {
+        if (!(e instanceof CoinGeckoError)) throw e;
+      }
+      for (const m of chunk) {
+        const t = found.find((x) => x.address === m);
+        const value = t ? { symbol: t.symbol ?? null, name: t.name ?? null, imageUrl: safeTokenImageUrl(t.image_url) } : null;
+        this.identities.set(m, { value, until: this.now() + (value ? IDENTITY_HIT_TTL_MS : IDENTITY_MISS_TTL_MS) });
+        out.set(m, value);
+      }
+    }
+    return out;
   }
 
   /** CoinGecko name or symbol search (Solana pools). Throws CoinGeckoError on provider failure. */

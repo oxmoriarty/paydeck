@@ -25,6 +25,8 @@ export interface ActivityRowView {
   amount: string;
   /** Muted second line: the USDC the recipient got on a Convert to USDC payment. */
   secondary: string | null;
+  /** Full address of a guest or plain wallet counterparty, for the copy control. Null when a Paydeck username is shown or the address is unknown. */
+  copyAddress: string | null;
   /** The token the amount is in. */
   logo: LogoView;
   /** Both tokens of a Convert to USDC payment (from, to), for the phone list. Null otherwise. */
@@ -62,20 +64,45 @@ export function rowTone(direction: "sent" | "received", status: string): Tone {
 
 export const signFor = (direction: "sent" | "received"): "+" | "-" => (direction === "received" ? "+" : "-");
 
-export function counterpartyText(a: Pick<ActivityItem, "direction" | "counterparty_username">): string {
-  const who = a.counterparty_username ? `@${a.counterparty_username}` : "Guest wallet";
+/** Who the other side is: a Paydeck username wins, then the short wallet address, then "Guest wallet". */
+export function counterpartyName(a: Pick<ActivityItem, "counterparty_username" | "counterparty_address">): string {
+  if (a.counterparty_username) return `@${a.counterparty_username}`;
+  return a.counterparty_address ? short(a.counterparty_address) : "Guest wallet";
+}
+
+/** The address to offer for copying: only when no username is shown. */
+export function copyableAddress(a: Pick<ActivityItem, "counterparty_username" | "counterparty_address">): string | null {
+  return a.counterparty_username ? null : (a.counterparty_address ?? null);
+}
+
+export function counterpartyText(a: Pick<ActivityItem, "direction" | "counterparty_username" | "counterparty_address">): string {
+  const who = counterpartyName(a);
   return `${a.direction === "sent" ? "To" : "From"}: ${who}`;
 }
 
-export function detailsText(a: Pick<ActivityItem, "direction" | "counterparty_username" | "invoice_reference">): string {
+export function detailsText(a: Pick<ActivityItem, "direction" | "counterparty_username" | "counterparty_address" | "invoice_reference">): string {
   return a.invoice_reference ? `${counterpartyText(a)} · Invoice ${a.invoice_reference}` : counterpartyText(a);
 }
 
-/** Symbol and decimals of the paying token, known only for SOL and USDC (the row does not store them). */
-function inputToken(mint: string, usdcMint: string): { symbol: string; decimals: number | null } {
-  if (mint === WRAPPED_SOL) return { symbol: "SOL", decimals: 9 };
-  if (mint === usdcMint) return { symbol: "USDC", decimals: 6 };
-  return { symbol: short(mint), decimals: null };
+/** Name, symbol and decimals of a token looked up at page load (CoinGecko for the first two, Solana RPC for decimals). */
+export interface TokenDetails {
+  symbol?: string | null;
+  name?: string | null;
+  decimals?: number | null;
+}
+
+/**
+ * Symbol and decimals of the paying token. Details saved with the payment win, then SOL and USDC, then the lookup,
+ * then the short mint (and no decimals, so no token amount is invented).
+ */
+function inputToken(a: ActivityItem, usdcMint: string, lookup: Record<string, TokenDetails>): { symbol: string; decimals: number | null } {
+  const mint = a.input_mint;
+  const known = mint === WRAPPED_SOL ? { symbol: "SOL", decimals: 9 } : mint === usdcMint ? { symbol: "USDC", decimals: 6 } : null;
+  const found = lookup[mint];
+  return {
+    symbol: a.input_symbol || known?.symbol || found?.symbol || short(mint),
+    decimals: a.input_decimals ?? known?.decimals ?? found?.decimals ?? null,
+  };
 }
 
 function outputSymbol(a: ActivityItem, usdcMint: string): string {
@@ -92,7 +119,7 @@ export function isConversion(a: ActivityItem, usdcMint: string): boolean {
  * Builds the view of one row. `logos` maps a mint to its CoinGecko logo URL when known.
  * Nothing is invented: a missing amount shows "-" and an unknown paying token shows its short mint.
  */
-export function buildRow(a: ActivityItem, usdcMint: string, logos: Record<string, string | null>): ActivityRowView {
+export function buildRow(a: ActivityItem, usdcMint: string, logos: Record<string, string | null>, lookup: Record<string, TokenDetails> = {}): ActivityRowView {
   const tone = rowTone(a.direction, a.payment_status);
   const sign = signFor(a.direction);
   const outMint = a.output_mint || usdcMint;
@@ -105,7 +132,7 @@ export function buildRow(a: ActivityItem, usdcMint: string, logos: Record<string
   let routeLogos: [LogoView, LogoView] | null = null;
   let logo = outLogo;
   if (conversion) {
-    const from = inputToken(a.input_mint, usdcMint);
+    const from = inputToken(a, usdcMint, lookup);
     const fromLogo: LogoView = { symbol: from.symbol, imageUrl: logos[a.input_mint] ?? null };
     route = `${from.symbol} -> ${outLogo.symbol}`;
     routeLogos = [fromLogo, outLogo];
@@ -120,6 +147,7 @@ export function buildRow(a: ActivityItem, usdcMint: string, logos: Record<string
     createdAt: a.created_at,
     type: a.direction === "sent" ? "Sent" : "Received",
     details: detailsText(a),
+    copyAddress: copyableAddress(a),
     route,
     statusLabel: statusLabel(a.payment_status),
     tone,
@@ -139,6 +167,18 @@ export function mintsForLogos(items: ActivityItem[], usdcMint: string, cap = 12)
     if (seen.size >= cap) break;
   }
   return [...seen].slice(0, cap);
+}
+
+/** Paying mints of Convert to USDC rows whose decimals are not saved and not known, so Solana RPC must be asked. */
+export function mintsNeedingDecimals(items: ActivityItem[], usdcMint: string, cap = 12): string[] {
+  const seen = new Set<string>();
+  for (const a of items) {
+    if (seen.size >= cap) break;
+    if (a.direction !== "sent" || !isConversion(a, usdcMint)) continue;
+    if (a.input_decimals != null || a.input_mint === WRAPPED_SOL || a.input_mint === usdcMint) continue;
+    seen.add(a.input_mint);
+  }
+  return [...seen];
 }
 
 /* Dates. All of these take the time zone so they can be tested. The browser passes its own. */

@@ -53,6 +53,10 @@ export interface NewPayment {
   /** Server derived minimum for invoice and request payments. Fixed at order time, never from the client. */
   required_target_usdc_base_units?: string | null;
   required_minimum_usdc_base_units?: string | null;
+  /** The paying token's identity, saved with the payment for Activity. Optional: older rows and unknown values stay null. */
+  input_symbol?: string | null;
+  input_name?: string | null;
+  input_decimals?: number | null;
 }
 
 /** Thin typed wrapper over the payment SQL functions. All state rules live in SQL. */

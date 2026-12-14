@@ -3,6 +3,7 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
+import { CopyAddressButton } from "@/features/activity/copy-address-button";
 import { dateColumn, groupRows, type ActivityRowView, type LogoView, type Tone } from "@/features/activity/logic";
 import { TokenLogo } from "@/features/tokens/token-logo";
 import { nowMs } from "@/lib/format/now";
@@ -99,7 +100,10 @@ export function ActivityList({ rows }: { rows: ActivityRowView[] }) {
                       {r.statusLabel && <span className="block text-xs text-muted">{r.statusLabel}</span>}
                     </td>
                     <td className="pr-3">
-                      <span className="block">{r.details}</span>
+                      <span className="flex items-center gap-1">
+                        <span>{r.details}</span>
+                        {r.copyAddress && <CopyAddressButton address={r.copyAddress} />}
+                      </span>
                       {r.route && <span className="block text-xs text-muted">{r.route}</span>}
                     </td>
                     <td className="py-1.5 text-right tabular-nums">
@@ -123,12 +127,12 @@ export function ActivityList({ rows }: { rows: ActivityRowView[] }) {
                   <h2 className="py-2 text-xs font-medium uppercase tracking-wider text-muted">{g.label}</h2>
                   <ul className="divide-y divide-border/50">
                     {g.rows.map((r) => (
-                      <li key={r.reference}>
-                        <Link href={`/receipt/${r.reference}`} className={`flex min-h-16 items-center gap-3 py-2 ${FOCUS}`}>
+                      <li key={r.reference} className="relative">
+                        <Link href={`/receipt/${r.reference}`} className={`flex min-h-16 items-center gap-3 py-2 ${r.copyAddress ? "before:absolute before:inset-0" : ""} ${FOCUS}`}>
                           <Logos row={r} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold">{r.type}</span>
-                            <span className="block truncate text-xs text-muted">{r.route ?? r.details}</span>
+                            <span className="block truncate text-xs text-muted">{r.route ?? (r.copyAddress ? null : r.details)}</span>
                             {r.statusLabel && <span className="block text-xs text-muted">{r.statusLabel}</span>}
                           </span>
                           <span className="shrink-0 text-right text-sm tabular-nums">
@@ -136,6 +140,12 @@ export function ActivityList({ rows }: { rows: ActivityRowView[] }) {
                             {r.secondary && <span className="block text-xs text-muted">{r.secondary}</span>}
                           </span>
                         </Link>
+                        {r.copyAddress && (
+                          <span className="pointer-events-none relative flex items-center gap-1 pb-2 pl-[52px] text-xs text-muted">
+                            <span className="truncate">{r.details}</span>
+                            <CopyAddressButton address={r.copyAddress} />
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
