@@ -10,7 +10,7 @@ describe("scanner placement", () => {
     expect(src).not.toMatch(/QrScanner|qr-scanner|getUserMedia|mediaDevices|<video/);
   });
   it("the in-app pages keep the scanner", () => {
-    expect(read("src/app/app/page.tsx")).toContain("QrScanner");
+    expect(read("src/features/home/home-top.tsx")).toContain("QrScanner");
     expect(read("src/app/app/pay/page.tsx")).toContain("QrScanner");
   });
 });

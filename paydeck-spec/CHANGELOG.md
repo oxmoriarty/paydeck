@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - Account home and app shell redesign (branch redesign-app-home)
+- New shell for every `/app` page (`src/app/app/layout.tsx`, `src/features/shell/`). From 768px: left sidebar (13rem, collapses to a 3.5rem icon rail, choice kept in localStorage) with the logo, Home, Pay, Receive, Activity, Invoices and Sales (merchants), Deposit (only when it was shown before), Settings, and Log out at the bottom; top bar with the page title on Home and an account chip (initials, @username, short wallet address, copy button, links to Settings). Below 768px: fixed bottom tab bar with Home, Pay, Activity, Settings, safe area padding, and `viewport-fit=cover`. Active item uses `aria-current="page"`.
+- Logo is one component, `src/components/brand-logo.tsx` (`BrandMark` draws it). The auth pages use it too. Replace the mark there when the real logo arrives.
+- Home: balance card (CSS texture in the brand colors, uppercase BALANCE, total of the wallet tokens in the preferred currency from the existing `/api/tokens` portfolio loaded on the client with a skeleton, eye toggle remembered in localStorage, "Received ..." line from the existing received total), four actions (Pay, Receive, Scan, then Deposit, Invoice for merchants or Activity), Tokens card (top 5, links to `/app/tokens`), Recent activity card (last 4). A failed balance shows a dash, "Couldn't load balance" and Retry. Merchants get Invoices and Sales links on Home. Personal accounts keep the Merchant upgrade as a compact card at the bottom.
+- Scan opens the existing scanner as a sheet (bottom sheet on phones, centered card from 768px, Escape closes) instead of the inline panel. The scanner logic is unchanged. Pay still uses the inline scanner.
+- Removed from Home: the account details list (type, wallet, currency), the text link list, the inline scanner, the Log out button. Settings now shows Account type and has Log out.
+- Other `/app` pages are unchanged inside the shell (page height and vertical padding adjusted by `.app-content` CSS).
+- No payment, wallet, auth, API or database change. Not checked in a browser.
+
 ## Unreleased - Verify email across devices and resume onboarding (branch fix-verify-cross-device)
 - Opening the confirmation link on any device now only verifies the email and shows `/auth/verified` ("Email verified", "Go back to Paydeck and tap I've verified.", "Continue here" link to /login). `/auth/confirm` uses a cookie free Supabase client for `signup` and `email` types and revokes the session it creates, so the opening browser is not signed in. Recovery links are unchanged.
 - A reused or expired confirmation link shows "This link was already used. If you've verified, go back to Paydeck and tap I've verified, or log in." instead of the login page error. It does not claim the email is verified, so nothing is revealed about any account.

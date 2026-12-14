@@ -7,7 +7,7 @@ import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { getEmbeddedApi } from "@/features/embedded/bridge";
 import { browserFlowStore, browserProofStash } from "@/features/wallet/deeplink/start-flow";
 
-export function LogoutButton({ link = false, label = "Log out" }: { link?: boolean; label?: string }) {
+export function LogoutButton({ link = false, label = "Log out", iconOnly = false }: { link?: boolean; label?: string; iconOnly?: boolean }) {
   const router = useRouter();
   return (
     <>
@@ -26,8 +26,8 @@ export function LogoutButton({ link = false, label = "Log out" }: { link?: boole
         router.refresh();
       }}
     >
-      {!link && <LogOut className="size-4" aria-hidden />}
-      {label}
+      {(!link || iconOnly) && <LogOut className="size-4" aria-hidden />}
+      {iconOnly ? <span className="sr-only">{label}</span> : label}
       </Button>
     </>
   );

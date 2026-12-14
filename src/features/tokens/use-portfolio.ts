@@ -17,6 +17,8 @@ export type Row = {
   spendableText: string;
   frozenText: string | null;
   fiatText: string;
+  /** The value in the account's currency as a plain decimal string (the API sends it with every row). */
+  fiatValue?: string;
   priceUsd: string;
   unsupported: Reason[];
 };

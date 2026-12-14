@@ -4,6 +4,7 @@ import { CurrencyPreference } from "@/features/account/currency-preference";
 import { RecipientGetsPreference } from "@/features/account/recipient-gets-preference";
 import { RecoverWallet, type RecoverySummary } from "@/features/account/recover-wallet";
 import { ReplaceWallet } from "@/features/account/replace-wallet";
+import { LogoutButton } from "@/features/auth/logout-button";
 import { EmbeddedWalletPanel } from "@/features/embedded/embedded-wallet-panel";
 import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { preferenceStore, preferredCurrency } from "@/server/account";
@@ -28,6 +29,11 @@ export default async function SettingsPage() {
     <PageShell>
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Settings</h1>
+        <h2 className="text-lg font-semibold">Account</h2>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <dt className="text-muted">Account type</dt>
+          <dd className="capitalize">{state.accountType}</dd>
+        </dl>
         <h2 className="text-lg font-semibold">Preferences</h2>
         <CurrencyPreference initial={currency} />
         {recipientGets && <RecipientGetsPreference initial={recipientGets} />}
@@ -38,6 +44,9 @@ export default async function SettingsPage() {
         {walletKind === "embedded" && <EmbeddedWalletPanel address={state.walletAddress} />}
         <ReplaceWallet userId={user.id} walletKind={walletKind} embeddedEnabled={embeddedEnabled} />
         {walletKind === "external" && <RecoverWallet recovery={recovery} />}
+        <div className="border-t border-border pt-4">
+          <LogoutButton />
+        </div>
       </Card>
     </PageShell>
   );

@@ -1,15 +1,10 @@
-import Link from "next/link";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
-/** Paydeck wordmark. There is no separate logo file, so the brand is the name in the brand style. */
+/** Paydeck logo for the auth pages. The mark itself lives in `BrandLogo`. */
 export function AuthLogo() {
-  return (
-    <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-lg font-semibold">
-      <span className="size-3 rounded-sm bg-primary" aria-hidden />
-      Paydeck
-    </Link>
-  );
+  return <BrandLogo href="/" />;
 }
 
 /**

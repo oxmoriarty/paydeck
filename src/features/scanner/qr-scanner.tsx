@@ -2,7 +2,7 @@
 
 import { Camera, SwitchCamera, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Field, Notice } from "@/components/ui";
 import { destinationHref, parseQrPayload, rejectMessage } from "@/lib/qr/parse";
 import { ScannerController, type ScannerErrorCode, type ScannerState } from "@/lib/qr/scanner-controller";
@@ -25,7 +25,17 @@ const ERROR_TEXT: Record<ScannerErrorCode, string> = {
  * A scanned or typed payload is parsed locally into a reference only, then the person is sent to the
  * normal Paydeck page, which loads everything authoritative from the backend.
  */
-export function QrScanner({ authenticated }: { authenticated: boolean }) {
+export function QrScanner({
+  authenticated,
+  sheet = false,
+  renderTrigger,
+}: {
+  authenticated: boolean;
+  /** Opens as a sheet over the page (a bottom sheet on phones, a centered card from 768px) instead of an inline panel. */
+  sheet?: boolean;
+  /** Replaces the default "Scan QR code" button. Call `open` to start scanning. */
+  renderTrigger?: (open: () => void) => ReactNode;
+}) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const controllerRef = useRef<ScannerController | null>(null);
@@ -74,7 +84,21 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !sheet) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, sheet]);
+
+  const start = () => {
+    setMessage("");
+    setState(null);
+    setOpen(true);
+  };
+
   if (!open) {
+    if (renderTrigger) return <>{renderTrigger(start)}</>;
     return (
       <Button
         type="button"
@@ -91,11 +115,11 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
   }
 
   const scanning = state?.status === "scanning";
-  return (
-    <section aria-label="QR scanner" className="space-y-3 rounded-lg border border-border p-3">
+  const panel = (
+    <section aria-label="QR scanner" className={sheet ? "space-y-3" : "space-y-3 rounded-lg border border-border p-3"}>
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">Scan a QR code</h2>
-        <button type="button" aria-label="Close scanner" className="inline-flex min-h-11 min-w-11 items-center justify-center" onClick={() => setOpen(false)}>
+        <button type="button" autoFocus={sheet} aria-label="Close scanner" className="inline-flex min-h-11 min-w-11 items-center justify-center" onClick={() => setOpen(false)}>
           <X className="size-5" aria-hidden />
         </button>
       </div>
@@ -129,5 +153,14 @@ export function QrScanner({ authenticated }: { authenticated: boolean }) {
         </Button>
       </form>
     </section>
+  );
+  if (!sheet) return panel;
+  return (
+    <>
+      {renderTrigger?.(start)}
+    <div role="dialog" aria-modal="true" aria-label="Scan a QR code" className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 md:items-center md:p-6">
+      <div className="sheet-up max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl border border-border bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:rounded-2xl">{panel}</div>
+    </div>
+    </>
   );
 }

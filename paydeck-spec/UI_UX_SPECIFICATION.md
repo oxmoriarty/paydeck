@@ -64,6 +64,14 @@ Suggested navigation:
 
 Avoid redundant navigation and excessive dashboard cards.
 
+### App shell and account home (signed in)
+- Desktop (768px and up): left sidebar, 13rem wide, collapsible to a 3.5rem icon rail (saved in localStorage). Items in order: Home, Pay, Receive, Activity, Invoices and Sales (Merchant only), Deposit (only for a Paydeck wallet with embedded wallets on), Settings. Log out at the bottom. The active item has a lighter pill and `aria-current="page"`. Top bar: page title on Home, account chip on the right (initials, @username, short address, copy, links to Settings). No search, bell or gear.
+- Phones: no sidebar. Fixed bottom tab bar with four tabs: Home, Pay, Activity, Settings, with safe area padding. Merchants reach Invoices and Sales from Home. Log out is in Settings.
+- Logo: the Paydeck wordmark from `BrandLogo`, a single component to replace later.
+- Home: balance card (BALANCE label, large total of wallet tokens in the preferred currency, eye toggle, "Received" line), four actions (pills in the card on desktop, round buttons under it on phones): Pay, Receive, Scan (opens a sheet), and Deposit, Invoice or Activity. Tokens card (top 5, link to all) and Recent activity card (last 4). Two columns from 1024px (Recent activity on the right). Personal accounts see a compact "Accept invoices" card at the bottom.
+- States: balance loading skeleton, "Couldn't load balance" with Retry (a dash, never a made up number), "No tokens yet." with a Receive link, "No payments yet.".
+- Colors are Paydeck's own (charcoal, zinc, lime primary, sky accent). Not verified in a browser.
+
 ## Core screens
 
 ### Signup and onboarding
