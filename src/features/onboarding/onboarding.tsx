@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, User, Wallet } from "lucide-react";
-import { Button, Card, Field, Notice, PageShell, Stepper } from "@/components/ui";
-import { AUTH_CONTROL, AuthField, AuthShell } from "@/components/auth-shell";
+import { AtSign, Briefcase, ChevronRight, Mail, User } from "lucide-react";
+import { Button, Notice } from "@/components/ui";
+import { AUTH_CONTROL, AuthField, AuthShell, CardShell, IconCircle, IconTile, OrDivider } from "@/components/auth-shell";
+import { OnboardingStepper } from "@/components/onboarding-stepper";
+import { LogoutButton } from "@/features/auth/logout-button";
+import { LoginWallets } from "@/features/auth/login-wallets";
 import { loginUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
@@ -13,7 +16,6 @@ import { fetchEmbeddedInfo } from "@/features/embedded/info";
 import { classifyEmbeddedError, EmbeddedQuotaError, embeddedErrorMessage } from "@/lib/embedded/errors";
 import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
-import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { checkUsername } from "@/lib/validation/username";
 import {
   connectWallet,
@@ -22,8 +24,6 @@ import {
   signChallengeProof,
   type SolanaWallet,
 } from "@/features/wallet/wallet-standard";
-
-const STEPS = ["Account", "Verify email", "Username", "Account type", "Wallet"];
 
 export type InitialStage = "account" | "verify_email" | "profile" | "wallet";
 
@@ -46,7 +46,7 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
   const [username, setUsername] = useState("");
   const [accountType, setAccountType] = useState<AccountType | null>(null);
 
-  // The first step is the plain sign up page. The later steps keep their own layout and progress list.
+  // The first step is the plain sign up page with no stepper. Steps 1 to 4 share one card (bottom sheet on phones) with the stepper above it.
   if (step === 0) {
     return (
       <AuthShell>
@@ -62,23 +62,14 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
   }
 
   return (
-    <PageShell>
-      <Card className="space-y-6">
-      <Stepper steps={STEPS} current={step} />
+    <CardShell header={<OnboardingStepper current={step - 1} />} wide={step === 3}>
       {step === 1 && <VerifyStep email={pendingEmail} onRefresh={() => router.refresh()} returnTo={returnTo} />}
-      {step === 2 && (
-        <UsernameStep
-          value={username}
-          onChange={setUsername}
-          onNext={() => setStep(3)}
-        />
-      )}
+      {step === 2 && <UsernameStep value={username} onChange={setUsername} onNext={() => setStep(3)} />}
       {step === 3 && (
         <TypeStep username={username} selected={accountType} onSelect={setAccountType} onBack={() => setStep(2)} onDone={() => setStep(4)} />
       )}
       {step === 4 && <WalletStep onDone={() => { browserFlowStore()?.clearAll(); router.replace(returnTo); }} />}
-      </Card>
-    </PageShell>
+    </CardShell>
   );
 }
 
@@ -124,21 +115,63 @@ function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; re
   );
 }
 
+const LINK = "inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-fg";
+const RESEND_WAIT_SECONDS = 60;
+
 function VerifyStep({ email, onRefresh, returnTo }: { email: string; onRefresh: () => void; returnTo: string }) {
+  const [wait, setWait] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  async function resend() {
+    if (!email || sending || wait > 0) return;
+    setSending(true);
+    setNote(null);
+    const { error } = await browserClient().auth.resend({
+      type: "signup",
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(returnTo)}` },
+    });
+    setSending(false);
+    if (error) return setNote({ tone: "error", text: "Could not send the mail. Try again soon." });
+    setWait(RESEND_WAIT_SECONDS);
+    setNote({ tone: "success", text: "Mail sent." });
+  }
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Verify your email</h1>
-      <p className="text-sm text-muted">
-        {email ? `We sent a link to ${email}.` : "We sent you a link."} Open it to confirm your address. You cannot connect a wallet
-        until your email is verified.
+    <>
+      <IconTile icon={Mail} />
+      <h1 className="text-xl font-semibold">Check your email</h1>
+      <p className="max-w-full text-sm text-muted">
+        {email ? (
+          <>
+            We sent a link to <strong className="break-all font-semibold text-fg">{email}</strong>.
+          </>
+        ) : (
+          "We sent you a link."
+        )}
       </p>
-      <div className="flex flex-wrap gap-3">
-        <Button onClick={onRefresh}>I have verified my email</Button>
-        <a className="inline-flex min-h-11 items-center text-sm text-accent underline" href={loginUrlFor(returnTo, "")}>
-          Log in instead
-        </a>
+      <Button onClick={onRefresh} className={`${AUTH_CONTROL} w-full`}>
+        I&apos;ve verified
+      </Button>
+      {note && (
+        <p role={note.tone === "error" ? "alert" : "status"} className={`text-sm ${note.tone === "error" ? "text-danger" : "text-primary"}`}>
+          {note.text}
+        </p>
+      )}
+      <div className="flex w-full items-center justify-between">
+        <button type="button" className={`${LINK} disabled:opacity-50`} disabled={!email || sending || wait > 0} onClick={resend}>
+          Resend mail{wait > 0 ? ` (${wait}s)` : ""}
+        </button>
+        <LogoutButton link label="Cancel" />
       </div>
-    </div>
+    </>
   );
 }
 
@@ -171,35 +204,54 @@ function UsernameStep({ value, onChange, onNext }: { value: string; onChange: (v
 
   const shown = value ? status : "idle";
   const message: Record<typeof status, string> = {
-    idle: "3 to 20 letters, numbers or underscores.",
-    checking: "Checking availability.",
+    idle: "",
+    checking: "Checking.",
     available: "Available.",
     taken: "That username is not available.",
-    invalid: "Use 3 to 20 letters, numbers or underscores. Some names are reserved.",
-    error: "Could not check availability. Try again.",
+    invalid: "Use 3 to 20 letters, numbers or underscores.",
+    error: "Could not check. Try again.",
   };
+  const failed = shown === "taken" || shown === "invalid" || shown === "error";
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Choose a username</h1>
-      <p className="text-sm text-muted">People pay you by username. Your wallet address stays out of sight.</p>
-      <Field
-        id="username"
-        label="Username"
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        error={shown === "taken" || shown === "invalid" || shown === "error" ? message[shown] : undefined}
-        hint={shown === "taken" || shown === "invalid" || shown === "error" ? undefined : message[shown]}
-      />
-      <Button onClick={onNext} disabled={shown !== "available"} className="w-full">
-        Continue
-      </Button>
-    </div>
+    <>
+      <IconCircle icon={AtSign} />
+      <h1 className="text-xl font-semibold">Choose a username</h1>
+      <form
+        className="flex w-full flex-col gap-4 text-left"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (shown === "available") onNext();
+        }}
+      >
+        <div>
+          <AuthField
+            id="username"
+            label="Username"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            error={failed ? message[shown] : undefined}
+          />
+          <p role="status" className={`text-sm text-muted ${failed || !message[shown] ? "sr-only" : "mt-1.5"}`}>
+            {failed ? "" : message[shown]}
+          </p>
+        </div>
+        <Button type="submit" disabled={shown !== "available"} className={`${AUTH_CONTROL} w-full`}>
+          Continue
+        </Button>
+      </form>
+    </>
   );
 }
+
+const ACCOUNT_OPTIONS: Array<{ type: AccountType; title: string; text: string; Icon: typeof User }> = [
+  { type: "personal", title: "Personal", text: "Send and receive payments.", Icon: User },
+  { type: "merchant", title: "Merchant", text: "Get paid with invoices.", Icon: Briefcase },
+];
 
 function TypeStep(props: {
   username: string;
@@ -211,6 +263,7 @@ function TypeStep(props: {
   const [businessName, setBusinessName] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
   async function submit() {
     if (!props.selected) return;
@@ -228,45 +281,71 @@ function TypeStep(props: {
     setError(res.data.message ?? "Something went wrong. Try again.");
   }
 
-  const options: Array<{ type: AccountType; title: string; text: string; Icon: typeof User }> = [
-    { type: "personal", title: "Personal", text: "Pay people and receive payments by username.", Icon: User },
-    { type: "merchant", title: "Merchant", text: "Create invoices and accept payments from customers.", Icon: Briefcase },
-  ];
+  // Radio group keyboard behavior: arrows move the choice, Space or Enter on a focused option selects it (native button).
+  function onKeyDown(e: React.KeyboardEvent, index: number) {
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (index + step + ACCOUNT_OPTIONS.length) % ACCOUNT_OPTIONS.length;
+    props.onSelect(ACCOUNT_OPTIONS[next].type);
+    refs.current[next]?.focus();
+  }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Choose an account type</h1>
-      <div role="radiogroup" aria-label="Account type" className="grid gap-3 sm:grid-cols-2">
-        {options.map(({ type, title, text, Icon }) => (
-          <button
-            key={type}
-            type="button"
-            role="radio"
-            aria-checked={props.selected === type}
-            onClick={() => props.onSelect(type)}
-            className={`min-h-11 rounded-xl border p-4 text-left transition-colors ${
-              props.selected === type ? "border-primary bg-bg" : "border-border bg-bg hover:border-muted"
-            }`}
-          >
-            <Icon className="mb-2 size-5 text-accent" aria-hidden />
-            <div className="font-semibold">{title}</div>
-            <div className="text-sm text-muted">{text}</div>
-          </button>
-        ))}
+    <>
+      <h1 className="text-xl font-semibold">Choose an account type</h1>
+      <p className="-mt-2 text-sm text-muted">You can upgrade later.</p>
+      <div role="radiogroup" aria-label="Account type" className="flex w-full flex-col gap-3 text-left">
+        {ACCOUNT_OPTIONS.map(({ type, title, text, Icon }, i) => {
+          const checked = props.selected === type;
+          return (
+            <button
+              key={type}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked || (!props.selected && i === 0) ? 0 : -1}
+              onClick={() => props.onSelect(type)}
+              onKeyDown={(e) => onKeyDown(e, i)}
+              className={`relative flex min-h-16 w-full items-center gap-3 rounded-xl border bg-bg p-4 pr-10 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                checked ? "border-primary" : "border-border hover:border-muted"
+              }`}
+            >
+              <Icon className="size-6 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0">
+                <span className="block font-semibold">{title}</span>
+                <span className="block text-sm text-muted">{text}</span>
+              </span>
+              {checked && (
+                <span className="absolute right-3 top-3 flex size-5 items-center justify-center rounded-full border-2 border-primary" aria-hidden>
+                  <span className="size-2.5 rounded-full bg-primary" />
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {props.selected === "merchant" && (
-        <Field id="business" label="Business name" value={businessName} maxLength={120} onChange={(e) => setBusinessName(e.target.value)} />
+        <div className="w-full text-left">
+          <AuthField id="business" label="Business name" maxLength={120} value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+        </div>
       )}
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex gap-3">
-        <Button variant="secondary" onClick={props.onBack}>
-          Back
-        </Button>
-        <Button onClick={submit} disabled={!props.selected} loading={loading} className="flex-1">
-          Continue
-        </Button>
-      </div>
-    </div>
+      {error && (
+        <div className="w-full text-left">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
+      <Button onClick={submit} disabled={!props.selected} loading={loading} className={`${AUTH_CONTROL} w-full`}>
+        Continue
+        <ChevronRight className="size-4" aria-hidden />
+      </Button>
+      <button type="button" className={LINK} onClick={props.onBack}>
+        Back
+      </button>
+    </>
   );
 }
 
@@ -358,50 +437,29 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
   const showPicker = !embeddedOn || showConnect;
 
   return (
-    <div className="space-y-4">
+    <>
       {creating && <EmbeddedMount creating />}
-      <h1 className="text-2xl font-semibold">{embeddedOn ? "Set up your wallet" : "Connect your wallet"}</h1>
-      <p className="text-sm text-muted">
-        {embeddedOn
-          ? "Your wallet receives your payments directly. Create a new wallet in Paydeck, or connect one you already have. You sign one message to prove you control the wallet. It does not move any funds."
-          : "Your wallet receives your USDC payments directly. Paydeck never holds your funds or sees your keys. You sign one message to prove you control this wallet. It does not move any funds."}
-      </p>
-      {embeddedOn && (
-        <div className="space-y-3">
-          <Button variant="secondary" className="w-full" loading={busy === "embedded"} disabled={busy !== null} onClick={() => createEmbedded()}>
-            Create a wallet
+      <h1 className="text-xl font-semibold">Connect your wallet</h1>
+      <div className="flex w-full flex-col gap-4 text-left">
+        {embeddedOn && (
+          <>
+            <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} loading={busy === "embedded"} disabled={busy !== null} onClick={() => createEmbedded()}>
+              Create a wallet
+            </Button>
+            <OrDivider />
+            <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} disabled={busy !== null} aria-expanded={showConnect} onClick={() => setShowConnect(true)}>
+              Connect my wallet
+            </Button>
+          </>
+        )}
+        {showPicker && <LoginWallets detected={wallets} busy={busy !== null} returnTo="/app" purpose="link" onSignIn={link} onError={setError} />}
+        {error && <Notice tone="error">{error}</Notice>}
+        {offerPassword && embeddedOn && (
+          <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} disabled={busy !== null} onClick={() => createEmbedded("password")}>
+            Create a wallet with a password instead
           </Button>
-          <div className="flex items-center gap-3 text-sm text-muted" role="separator" aria-label="or">
-            <span className="h-px flex-1 bg-border" aria-hidden />
-            OR
-            <span className="h-px flex-1 bg-border" aria-hidden />
-          </div>
-          <Button variant="secondary" className="w-full" disabled={busy !== null} aria-expanded={showConnect} onClick={() => setShowConnect(true)}>
-            Connect my wallet
-          </Button>
-        </div>
-      )}
-      {!showPicker ? null : wallets.length === 0 ? (
-        <WalletPicker detected={wallets} deeplink={{ purpose: "link", returnPath: "/app" }} />
-      ) : (
-        <ul className="space-y-2">
-          {wallets.map((w) => (
-            <li key={w.name}>
-              <Button variant="secondary" className="w-full justify-start" loading={busy === w.name} disabled={busy !== null} onClick={() => link(w)}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {w.icon ? <img src={w.icon} alt="" className="size-5 rounded" /> : <Wallet className="size-5" aria-hidden />}
-                {w.name}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {error && <Notice tone="error">{error}</Notice>}
-      {offerPassword && embeddedOn && (
-        <Button variant="secondary" className="w-full" disabled={busy !== null} onClick={() => createEmbedded("password")}>
-          Create a wallet with a password instead
-        </Button>
-      )}
-    </div>
+        )}
+      </div>
+    </>
   );
 }

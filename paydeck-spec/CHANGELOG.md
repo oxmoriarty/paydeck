@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Redesigned onboarding steps (branch redesign-onboarding-steps)
+- Sign up steps 1 to 4 now use the card and bottom sheet frame with a new four-step `OnboardingStepper` (Verify Email, Choose a Username, Account type, Connect wallet) above it. The sign up step has no stepper.
+- Verify email: envelope tile, "Check your email", "We sent a link to <email>.", "I've verified", "Resend mail" (new, uses Supabase `auth.resend` with a 60 second wait) and "Cancel" (existing logout). Removed "You cannot connect a wallet until your email is verified.", "Open it to confirm your address." and "Log in instead".
+- Choose a username: card style with an @ icon. Removed "People pay you by username. Your wallet address stays out of sight." and the idle hint. Validation and the availability check are unchanged.
+- Account type: radio group cards with icons and a selected dot, a short subtitle and a Continue button with a chevron. Card text shortened.
+- Connect wallet: reuses the log in wallet buttons (`LoginWallets`, new `purpose` prop, `link` here). Removed both explanatory paragraphs. The embedded wallet choice is unchanged and still off unless enabled.
+- `CardShell` gained `header` and `wide` props, `IconTile` was added, `LogoutButton` gained a `label` prop. No onboarding, auth, wallet linking or API logic changed.
+
 ## Unreleased - Reset password pages as a card and bottom sheet (branch redesign-reset-pages)
 - `/reset-password` and `/reset-password/update` now use a card (centered from 768px, bottom sheet on phones) over the dimmed, blurred page, with the shared auth field and primary button. Added `CardShell`, `IconCircle` and `EmailRow` to `auth-shell.tsx` and a `link` style for `LogoutButton`.
 - Removed the success notice and the password hint; the request page shows "Check your email" with the address after sending. Heading is now "Set a new password" and the button "Save password".

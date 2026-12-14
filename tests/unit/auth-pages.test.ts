@@ -40,7 +40,7 @@ describe("login page", () => {
   it("every wallet button has an explicit type, and installed wallets sign in with that wallet", () => {
     expect(wallets).not.toMatch(/<button(?![^>]*type="button")/);
     expect(wallets).toContain("onSignIn(found)");
-    expect(wallets).toContain('purpose: "login"');
+    expect(wallets).toContain('purpose = "login"');
     expect(wallets).toContain("pickerActions(w, page, true)");
     expect(wallets).toContain("Last used");
   });

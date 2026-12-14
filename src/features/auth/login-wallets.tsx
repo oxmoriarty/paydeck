@@ -38,12 +38,15 @@ export function LoginWallets({
   detected,
   busy,
   returnTo,
+  purpose = "login",
   onSignIn,
   onError,
 }: {
   detected: readonly SolanaWallet[];
   busy: boolean;
   returnTo: string;
+  /** "login" on the log in page, "link" when onboarding links the first wallet to the new account. */
+  purpose?: "login" | "link";
   onSignIn: (wallet: SolanaWallet) => void;
   onError: (message: string) => void;
 }) {
@@ -64,7 +67,7 @@ export function LoginWallets({
     const store = browserFlowStore();
     if (!store) return onError("This browser blocks storage that wallet sign in needs. Allow site data and try again.");
     try {
-      const url = startDeeplinkFlow({ store, walletId, purpose: "login", returnPath: returnTo, origin: window.location.origin });
+      const url = startDeeplinkFlow({ store, walletId, purpose, returnPath: returnTo, origin: window.location.origin });
       setStarted(true);
       // Inside the click handler: Android does not reliably open app links from non-gesture navigation.
       window.location.assign(url);

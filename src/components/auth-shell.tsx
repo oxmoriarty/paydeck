@@ -69,7 +69,7 @@ export function OrDivider() {
  * card is a bottom sheet with large top corners, from 768px it is a compact centered card. It is a plain
  * page section, not a modal, so focus is never trapped.
  */
-export function CardShell({ children }: { children: ReactNode }) {
+export function CardShell({ children, header, wide = false }: { children: ReactNode; header?: ReactNode; wide?: boolean }) {
   return (
     <div className="flex min-h-dvh flex-col bg-black/60">
       <div className="flex justify-center px-6 py-6 blur-sm" aria-hidden>
@@ -78,8 +78,9 @@ export function CardShell({ children }: { children: ReactNode }) {
           Paydeck
         </span>
       </div>
+      {header && <div className="flex justify-center px-4 pb-2 md:px-8">{header}</div>}
       <main className="flex flex-1 items-end justify-center md:items-center md:px-8 md:pb-16">
-        <section className="sheet-up flex w-full flex-col items-center gap-4 rounded-t-3xl border border-border bg-surface px-6 pb-8 pt-8 text-center shadow-2xl md:max-w-[21.25rem] md:rounded-xl md:pb-6 md:pt-6">
+        <section className={`sheet-up flex w-full flex-col items-center gap-4 rounded-t-3xl border border-border bg-surface px-6 pb-8 pt-8 text-center shadow-2xl ${wide ? "md:max-w-[26.25rem]" : "md:max-w-[21.25rem]"} md:rounded-xl md:pb-6 md:pt-6`}>
           {children}
         </section>
       </main>
@@ -92,6 +93,15 @@ export function IconCircle({ icon: Icon }: { icon: LucideIcon }) {
   return (
     <span className="flex size-16 items-center justify-center rounded-full bg-primary text-primary-text md:size-10" aria-hidden>
       <Icon className="size-8 md:size-5" />
+    </span>
+  );
+}
+
+/** Small rounded square tile with one icon, for cards that need a quieter mark than IconCircle. */
+export function IconTile({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="flex size-10 items-center justify-center rounded-lg bg-primary/15 text-primary" aria-hidden>
+      <Icon className="size-5" />
     </span>
   );
 }
