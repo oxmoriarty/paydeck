@@ -165,11 +165,11 @@ Avoid redundant navigation and excessive dashboard cards.
 - Clearly explain that a refund is a separate transaction.
 
 ### Settings
-- Account profile and username.
-- Connected wallet and wallet replacement flow.
-- Account type upgrade.
-- Security and session options.
-- Data deletion request path.
+One page (`/app/settings`, `src/app/app/settings/page.tsx`) with three sections, each a small uppercase muted header over its own rounded card of rows (no sub navigation). Row: title, at most one short muted description, and on the right a button, copy button or select. Phones add a small line icon on the left, a header with a back arrow to Home and a centered "Settings" title, and a Log out row after the cards (the desktop sidebar has its own Log out, so the row is hidden from 768px). The desktop top bar title is "Settings" (`pageTitle`).
+- **Account:** Username (@name), Email (when the session has one), Account type (Personal or Merchant; personal accounts get a "Switch to Merchant" button that opens the business name form and its "Switch to Merchant? This can't be undone." confirmation).
+- **Preferences:** Currency (select, saves on change, "Saved"), Recipient gets (select "Send as is" or "Convert to USDC", only when the database can store it).
+- **Wallet:** Linked wallet (short address and copy button; "Paydeck wallet" for an embedded wallet), the embedded wallet rows (Deposit, Export key, Passkey confirmation at Send) only where they were shown before, and Change wallet.
+- **Change wallet:** one button. It opens a dialog (bottom sheet on phones, centered dialog from 768px; `role="dialog"`, `aria-modal`, focus moves in and returns, Escape closes) asking "Do you still have your current wallet?". "Yes, I have it" runs the existing two signature replace. "No, I lost it" runs the existing email code, new wallet signature and 48 hour recovery; merchant accounts also see "Merchant accounts also need admin approval." Wallet buttons appear only at the step that signs. An embedded wallet goes straight to the replace step. While a recovery is pending the row shows "Wallet change pending. Completes on <date>." with Cancel (and Complete once the wait is over) instead. A first signature waiting after a wallet app return reopens the replace step. Not checked in a browser.
 
 ## Global interaction requirements
 

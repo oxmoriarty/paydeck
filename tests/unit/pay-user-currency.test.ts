@@ -32,6 +32,6 @@ describe("pay a user uses the saved preferred currency", () => {
     expect(read("src/features/payments/checkout.tsx")).toContain("currency={currency}");
   });
   it("the settings page keeps its selector", () => {
-    expect(read("src/features/account/currency-preference.tsx")).toContain("select");
+    expect(read("src/features/account/currency-preference.tsx")).toContain("<SettingSelect");
   });
 });

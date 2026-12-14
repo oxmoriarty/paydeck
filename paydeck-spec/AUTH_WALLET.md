@@ -153,6 +153,9 @@ Two separate flows exist. Neither one costs a fee or touches funds. All challeng
 
 ### A. Normal replacement (two signatures)
 
+Entry point for A and B: the single "Change wallet" button under the linked wallet on Settings. Its dialog asks "Do you still have your current wallet?": "Yes, I have it" opens A, "No, I lost it" opens B. The flows, endpoints, signatures, waits and the return path `/app/settings` are unchanged; only where they appear moved. A pending recovery shows its status with Cancel in the same row. An embedded wallet skips the question and opens A.
+
+
 Needs a session with verified email, a sign in within the last 15 minutes, a signature from the CURRENT linked wallet and a separate signature from the NEW wallet.
 - `POST /api/wallet/challenge` with purpose `wallet-replace-old` is issued only for the address currently linked to the account (read from the database). Purpose `wallet-replace-new` is issued for an address that is not the current one and not linked to any account.
 - Each challenge is bound to the account, one wallet address, the purpose, the domain and URI (`SIWS_DOMAIN`, `SIWS_URI`), expires after 300 seconds, carries a random nonce stored only as a keyed hash and is single use.

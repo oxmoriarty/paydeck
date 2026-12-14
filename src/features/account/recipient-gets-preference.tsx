@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowRightLeft } from "lucide-react";
 import { Notice } from "@/components/ui";
+import { SettingRow, SettingSelect } from "./setting-row";
 import { RECIPIENT_GETS_OPTIONS } from "@/lib/payments/recipient-gets";
 import type { RecipientGets } from "@/lib/account/preferences";
 
@@ -33,28 +35,26 @@ export function RecipientGetsPreference({ initial }: { initial: RecipientGets })
   }
 
   return (
-    <div className="space-y-1.5">
-      <label htmlFor="settings-recipient-gets" className="text-sm font-medium">
-        When you pay with a token other than USDC
-      </label>
-      <select
-        id="settings-recipient-gets"
-        className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm"
-        value={value}
-        disabled={busy}
-        onChange={(e) => void change(e.target.value as RecipientGets)}
-      >
-        {RECIPIENT_GETS_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <p className="text-xs text-muted">
-        Send as is sends the exact token you choose. Convert to USDC swaps it first, so the recipient gets USDC. You can change this on each payment.
-      </p>
-      {status === "saved" && <p className="text-xs text-muted" role="status">Saved.</p>}
-      {status === "error" && <Notice tone="error">Could not save this setting. Try again.</Notice>}
-    </div>
+    <SettingRow
+      icon={ArrowRightLeft}
+      title="Recipient gets"
+      htmlFor="settings-recipient-gets"
+      description="What people get when you pay with a token other than USDC."
+      control={
+        <SettingSelect id="settings-recipient-gets" value={value} disabled={busy} onChange={(e) => void change(e.target.value as RecipientGets)}>
+          {RECIPIENT_GETS_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </SettingSelect>
+      }
+      below={
+        <>
+          {status === "saved" && <p className="text-xs text-muted" role="status">Saved</p>}
+          {status === "error" && <Notice tone="error">Could not save. Try again.</Notice>}
+        </>
+      }
+    />
   );
 }

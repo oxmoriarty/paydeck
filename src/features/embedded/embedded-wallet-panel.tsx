@@ -76,34 +76,32 @@ export function EmbeddedWalletPanel({ address }: { address: string }) {
   }
 
   return (
-    <div className="space-y-4" data-testid="embedded-wallet-panel">
+    <div className="space-y-3 px-4 py-2 md:px-5" data-testid="embedded-wallet-panel">
       <EmbeddedMount />
-      <h3 className="text-base font-semibold">Your Paydeck wallet</h3>
-      <p className="text-sm text-muted">
-        This wallet was created for you in Paydeck. Its key is split so that Paydeck never sees or stores it. You pay your own network fees.{" "}
-        <Link href="/app/deposit" className="text-accent underline">
+      <div className="flex min-h-12 items-center gap-3">
+        <p className="min-w-0 flex-1 text-sm font-medium">Deposit</p>
+        <Link href="/app/deposit" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-bg px-4 text-sm font-semibold hover:bg-[#222226]">
           Deposit
         </Link>
-      </p>
-      <p className="text-sm text-muted">
-        Recovery: {recovery === "passkey" ? "a passkey" : recovery === "password" ? "a password you set" : "a passkey or a password"} recovers this wallet on a new device. Paydeck cannot recover it for you.
-        Paydeck&apos;s 48 hour wallet recovery is only for wallets you connected from another app.
+      </div>
+      <p className="text-xs text-muted">
+        Recovery: {recovery === "passkey" ? "a passkey" : recovery === "password" ? "a password you set" : "a passkey or a password"}.
       </p>
 
       <PasskeyCheckControl />
 
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold">Export key</h4>
-        <p className="text-sm text-muted">
-          Show your private key so you can move to another wallet app. The key stays hidden until you tap Reveal. If you turned on the Paydeck passkey check you confirm with
-          your passkey first, then you verify with your recovery method. Anyone who has the key controls the funds, so keep it private. The key is shown for 30 seconds on
-          this screen, then removed. It is never sent to Paydeck&apos;s server.
-        </p>
-        {exported === null && (
-          <Button variant="secondary" onClick={revealKey} loading={busy} disabled={!api || busy}>
-            Reveal key
-          </Button>
-        )}
+        <div className="flex min-h-12 items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Export key</p>
+            <p className="text-xs text-muted">Shown for 30 seconds. Keep it private.</p>
+          </div>
+          {exported === null && (
+            <Button variant="secondary" onClick={revealKey} loading={busy} disabled={!api || busy}>
+              Reveal key
+            </Button>
+          )}
+        </div>
         {!api && <p className="text-xs text-muted">Loading your wallet.</p>}
         {exported !== null && (
           <div className="space-y-2">

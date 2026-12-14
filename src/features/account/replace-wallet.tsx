@@ -134,15 +134,10 @@ export function ReplaceWallet({ userId, walletKind = "external", embeddedEnabled
       {(creating || currentEmbedded) && <EmbeddedMount creating={creating} />}
       {currentEmbedded && (
         <Notice tone="info">
-          Your current wallet is a Paydeck wallet. Move your funds out of it first (send them to your new wallet, or use Export key), because after
-          the replacement Paydeck no longer shows it. Anything left in it stays in that wallet and can only be reached with its recovery passkey or password, or an exported key.
+          Your current wallet is a Paydeck wallet. Move your funds out first (send them, or use Export key). After the change, Paydeck no longer shows it.
         </Notice>
       )}
-      <p className="text-sm text-muted">
-        Replacing your wallet takes two signatures and no fee. {oldProof ? "Step 2 of 2: connect and sign with the NEW wallet." : "Step 1 of 2: connect and sign with your CURRENT wallet."}{" "}
-        Future payments go to the new wallet. Past payments, receipts and refunds keep the wallet they used. You must have signed in within the
-        last 15 minutes.
-      </p>
+      <p className="text-sm text-muted">{oldProof ? "Step 2 of 2: sign with your new wallet." : "Step 1 of 2: sign with your current wallet."}</p>
       {embeddedStepShown && (
         <Button variant="secondary" className="w-full justify-start" loading={busy === "embedded"} disabled={busy !== null} onClick={stepEmbedded}>
           {oldProof ? "Create a wallet" : "Current wallet: your Paydeck wallet"}

@@ -29,7 +29,7 @@ export function UpgradeForm() {
         if (name.trim()) setConfirming(true);
       }}
     >
-      <Field id="biz" label="Business name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} disabled={confirming || busy} hint="Shown to customers on invoices. Your wallet and username stay the same." />
+      <Field id="biz" label="Business name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} disabled={confirming || busy} />
       {confirming ? (
         <div role="alertdialog" aria-labelledby="upgrade-confirm" className="space-y-3 rounded-xl border border-border p-3">
           <p id="upgrade-confirm" className="text-sm font-semibold">

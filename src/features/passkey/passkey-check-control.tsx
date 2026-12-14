@@ -136,15 +136,9 @@ export function PasskeyCheckControl() {
 
   return (
     <div className="space-y-2" data-testid="passkey-check">
-      <h4 className="text-sm font-semibold">Passkey confirmation at Send</h4>
-      <p className="text-sm text-muted">
-        Off by default. When it is on, pressing Send in Paydeck also asks you to confirm with a passkey on this device, and Paydeck&apos;s server checks the result before
-        anything is submitted. Turning it off needs a passkey confirmation too. This protects the Send action in Paydeck. It does not protect your wallet key: someone who
-        has your key, or your wallet recovery passkey or password, can move funds without Paydeck. It is separate from the passkey that recovers your wallet. The passkey works
-        only on this Paydeck address, not on test or preview copies. If you lose it you cannot send from Paydeck until you move your funds out with Export key and replace the
-        wallet.
-      </p>
-      {!supported && <Notice tone="info">This browser cannot create passkeys, so the check cannot be turned on here.</Notice>}
+      <p className="text-sm font-medium">Passkey confirmation at Send</p>
+      <p className="text-xs text-muted">Confirm with a passkey before Paydeck sends. It does not protect your wallet key.</p>
+      {!supported && <Notice tone="info">This browser cannot create passkeys.</Notice>}
       {state.enabled ? (
         <Button variant="secondary" onClick={turnOff} loading={busy} disabled={busy}>
           Turn off passkey confirmation

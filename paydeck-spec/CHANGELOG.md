@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Settings page redesign (branch redesign-settings)
+- `/app/settings` is one page with three cards: Account (Username, Email, Account type with "Switch to Merchant" for personal accounts), Preferences (Currency, Recipient gets as selects) and Wallet (Linked wallet with copy, Change wallet). Phones get a back arrow header and a Log out row. The desktop top bar shows "Settings".
+- The two always visible wallet lists (replace and lost wallet recovery) are replaced by one Change wallet button. Its dialog (bottom sheet on phones) asks "Do you still have your current wallet?": "Yes, I have it" runs the existing replace, "No, I lost it" runs the existing recovery. A pending recovery shows "Wallet change pending. Completes on <date>." with Cancel instead. Complete is shown once the wait is over.
+- Removed the long explanatory texts on the page. No change to replace, recovery, signatures, email codes, waits, rate limits, deeplink flows, upgrade, preferences or any API. Not checked in a browser.
+
 ## Unreleased - Activity counterparty address and token names (branch activity-counterparty-tokens)
 - Guest wallets: Activity details show "From: 7xKX...AbCd" or "To: FyqY...EGsR" (first and last 4 characters) when the other side has no Paydeck username, with a "Copy address" button that copies the full address. The button sits outside the row link (desktop: in the Details cell above the row's link overlay; phones: a line under the row link). A username still wins and then no address is shown. Home's Recent activity uses the same name (short address instead of "Guest wallet").
 - Other tokens: a Convert to USDC payment from BONK shows "BONK -> USDC", "-546,000 BONK" with the BONK logo, and "<n> USDC received". Symbol, name and decimals of the paying token are now saved with each new payment (Convert to USDC, Send as is and direct USDC). For older payments they are looked up at page load: one CoinGecko token info batch (name, symbol, logo, cached) and one Solana RPC mint inspection (decimals). Saved details win. Jupiter is not used. A failed lookup keeps today's short mint and the USDC amount.

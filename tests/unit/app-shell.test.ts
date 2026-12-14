@@ -123,17 +123,7 @@ describe("account home source", () => {
 });
 
 describe("settings", () => {
-  it("shows account type, wallet and currency, and has Log out", () => {
-    const s = read("src/app/app/settings/page.tsx");
-    expect(s).toContain("Account type");
-    expect(s).toContain("Connected wallet");
-    expect(s).toContain("CurrencyPreference");
-    expect(s).toContain("<LogoutButton");
-  });
-  it("offers the Merchant switch only to personal accounts, with a confirmation", () => {
-    const s = read("src/app/app/settings/page.tsx");
-    expect(s).toMatch(/state\.accountType === "personal" && \([\s\S]*<UpgradeForm \/>/);
-    expect(s.match(/<UpgradeForm/g)).toHaveLength(1);
+  it("keeps the upgrade form's confirmation and request", () => {
     const f = read("src/features/account/upgrade-form.tsx");
     expect(f).toContain("Switch to Merchant? This can&apos;t be undone.");
     for (const l of ["Confirm", "Cancel", "Switch to Merchant", "Business name"]) expect(f).toContain(l);

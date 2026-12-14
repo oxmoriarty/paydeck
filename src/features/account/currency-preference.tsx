@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Coins } from "lucide-react";
 import { Notice } from "@/components/ui";
+import { SettingRow, SettingSelect } from "./setting-row";
 
 const CURRENCIES = ["NGN", "USD", "EUR"] as const;
 
@@ -33,26 +35,26 @@ export function CurrencyPreference({ initial }: { initial: string }) {
   }
 
   return (
-    <div className="space-y-1.5">
-      <label htmlFor="settings-currency" className="text-sm font-medium">
-        Preferred currency
-      </label>
-      <select
-        id="settings-currency"
-        className="min-h-11 w-full rounded-lg border border-border bg-bg px-2 text-sm"
-        value={value}
-        disabled={busy}
-        onChange={(e) => void change(e.target.value)}
-      >
-        {CURRENCIES.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
-      <p className="text-xs text-muted">Used to show values across Paydeck. Saved to your account.</p>
-      {status === "saved" && <p className="text-xs text-muted" role="status">Saved.</p>}
-      {status === "error" && <Notice tone="error">Could not save your currency. Try again.</Notice>}
-    </div>
+    <SettingRow
+      icon={Coins}
+      title="Currency"
+      htmlFor="settings-currency"
+      description="Used for amounts across Paydeck."
+      control={
+        <SettingSelect id="settings-currency" value={value} disabled={busy} onChange={(e) => void change(e.target.value)}>
+          {CURRENCIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </SettingSelect>
+      }
+      below={
+        <>
+          {status === "saved" && <p className="text-xs text-muted" role="status">Saved</p>}
+          {status === "error" && <Notice tone="error">Could not save. Try again.</Notice>}
+        </>
+      }
+    />
   );
 }
