@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Activity page redesign (branch redesign-activity)
+- `/app/activity` is now one "Transactions" card. Desktop: table with DATE, TYPE, DETAILS and RESULT (right aligned, tiny token logo after the amount). Phones: back arrow to Home and centered "Activity" title, rows grouped under TODAY, YESTERDAY and short date headers ("25 MAR"), a round token logo (two overlapping logos for Convert to USDC), title, muted subtitle and right aligned amount. Every row is a full row link to `/receipt/<reference>`. The desktop top bar shows the title "Activity" (`pageTitle`). Empty state "No activity yet.".
+- Same records as before (`invoiceStore().activity(user.id, 100)`), no new query and no change to what is included. No "Load more": the data source takes a limit only, so the most recent 100 are shown.
+- Type is Sent or Received. Details read "To: @name" or "From: @name", "Guest wallet" when the other side has no username (the row has no address), with " · Invoice <ref>" for invoice payments. Incoming amounts are green, outgoing white. Convert to USDC shows the route (for example "SOL -> USDC"), the token out, and "<n> USDC received" as a muted line; the token out is shown only for SOL and USDC because the row stores no decimals for other paying tokens (then the USDC amount is shown).
+- A muted status label appears only when the payment is not confirmed (Pending, Failed, Expired, Needs review, Underpaid), and those amounts are muted.
+- Dates are formatted in the browser's time zone: the time (24 hour) for today, a short date otherwise. Logos come from the existing cached CoinGecko resolver, at most 12 distinct mints per page load, with the letter fallback.
+- No payment, security, data or API change. Not checked in a browser.
+
 ## Unreleased - Pay button on the Tokens page (branch tokens-pay-button)
 - Each held, active row on `/app/tokens` has a Pay button linking to `/app/pay?token=<mint>`. Desktop: shown on row hover and keyboard focus within the row, always focusable, always visible where there is no hover. Phones: tap a row to show its Pay button, tap another row to move it, tap again to hide it. No Pay button on inactive rows or "Other tokens" rows.
 - Pay reads `token` (strict base58, 32 bytes, else ignored) and, after the usual recipient step, selects that token in the Amount box when it is held and active and passes the existing eligibility check. Otherwise USDC stays and a note says why ("<symbol> can't be used to pay: <reason>."). New pure rules in `src/lib/payments/preselect.ts`.

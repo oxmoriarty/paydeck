@@ -149,6 +149,7 @@ Avoid redundant navigation and excessive dashboard cards.
 - Do not require account signup.
 
 ### Activity and receipt
+- Activity page (`/app/activity`): one "Transactions" card with the latest 100 payments. Desktop table columns DATE (time for today, short date otherwise, browser time zone), TYPE (Sent or Received), DETAILS ("To: @name" or "From: @name", Guest wallet, invoice number, token route for Convert to USDC), RESULT (signed amount, green incoming, white outgoing, tiny token logo). Phones: back arrow and centered title, date groups (TODAY, YESTERDAY, short date), round logos. A muted status label shows only when not confirmed. Each row links to its receipt. Empty state "No activity yet.". No search, filters, menus or extra features.
 - Verified payment status.
 - Sender/recipient display names where safe.
 - Actual token input and USDC output.

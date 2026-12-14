@@ -53,5 +53,6 @@ export function shortAddress(address: string): string {
 export function pageTitle(pathname: string): string {
   if (pathname === "/app") return "Home";
   if (pathname === "/app/tokens") return "Tokens";
+  if (pathname === "/app/activity") return "Activity";
   return "";
 }
