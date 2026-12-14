@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Reset password pages as a card and bottom sheet (branch redesign-reset-pages)
+- `/reset-password` and `/reset-password/update` now use a card (centered from 768px, bottom sheet on phones) over the dimmed, blurred page, with the shared auth field and primary button. Added `CardShell`, `IconCircle` and `EmailRow` to `auth-shell.tsx` and a `link` style for `LogoutButton`.
+- Removed the success notice and the password hint; the request page shows "Check your email" with the address after sending. Heading is now "Set a new password" and the button "Save password".
+- No auth logic or API changed.
+
 ## Unreleased - Password reset protections (branch reset-password-protections)
 - After a successful password reset the form calls `auth.signOut({ scope: "others" })` right after `updateUser`, which signs out every other session and keeps the current device signed in. A failure is logged and does not block the redirect to `/app`.
 - New `POST /api/account/password-changed` emails the signed-in user "Your Paydeck password was changed" with a link to `/reset-password`. Rate limited to 3 per hour per account. The form calls it without waiting for it. When SMTP is not configured the route answers `not_configured`, never "sent".

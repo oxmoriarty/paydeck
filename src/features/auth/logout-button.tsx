@@ -7,13 +7,14 @@ import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { getEmbeddedApi } from "@/features/embedded/bridge";
 import { browserFlowStore, browserProofStash } from "@/features/wallet/deeplink/start-flow";
 
-export function LogoutButton() {
+export function LogoutButton({ link = false }: { link?: boolean }) {
   const router = useRouter();
   return (
     <>
       <EmbeddedMount />
       <Button
       variant="secondary"
+      className={link ? "!min-h-11 !border-0 !bg-transparent !text-muted hover:!text-fg" : undefined}
       onClick={async () => {
         // Drop any unfinished wallet app flow records and the replace proof from this device.
         browserFlowStore()?.clearAll();
@@ -25,7 +26,7 @@ export function LogoutButton() {
         router.refresh();
       }}
     >
-      <LogOut className="size-4" aria-hidden />
+      {!link && <LogOut className="size-4" aria-hidden />}
       Log out
       </Button>
     </>

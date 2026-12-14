@@ -85,6 +85,12 @@ Avoid redundant navigation and excessive dashboard cards.
 - Password reset.
 - Generic credential errors to avoid enumeration.
 
+### Password reset pages
+- Both steps use one card over the dimmed, blurred page (wordmark only). Phones (below 768px): bottom sheet with 24px top corners and a short slide up (none under reduced motion). From 768px: centered card about 340px wide. It is a normal page section, not a modal.
+- Request: accent circle with a key icon, "Reset your password", "Email" field (autocomplete email), primary "Send reset link", link "Back to log in". After sending, the field and button are replaced by a check circle, "Check your email", the address, and the "Back to log in" link. The message is the same whether or not the account exists.
+- New password: email row with an initial letter avatar, accent circle with a lock icon, "Set a new password", "New password" field (new-password, minimum 10 characters, error shown only when violated), primary "Save password", text button "Log out". Behavior after saving is unchanged (sign out other sessions, password changed email, redirect to /app).
+- Text removed: the success notice "If an account exists for that email, a reset link is on its way." and the hint "At least 10 characters."; headings changed from "Choose a new password".
+
 ### Personal home
 - Clear primary actions: Pay, Receive.
 - Wallet connection state and safe balance summary if implemented.

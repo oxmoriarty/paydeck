@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, Field, Notice } from "@/components/ui";
+import Link from "next/link";
+import { CheckCircle2, KeyRound, LockKeyhole } from "lucide-react";
+import { Button, Notice } from "@/components/ui";
+import { AUTH_CONTROL, AuthField, CardShell, EmailRow, IconCircle } from "@/components/auth-shell";
+import { LogoutButton } from "@/features/auth/logout-button";
 import { browserClient } from "@/lib/supabase/browser";
 
 export function ResetRequestForm() {
@@ -21,19 +25,35 @@ export function ResetRequestForm() {
     setSent(true);
   }
 
+  if (sent) {
+    return (
+      <CardShell>
+        <IconCircle icon={CheckCircle2} />
+        <h1 className="text-xl font-semibold">Check your email</h1>
+        <p className="max-w-full truncate text-sm text-muted">{email.trim()}</p>
+        <Link href="/login" className="inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-fg">
+          Back to log in
+        </Link>
+      </CardShell>
+    );
+  }
+
   return (
-    <Card>
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        <h1 className="text-2xl font-semibold">Reset your password</h1>
-        <Field id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        {sent && <Notice tone="success">If an account exists for that email, a reset link is on its way.</Notice>}
-        <Button type="submit" loading={loading} className="w-full">Send reset link</Button>
+    <CardShell>
+      <IconCircle icon={KeyRound} />
+      <h1 className="text-xl font-semibold">Reset your password</h1>
+      <form onSubmit={submit} className="flex w-full flex-col gap-4 text-left" noValidate>
+        <AuthField id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Button type="submit" loading={loading} className={`${AUTH_CONTROL} w-full`}>Send reset link</Button>
       </form>
-    </Card>
+      <Link href="/login" className="inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-fg">
+        Back to log in
+      </Link>
+    </CardShell>
   );
 }
 
-export function UpdatePasswordForm() {
+export function UpdatePasswordForm({ email }: { email: string }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -59,13 +79,16 @@ export function UpdatePasswordForm() {
   }
 
   return (
-    <Card>
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        <h1 className="text-2xl font-semibold">Choose a new password</h1>
-        <Field id="password" label="New password" type="password" autoComplete="new-password" required hint="At least 10 characters." value={password} onChange={(e) => setPassword(e.target.value)} />
+    <CardShell>
+      <EmailRow email={email} />
+      <IconCircle icon={LockKeyhole} />
+      <h1 className="text-xl font-semibold">Set a new password</h1>
+      <form onSubmit={submit} className="flex w-full flex-col gap-4 text-left" noValidate>
+        <AuthField id="password" label="New password" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <Notice tone="error">{error}</Notice>}
-        <Button type="submit" loading={loading} className="w-full">Update password</Button>
+        <Button type="submit" loading={loading} className={`${AUTH_CONTROL} w-full`}>Save password</Button>
       </form>
-    </Card>
+      <LogoutButton link />
+    </CardShell>
   );
 }
