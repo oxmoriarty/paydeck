@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { safeReturnTo } from "@/lib/auth/return-to";
-import { PageShell } from "@/components/ui";
 import { Onboarding, type InitialStage } from "@/features/onboarding/onboarding";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
@@ -19,8 +18,6 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
     stage = state.stage;
   }
   return (
-    <PageShell>
-      <Onboarding initialStage={stage} email={user?.email ?? undefined} returnTo={returnTo} />
-    </PageShell>
+    <Onboarding initialStage={stage} email={user?.email ?? undefined} returnTo={returnTo} />
   );
 }

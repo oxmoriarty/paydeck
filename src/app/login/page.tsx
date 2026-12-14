@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { PageShell } from "@/components/ui";
 import { LoginForm } from "@/features/auth/login-form";
 import { loginRedirectFor, safeReturnTo } from "@/lib/auth/return-to";
 import { currentUser } from "@/server/services/session";
@@ -15,8 +14,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (forward) redirect(forward);
   const returnTo = safeReturnTo(next);
   return (
-    <PageShell>
-      <LoginForm linkError={error === "link"} browserError={error === "browser"} returnTo={returnTo} />
-    </PageShell>
+    <LoginForm linkError={error === "link"} browserError={error === "browser"} returnTo={returnTo} />
   );
 }

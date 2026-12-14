@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased - Simpler log in and sign up pages (branch redesign-auth-pages)
+- Log in and the first sign up step are redesigned as plain pages: Paydeck wordmark at the top, one narrow centered column, 48px controls on phones and 44px from 768px, visually hidden input labels with placeholders, visible focus rings, dark theme with the existing palette.
+- Log in: heading, "Email or username", "Password", "Forgot password?", "Log in", an OR divider, one "Continue with <wallet>" button per wallet (Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet) and "New to Paydeck? Create an account". A "Last used" badge marks the wallet remembered on this device.
+- Sign up (account step): heading, Email, Password (10+ characters), "Create account", "Already have an account? Log in". The stepper, hint text and other copy are gone from this step.
+- Removed text: the wallet sign in sentence, the wallet picker explanations and notes on the log in page, the "At least 10 characters." hint and the stepper on the sign up account step.
+- Wallet logos: official files from each wallet's brand kit in `public/brand/wallets/` (Phantom, Solflare, Backpack, Jupiter), or the icon the detected wallet provides. Trust Wallet has no file yet (see the README there).
+- No Terms or Privacy line: Paydeck has no such pages.
+- Unchanged: Supabase sign in, username sign in, sign up and email verification, password reset, wallet sign in (SIWS), deeplink login, return destinations, rate limits, wallet catalog.
+- Not checked in a real browser or on a phone.
+
 ## Unreleased - Copy link no longer wipes the invoice success panel (branch fix-invoice-copy-link)
 - Cause: the shared Button had no default type, so it acted as a submit button. Copy link sat inside the invoice form, so clicking it submitted the form again with the cleared fields. The server answered "The request is not valid." and the success panel was replaced by that error. No second invoice was created, because the empty fields failed validation and nothing was written.
 - The shared Button now defaults to type="button". Real submit buttons already set type="submit".

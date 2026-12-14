@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Briefcase, User, Wallet } from "lucide-react";
-import { Button, Card, Field, Notice, Stepper } from "@/components/ui";
+import { Button, Card, Field, Notice, PageShell, Stepper } from "@/components/ui";
+import { AUTH_CONTROL, AuthField, AuthShell } from "@/components/auth-shell";
 import { loginUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
@@ -45,10 +46,10 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
   const [username, setUsername] = useState("");
   const [accountType, setAccountType] = useState<AccountType | null>(null);
 
-  return (
-    <Card className="space-y-6">
-      <Stepper steps={STEPS} current={step} />
-      {step === 0 && (
+  // The first step is the plain sign up page. The later steps keep their own layout and progress list.
+  if (step === 0) {
+    return (
+      <AuthShell>
         <AccountStep
           returnTo={returnTo}
           onDone={(e) => {
@@ -56,7 +57,14 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
             setStep(1);
           }}
         />
-      )}
+      </AuthShell>
+    );
+  }
+
+  return (
+    <PageShell>
+      <Card className="space-y-6">
+      <Stepper steps={STEPS} current={step} />
       {step === 1 && <VerifyStep email={pendingEmail} onRefresh={() => router.refresh()} returnTo={returnTo} />}
       {step === 2 && (
         <UsernameStep
@@ -69,7 +77,8 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
         <TypeStep username={username} selected={accountType} onSelect={setAccountType} onBack={() => setStep(2)} onDone={() => setStep(4)} />
       )}
       {step === 4 && <WalletStep onDone={() => { browserFlowStore()?.clearAll(); router.replace(returnTo); }} />}
-    </Card>
+      </Card>
+    </PageShell>
   );
 }
 
@@ -95,27 +104,23 @@ function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; re
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
-      <h1 className="text-2xl font-semibold">Create your Paydeck account</h1>
-      <Field id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-      <Field
-        id="password"
-        label="Password"
-        type="password"
-        autoComplete="new-password"
-        required
-        hint="At least 10 characters."
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      {error && <Notice tone="error">{error}</Notice>}
-      <Button type="submit" loading={loading} className="w-full">
-        Continue
-      </Button>
-      <p className="text-sm text-muted">
-        Already have an account? <a className="text-accent underline" href={loginUrlFor(returnTo, "")}>Log in</a>
+    <>
+      <form onSubmit={submit} className="space-y-3" noValidate>
+        <h1 className="pb-2 text-center text-2xl font-medium">Create your Paydeck account</h1>
+        <AuthField id="email" label="Email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <AuthField id="password" label="Password (10+ characters)" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        {error && <Notice tone="error">{error}</Notice>}
+        <Button type="submit" loading={loading} className={`${AUTH_CONTROL} w-full`}>
+          Create account
+        </Button>
+      </form>
+      <p className="pt-2 text-center text-sm text-muted">
+        Already have an account?{" "}
+        <a className="inline-flex min-h-11 items-center text-accent underline" href={loginUrlFor(returnTo, "")}>
+          Log in
+        </a>
       </p>
-    </form>
+    </>
   );
 }
 

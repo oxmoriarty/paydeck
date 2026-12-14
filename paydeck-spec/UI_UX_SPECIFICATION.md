@@ -67,7 +67,8 @@ Avoid redundant navigation and excessive dashboard cards.
 ## Core screens
 
 ### Signup and onboarding
-- Five-step stepper.
+- The sign up page (first step) is a plain full height page: the Paydeck wordmark at the top, one narrow centered column (22rem max, 24px side padding on phones). Contents: heading "Create your Paydeck account", Email, Password (10+ characters), one primary "Create account" button, and "Already have an account? Log in". No explanations, no wallet buttons, no OR divider, no stepper on this step. Inputs use a visually hidden label plus a placeholder, are 48px tall on phones and 44px from 768px, and use `autocomplete` email and new-password.
+- Later steps keep the card layout with the five-step stepper.
 - Clear progress and validation.
 - Email/password signup.
 - Email verification state.
@@ -78,7 +79,8 @@ Avoid redundant navigation and excessive dashboard cards.
 - Loading, error, success, and retry states.
 
 ### Login
-- Email or username + password.
+- Same plain layout as sign up (wordmark at top, narrow centered column, dark theme, cyber-lime primary button). Contents, top to bottom: heading "Log in to Paydeck", "Email or username" (autocomplete username), "Password" (current-password), "Forgot password?" aligned right under the password, one primary "Log in" button, a small "OR" divider, one outlined "Continue with <wallet>" button per supported wallet in the order Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet, and "New to Paydeck? Create an account". No other text. The Terms and Privacy line is omitted because Paydeck has no terms or privacy pages.
+- Wallet buttons show the wallet's own icon (the Wallet Standard icon when the wallet is detected, otherwise the official file in `public/brand/wallets/`, or a neutral wallet icon for Trust Wallet) and a small "Last used" badge on the wallet remembered on this device. Behavior per platform is unchanged: an installed wallet starts wallet sign in, a missing wallet on desktop opens its install link, on a phone Phantom, Solflare and Backpack start the deeplink login and Jupiter Wallet and Trust Wallet use the open-in-app or install link.
 - Wallet sign-in option for already-linked wallets.
 - Password reset.
 - Generic credential errors to avoid enumeration.

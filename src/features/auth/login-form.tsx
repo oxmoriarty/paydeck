@@ -3,13 +3,13 @@
 import { BROWSER_LINK_MESSAGE, INVALID_LINK_MESSAGE } from "@/lib/auth/callback-failure";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Wallet } from "lucide-react";
-import { Button, Card, Field, Notice } from "@/components/ui";
+import { Button, Notice } from "@/components/ui";
+import { AUTH_CONTROL, AuthField, AuthShell, OrDivider } from "@/components/auth-shell";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { browserClient } from "@/lib/supabase/browser";
 import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
-import { WalletPicker } from "@/features/wallet/wallet-picker";
+import { LoginWallets } from "./login-wallets";
 import { connectWallet, listWallets, signChallengeProof, type SolanaWallet } from "@/features/wallet/wallet-standard";
 
 const GENERIC = "Email, username or password is incorrect.";
@@ -83,30 +83,31 @@ export function LoginForm({ linkError, browserError, returnTo = "/app" }: { link
   }
 
   return (
-    <Card className="space-y-6">
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        <h1 className="text-2xl font-semibold">Log in to Paydeck</h1>
-        <Field id="identifier" label="Email or username" autoComplete="username" autoCapitalize="none" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
-        <Field id="password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+    <AuthShell>
+      <form onSubmit={submit} className="space-y-3" noValidate>
+        <h1 className="pb-2 text-center text-2xl font-medium">Log in to Paydeck</h1>
+        <AuthField id="identifier" label="Email or username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+        <div className="space-y-1">
+          <AuthField id="password" label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="text-right">
+            <a className="inline-flex min-h-11 items-center text-sm text-accent underline" href="/reset-password">
+              Forgot password?
+            </a>
+          </div>
+        </div>
         {error && <Notice tone="error">{error}</Notice>}
-        <Button type="submit" loading={loading} className="w-full">
+        <Button type="submit" loading={loading} className={`${AUTH_CONTROL} w-full`}>
           Log in
         </Button>
-        <div className="flex justify-between text-sm">
-          <a className="text-accent underline" href="/reset-password">Forgot password</a>
-          <a className="text-accent underline" href={signupUrlFor(returnTo)}>Create account</a>
-        </div>
       </form>
-      <div className="space-y-2 border-t border-border pt-4">
-          <p className="text-sm text-muted">Or sign in with a wallet already linked to your account.</p>
-          {wallets.map((w) => (
-            <Button key={w.name} variant="secondary" className="w-full justify-start" disabled={loading} onClick={() => walletLogin(w)}>
-              <Wallet className="size-4" aria-hidden />
-              {w.name}
-            </Button>
-          ))}
-          <WalletPicker detected={wallets} deeplink={{ purpose: "login", returnPath: returnTo }} />
-        </div>
-    </Card>
+      <OrDivider />
+      <LoginWallets detected={wallets} busy={loading} returnTo={returnTo} onSignIn={walletLogin} onError={setError} />
+      <p className="pt-2 text-center text-sm text-muted">
+        New to Paydeck?{" "}
+        <a className="inline-flex min-h-11 items-center text-accent underline" href={signupUrlFor(returnTo)}>
+          Create an account
+        </a>
+      </p>
+    </AuthShell>
   );
 }
