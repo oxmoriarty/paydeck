@@ -55,6 +55,8 @@ export const POLICIES = {
   passkeyAttempt: { name: "passkey-attempt", windowSeconds: 60, max: 20 },
   /** Passkey check reset: email code, verify, request and complete calls per account. Cancel is not rate limited. */
   passkeyResetUser: { name: "passkey-reset-user", windowSeconds: 600, max: 10 },
+  /** Password changed alert email: per account, so the route cannot be used to spam an inbox. */
+  passwordChangedAlert: { name: "password-changed-alert", windowSeconds: 3600, max: 3 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },
 } as const satisfies Record<string, RateLimitPolicy>;
 

@@ -47,6 +47,14 @@ export function UpdatePasswordForm() {
     const { error: err } = await browserClient().auth.updateUser({ password });
     setLoading(false);
     if (err) return setError("Could not update the password. Request a new reset link.");
+    // Best effort protections. Neither step blocks or delays the redirect.
+    try {
+      const { error: outErr } = await browserClient().auth.signOut({ scope: "others" });
+      if (outErr) console.error("sign_out_others_failed");
+    } catch {
+      console.error("sign_out_others_failed");
+    }
+    void fetch("/api/account/password-changed", { method: "POST" }).catch(() => undefined);
     router.replace("/app");
   }
 

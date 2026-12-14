@@ -13,6 +13,9 @@
 
 ## Threats and mitigations
 
+### Password reset follow-up (reset-password-protections)
+After a reset, other sessions are signed out with `signOut({ scope: "others" })` (the current device stays signed in), and the account owner gets a "password was changed" email from `POST /api/account/password-changed`. The route sends only to the session user's email, ignores the request body, is same-origin, and is limited to 3 per hour per user. Both steps are best effort and never block the redirect. If SMTP is unset the route reports `not_configured`. Existing access tokens on other devices can stay valid until they expire (Supabase JWT lifetime), but refresh tokens are revoked.
+
 ### Client-side recipient substitution
 **Threat:** malicious client changes the destination wallet.  
 **Mitigation:** backend resolves username/invoice to verified wallet; ignore client-supplied destination; verify actual on-chain recipient.

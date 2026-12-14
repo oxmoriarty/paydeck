@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Password reset protections (branch reset-password-protections)
+- After a successful password reset the form calls `auth.signOut({ scope: "others" })` right after `updateUser`, which signs out every other session and keeps the current device signed in. A failure is logged and does not block the redirect to `/app`.
+- New `POST /api/account/password-changed` emails the signed-in user "Your Paydeck password was changed" with a link to `/reset-password`. Rate limited to 3 per hour per account. The form calls it without waiting for it. When SMTP is not configured the route answers `not_configured`, never "sent".
+- No other auth, wallet or payment logic changed.
+
 ## Unreleased - Reset and confirmation links work on any device (branch fix-reset-cross-device)
 - Cause: reset and sign up emails used the PKCE code flow. The code verifier lives in the browser that requested the email, so a reset requested on a PC and opened on a phone failed with "This link was opened in a different browser."
 - New `GET /auth/confirm` verifies `token_hash` and `type` on the server with `verifyOtp` and sets the session on the opening device. Recovery goes to `/reset-password/update`, other types to `/signup` (validated `next`). Type allowlist, token hash shape check, failures go to `/login?error=link`.

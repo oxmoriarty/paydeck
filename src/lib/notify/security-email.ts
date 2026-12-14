@@ -82,3 +82,14 @@ export function passkeyResetCompletedEmail(args: { to: string }): SecurityEmail 
     ].join("\n"),
   };
 }
+
+export function passwordChangedEmail(args: { to: string; resetUrl: string }): SecurityEmail {
+  return {
+    to: args.to,
+    subject: "Paydeck: your password was changed",
+    text: [
+      "Your Paydeck password was changed. If this wasn't you, reset your password now and check your account.",
+      args.resetUrl,
+    ].join("\n"),
+  };
+}

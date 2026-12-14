@@ -29,6 +29,9 @@ For `wallet-replace-old`, `wallet-replace-new` and `wallet-recovery`: requires a
 Request contains wallet address, challenge ID, and signature. Backend verifies domain, nonce, purpose, expiry, and signature, then atomically consumes challenge.
 `/api/wallet/verify` handles signup and login only. Replacement and recovery challenges are never spent there. Previously, for `wallet-link`, success returned `{ "ok": true }` after the wallet was replaced. Replace and recovery failures: 400 `verification_failed` (bad signature, expired, reused, wrong account), 409 `wallet_unavailable`. No 501 remains. Responses are generic and never include the old or new address of another account.
 
+### `POST /api/account/password-changed`
+Called by the reset form after the password update. Same-origin and signed-in only (401 otherwise, 403 for a foreign origin). The body is ignored: the recipient is the email on the session user. Rate limited to 3 per hour per user (429). Response `200 { status: "sent" | "not_configured" | "failed" }`. `sent` means the SMTP server accepted the message. `not_configured` means SMTP is unset and nothing was sent.
+
 ## Recipient resolution
 
 ### `POST /api/recipients/resolve`
