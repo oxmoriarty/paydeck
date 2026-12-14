@@ -110,7 +110,7 @@ Nothing below has been run on Vercel or a hosted Supabase project. The deploy st
 1. Create the Supabase project. In SQL editor (or `supabase db push` with the CLI), apply every migration in order.
 2. Verify RLS on the hosted project: sign in as two test users and confirm each sees only its own rows, that a client cannot insert into `invoices` or `refunds`, and that `select public.create_refund(...)` fails for a signed in user.
 3. Configure Gmail SMTP in Supabase Auth, send a verification and a reset email (D-09).
-4. Set Supabase Auth site URL and redirect URL to the production origin (`/auth/callback`).
+4. Set Supabase Auth site URL and redirect URLs to the production origin (`/auth/confirm`, `/auth/callback`) and update the email templates (SUPABASE_RUNBOOK.md section 4).
 5. Create the Vercel project from the repository. Set every variable from `.env.example` for Production (and Preview if you use previews). Mark `SUPABASE_SERVICE_ROLE_KEY`, provider keys, `RATE_LIMIT_SECRET`, `RECONCILE_SECRET` and `CRON_SECRET` as sensitive. Use the same value for `RECONCILE_SECRET` and `CRON_SECRET` (letters and numbers only, at least 24 characters).
 6. Set `NEXT_PUBLIC_APP_URL`, `SIWS_DOMAIN` and `SIWS_URI` to the exact production origin. A preview URL needs its own values, otherwise the same origin check and SIWS binding reject requests.
 7. Deploy. Run the smoke test below.

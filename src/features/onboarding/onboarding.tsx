@@ -96,7 +96,7 @@ function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; re
     const { error: err } = await browserClient().auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(returnTo)}` },
+      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(returnTo)}` },
     });
     setLoading(false);
     if (err) return setError("We could not create the account. Check your details and try again.");

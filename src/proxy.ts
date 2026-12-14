@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAuthCallbackPath } from "@/lib/auth/callback-failure";
+import { isAuthConfirmPath } from "@/lib/auth/confirm";
 import { isProtectedPath, loginUrlFor, parseReturnTo } from "@/lib/auth/return-to";
 import { embeddedConfig } from "@/lib/embedded/config";
 import { buildCsp, newNonce } from "@/lib/security/csp";
@@ -46,9 +47,9 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // The one time code on /auth/callback is exchanged by the route. Refreshing a stale session first would
+  // The one time code on /auth/callback and the token hash on /auth/confirm are used by the route. Refreshing a stale session first would
   // fail with refresh_token_not_found, so the callback path skips the refresh.
-  if (isAuthCallbackPath(request.nextUrl.pathname)) return response;
+  if (isAuthCallbackPath(request.nextUrl.pathname) || isAuthConfirmPath(request.nextUrl.pathname)) return response;
 
   let user: unknown = null;
   try {

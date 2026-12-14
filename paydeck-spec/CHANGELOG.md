@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Reset and confirmation links work on any device (branch fix-reset-cross-device)
+- Cause: reset and sign up emails used the PKCE code flow. The code verifier lives in the browser that requested the email, so a reset requested on a PC and opened on a phone failed with "This link was opened in a different browser."
+- New `GET /auth/confirm` verifies `token_hash` and `type` on the server with `verifyOtp` and sets the session on the opening device. Recovery goes to `/reset-password/update`, other types to `/signup` (validated `next`). Type allowlist, token hash shape check, failures go to `/login?error=link`.
+- Sign up now sends `emailRedirectTo=/auth/confirm?next=...`. `/auth/callback` is unchanged and still handles links already sent. `/auth/confirm` also exchanges a `code` for emails sent with the old template.
+- Needs Supabase dashboard changes (Reset Password and Confirm signup templates, redirect allow-list, Site URL) described in SUPABASE_RUNBOOK.md section 4. The Magic Link template keeps `{{ .Token }}` for the wallet recovery and passkey reset codes.
+- Without the template change nothing breaks; links stay same-device only.
+
 ## Unreleased - Simpler log in and sign up pages (branch redesign-auth-pages)
 - Log in and the first sign up step are redesigned as plain pages: Paydeck wordmark at the top, one narrow centered column, 48px controls on phones and 44px from 768px, visually hidden input labels with placeholders, visible focus rings, dark theme with the existing palette.
 - Log in: heading, "Email or username", "Password", "Forgot password?", "Log in", an OR divider, one "Continue with <wallet>" button per wallet (Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet) and "New to Paydeck? Create an account". A "Last used" badge marks the wallet remembered on this device.

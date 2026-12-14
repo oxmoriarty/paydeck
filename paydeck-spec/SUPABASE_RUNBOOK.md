@@ -111,15 +111,24 @@ Caveat: the migrations were run only on PGlite (embedded Postgres), never on hos
 
 1. Authentication, Providers: enable Email. Turn on "Confirm email".
 2. Authentication, URL Configuration:
-   - Site URL: the exact production origin, for example `https://paydeck.example`.
-   - Redirect URLs allow-list: `https://<origin>/auth/callback` and `https://<origin>/auth/callback?next=/signup` and `https://<origin>/auth/callback?next=/reset-password/update`. Add `http://localhost:3000/auth/callback` (with the same two `next` forms) only for local testing. Supabase matches the redirect URL against this list, so a missing entry makes the email link fall back to the Site URL.
-3. The app sends `emailRedirectTo = <origin>/auth/callback?next=/signup` on signup and `redirectTo = <origin>/auth/callback?next=/reset-password/update` on reset. `src/app/auth/callback/route.ts` exchanges the code and only follows same-site relative `next` paths.
-4. Test: sign up with a real mailbox, open the link, confirm you land on `/signup` signed in with a verified email. Reusing the link must fail and redirect to `/login?error=link`.
+   - Site URL: `https://paydeckapp.vercel.app` (the exact production origin).
+   - Redirect URLs allow-list: `https://paydeckapp.vercel.app/auth/confirm**` (sign up links, which carry `?next=`) and `https://paydeckapp.vercel.app/auth/callback**` (links already sent and any code flow). Add the `http://localhost:3000` equivalents only for local testing. Supabase matches `redirect_to` against this list, so a missing entry makes the email link fall back to the Site URL. Add these entries BEFORE deploying the app version that sends `emailRedirectTo=/auth/confirm?...`.
+3. Email templates (Authentication, Emails, Templates). Paste these links so the email carries a token hash that `/auth/confirm` verifies on the server. Unlike the default `{{ .ConfirmationURL }}` link (PKCE code), this works when the email is opened on another device, for example reset on a PC and open on a phone.
+   - "Reset Password" (recovery), link line:
+     `<p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password/update">Reset your password</a></p>`
+   - "Confirm signup", link line:
+     `<p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email">Confirm your email</a></p>`
+     `{{ .RedirectTo }}` is `https://paydeckapp.vercel.app/auth/confirm?next=<destination>` as sent by the app, so the line yields `.../auth/confirm?next=...&token_hash=...&type=email`. If the redirect is not allow-listed Supabase substitutes the Site URL and this link breaks, so keep the allow-list entry above.
+   - Do NOT change the "Magic Link" template. The wallet recovery and passkey reset email code flows call `signInWithOtp` for an existing user, which sends the Magic Link template, and then `verifyOtp({ type: "email" })` with the typed code. That template must keep showing `{{ .Token }}`. The Reset Password and Confirm signup templates do not need `{{ .Token }}`.
+   - Leave the other templates (Invite, Change Email, Reauthentication) unchanged.
+4. App behaviour. Signup sends `emailRedirectTo = <origin>/auth/confirm?next=<destination>`. Reset keeps `redirectTo = <origin>/auth/callback?next=/reset-password/update`, which the new Reset Password template ignores (it is only used by the old default template). `src/app/auth/confirm/route.ts` checks `type` against `recovery, signup, email, email_change, invite, magiclink`, checks the token hash shape, calls `verifyOtp({ token_hash, type })`, sets the session cookies on the opening device, and redirects to `/reset-password/update` (recovery) or `/signup[?next=]` (everything else, `next` validated by `src/lib/auth/return-to.ts`). Failure redirects to `/login?error=link`. If the link still carries a `code` (an email sent before the template change), the route exchanges it like `/auth/callback`, which works only in the browser that requested it (`/login?error=browser` otherwise).
+5. Without the template change: reset and sign up links keep the old PKCE behaviour and work only on the requesting device. With the template change and not-yet-deployed app: reset links hit `/auth/confirm`, which does not exist yet. Deploy the app first, then change templates.
+6. Test: sign up with a real mailbox, open the link (also on a second device), confirm you land on `/signup` signed in with a verified email. Reusing the link must fail and redirect to `/login?error=link`.
 
 ## 5. Password recovery
 
 1. From `/login`, request a reset for the test account.
-2. Open the emailed link. It must land on `/reset-password/update` with a session.
+2. Open the emailed link, also on a different device than the one that requested it. It must land on `/reset-password/update` with a session.
 3. Set a new password, sign out, sign in with the new password. The old password must fail.
 4. The request response must not reveal whether the email exists.
 

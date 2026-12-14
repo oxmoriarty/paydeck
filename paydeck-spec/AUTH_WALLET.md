@@ -197,9 +197,9 @@ An invoice records its settlement wallet when it becomes payable and keeps it. A
 A wallet replacement or recovery never changes the recipient of a payment that already started, so the scheduled reconcile sweep (GitHub Actions every five minutes, Vercel daily) verifies against the stored recipient snapshot. The daily Vercel cron `30 4 * * *` completes recovery requests whose 48 hour cooldown has passed. Recovery notices need the SMTP configuration described in SUPABASE_RUNBOOK.md. SMTP delivery and the Supabase OTP email were never tested against a real mail account.
 
 ## Return destinations and guest boundary (checkpoint 2)
-- One validator, `src/lib/auth/return-to.ts`, is used by `src/proxy.ts`, `/login`, `/signup`, `LoginForm`, onboarding, `/auth/callback` and `requireAccount`. The proxy forwards the validated destination in an `x-return-to` request header for server components.
+- One validator, `src/lib/auth/return-to.ts`, is used by `src/proxy.ts`, `/login`, `/signup`, `LoginForm`, onboarding, `/auth/callback`, `/auth/confirm` and `requireAccount`. The proxy forwards the validated destination in an `x-return-to` request header for server components.
 - Allowed: `/app`, `/app/<up to 4 plain segments>`, `/app/pay` with `to=<plain value>`, `/i/<inv_ref>`, `/u/<username>`, `/receipt/<pay_ref>`. Rejected: absolute and protocol-relative URLs, backslashes, control characters and whitespace, `#` fragments, any `%` in the path, `..` segments, `/login`, `/signup`, `/api`, `/admin`, unknown routes, paths over 512 characters. Query keys outside the allowlist are dropped; values must match `[A-Za-z0-9_.-]{1,64}`.
-- Email confirmation: `emailRedirectTo` is `/auth/callback?next=<destination>`; the callback redirects to `/signup?next=<destination>` and the signup page redirects onward when onboarding is complete.
+- Email confirmation: `emailRedirectTo` is `/auth/confirm?next=<destination>` and the Confirm signup template appends `token_hash` and `type=email`; `/auth/confirm` verifies the hash server side (any device) and redirects to `/signup?next=<destination>` and the signup page redirects onward when onboarding is complete.
 - A guest wallet is never linked, stored or used for login. Linking a wallet needs the normal verification flow while signed in.
 
 ## Payment execute credentials
@@ -278,3 +278,6 @@ Paydeck accepts these wallet changes on payments: read-only Lighthouse instructi
 - Convert to USDC, authenticated invoice swaps and the deeplink return flow send the catalog id of the wallet that will sign (injected Wallet Standard wallet, remembered wallet for deeplinks, or `embedded`). The server uses it only to request Phantom orders without the JupiterZ router. It is untrusted, never used for authentication or any check, and an unknown value is ignored. Guest checkout (USDC direct transfer) sends none. With several injected wallets and none remembered, none is sent.
 
 Update (D-49): Review detects the signing wallet from already authorized accounts (no popup), the remembered wallet, then the server's linked wallet name. See DECISIONS.md D-49.
+
+## Password reset and confirmation links across devices
+The PKCE `code` flow needs a verifier stored in the requesting browser, so a reset email requested on a PC failed when opened on a phone. The Reset Password and Confirm signup templates now link to `/auth/confirm?token_hash=...&type=...`, which calls `verifyOtp` on the server and sets the session on the device that opens the link. `/reset-password/update` reads that session from cookies only. The Magic Link template keeps `{{ .Token }}` for the wallet recovery and passkey reset email codes. `/auth/callback` still handles code links already sent. See SUPABASE_RUNBOOK.md section 4.
