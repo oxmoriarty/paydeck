@@ -17,7 +17,7 @@ One account supports one of two account types:
 - **Personal:** send, receive, scan QR, generate a permanent receive QR, view payment activity.
 - **Merchant:** all personal capabilities plus business profile, invoice creation, invoice links/QRs, sales dashboard, payment records, and merchant-initiated refunds.
 
-A Personal account can upgrade to Merchant without creating a second account. All accounts have a unique username and one connected wallet. That wallet is also the USDC settlement wallet; there is no separate settlement wallet.
+A Personal account can upgrade to Merchant without creating a second account. The upgrade is one way and is offered only in Settings (Account type, "Switch to Merchant", with a "Switch to Merchant? This can't be undone." confirmation). A Merchant cannot go back to Personal, and the database refuses it. All accounts have a unique username and one connected wallet. That wallet is also the USDC settlement wallet; there is no separate settlement wallet.
 
 ## 3. Onboarding
 

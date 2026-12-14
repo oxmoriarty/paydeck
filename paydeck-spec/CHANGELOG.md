@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Home layout and one way Merchant upgrade (branch home-layout-upgrade)
+- Home is one full width column (`max-w-6xl`): balance card, Tokens card, Merchant Invoices and Sales links, then Recent activity (last 4, newest first, same empty state) at the bottom. The right hand Recent activity column is gone.
+- Removed the "Accept invoices" card from Home for every account.
+- Settings is now the only place to switch Personal to Merchant, shown only for Personal accounts. Business name, then "Switch to Merchant", then a confirmation, "Switch to Merchant? This can't be undone.", with Confirm and Cancel. The request is sent only on Confirm. Merchant accounts see the type and no switch. The upgrade route is unchanged.
+- New migration `20261231030000_merchant_one_way.sql` (additive, idempotent, apply after `20261231020000`): trigger `profiles_account_type_one_way` refuses a change of `profiles.account_type` from merchant to personal. The app works before it is applied. Tested on PGlite and local PostgreSQL only.
+
 ## Unreleased - Account home and app shell redesign (branch redesign-app-home)
 - New shell for every `/app` page (`src/app/app/layout.tsx`, `src/features/shell/`). From 768px: left sidebar (13rem, collapses to a 3.5rem icon rail, choice kept in localStorage) with the logo, Home, Pay, Receive, Activity, Invoices and Sales (merchants), Deposit (only when it was shown before), Settings, and Log out at the bottom; top bar with the page title on Home and an account chip (initials, @username, short wallet address, copy button, links to Settings). Below 768px: fixed bottom tab bar with Home, Pay, Activity, Settings, safe area padding, and `viewport-fit=cover`. Active item uses `aria-current="page"`.
 - Logo is one component, `src/components/brand-logo.tsx` (`BrandMark` draws it). The auth pages use it too. Replace the mark there when the real logo arrives.

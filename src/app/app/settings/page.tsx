@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Card, PageShell } from "@/components/ui";
+import { UpgradeForm } from "@/features/account/upgrade-form";
 import { CurrencyPreference } from "@/features/account/currency-preference";
 import { RecipientGetsPreference } from "@/features/account/recipient-gets-preference";
 import { RecoverWallet, type RecoverySummary } from "@/features/account/recover-wallet";
@@ -34,6 +35,13 @@ export default async function SettingsPage() {
           <dt className="text-muted">Account type</dt>
           <dd className="capitalize">{state.accountType}</dd>
         </dl>
+        {state.accountType === "personal" && (
+          <section aria-label="Switch to Merchant" className="space-y-2 rounded-xl border border-border p-3">
+            <h3 className="text-base font-semibold">Switch to Merchant</h3>
+            <p className="text-sm text-muted">Accept invoices. Same wallet and username. You can&apos;t switch back.</p>
+            <UpgradeForm />
+          </section>
+        )}
         <h2 className="text-lg font-semibold">Preferences</h2>
         <CurrencyPreference initial={currency} />
         {recipientGets && <RecipientGetsPreference initial={recipientGets} />}

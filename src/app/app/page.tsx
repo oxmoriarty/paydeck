@@ -1,7 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, FileText, Store } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { UpgradeForm } from "@/features/account/upgrade-form";
 import { HomeTop } from "@/features/home/home-top";
 import { usdcToPreferred } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
@@ -36,37 +35,35 @@ export default async function AppHome() {
   const recent = activity.slice(0, RECENT);
 
   return (
-    <main className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 md:px-8 md:pb-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+    <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-4 md:px-8 md:pb-8">
       <h1 className="sr-only">Home</h1>
-      <div className="space-y-4">
-        <HomeTop
-          currency={currency}
-          username={state.username}
-          address={state.walletAddress}
-          merchant={merchant}
-          deposit={showDeposit}
-          receivedText={`Received ${usdc(received)}${receivedValue ? ` (about ${receivedValue}, estimate)` : ""}`}
-        />
-        {merchant && (
-          <nav aria-label="Merchant" className="grid grid-cols-2 gap-3">
-            {[
-              ["/app/invoices", "Invoices", FileText],
-              ["/app/sales", "Sales", Store],
-            ].map(([href, label, Icon]) => {
-              const I = Icon as typeof FileText;
-              return (
-                <Link key={href as string} href={href as string} className="flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
-                  <span className="flex items-center gap-2">
-                    <I className="size-5 text-primary" aria-hidden strokeWidth={1.75} />
-                    {label as string}
-                  </span>
-                  <ChevronRight className="size-4 text-muted" aria-hidden />
-                </Link>
-              );
-            })}
-          </nav>
-        )}
-      </div>
+      <HomeTop
+        currency={currency}
+        username={state.username}
+        address={state.walletAddress}
+        merchant={merchant}
+        deposit={showDeposit}
+        receivedText={`Received ${usdc(received)}${receivedValue ? ` (about ${receivedValue}, estimate)` : ""}`}
+      />
+      {merchant && (
+        <nav aria-label="Merchant" className="grid grid-cols-2 gap-3">
+          {[
+            ["/app/invoices", "Invoices", FileText],
+            ["/app/sales", "Sales", Store],
+          ].map(([href, label, Icon]) => {
+            const I = Icon as typeof FileText;
+            return (
+              <Link key={href as string} href={href as string} className="flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
+                <span className="flex items-center gap-2">
+                  <I className="size-5 text-primary" aria-hidden strokeWidth={1.75} />
+                  {label as string}
+                </span>
+                <ChevronRight className="size-4 text-muted" aria-hidden />
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       <section aria-label="Recent activity" className={SECTION}>
         <Link href="/app/activity" className="inline-flex min-h-11 items-center gap-1 rounded-lg text-lg font-semibold">
@@ -111,14 +108,6 @@ export default async function AppHome() {
           </ul>
         )}
       </section>
-
-      {!merchant && (
-        <section aria-label="Accept invoices" className={`${SECTION} space-y-2 lg:col-span-2`}>
-          <h2 className="text-base font-semibold">Accept invoices</h2>
-          <p className="text-sm text-muted">Switch to a Merchant account. Same wallet and username.</p>
-          <UpgradeForm />
-        </section>
-      )}
     </main>
   );
 }

@@ -103,10 +103,19 @@ describe("account home source", () => {
     expect(top).toContain("No tokens yet.");
     expect(home).toContain("No payments yet.");
   });
-  it("keeps the merchant upgrade as a compact card and drops the old details list and logout", () => {
-    expect(home).toContain("Accept invoices");
-    expect(home).toContain("<UpgradeForm");
+  it("has no Accept invoices card, no upgrade form and no old details list on Home", () => {
+    expect(home).not.toContain("Accept invoices");
+    expect(home).not.toContain("UpgradeForm");
     expect(home).not.toMatch(/<dl|Account type|Verified wallet|Preferred currency|LogoutButton/);
+  });
+  it("is a single full width column with Recent activity after the Tokens card (HomeTop)", () => {
+    expect(home).not.toMatch(/lg:grid-cols|22rem|lg:col-span/);
+    expect(home).toContain("max-w-6xl");
+    expect(home.indexOf("<HomeTop")).toBeGreaterThan(-1);
+    expect(home.indexOf('aria-label="Recent activity"')).toBeGreaterThan(home.indexOf("<HomeTop"));
+    expect(home.indexOf('aria-label="Recent activity"')).toBeGreaterThan(home.indexOf('aria-label="Merchant"'));
+    expect(home).toContain("RECENT = 4");
+    expect(home.trimEnd().endsWith("</section>\n    </main>\n  );\n}")).toBe(true);
   });
   it("lists the top five tokens", () => {
     expect(top).toContain("TOP_TOKENS = 5");
@@ -120,6 +129,18 @@ describe("settings", () => {
     expect(s).toContain("Connected wallet");
     expect(s).toContain("CurrencyPreference");
     expect(s).toContain("<LogoutButton");
+  });
+  it("offers the Merchant switch only to personal accounts, with a confirmation", () => {
+    const s = read("src/app/app/settings/page.tsx");
+    expect(s).toMatch(/state\.accountType === "personal" && \([\s\S]*<UpgradeForm \/>/);
+    expect(s.match(/<UpgradeForm/g)).toHaveLength(1);
+    const f = read("src/features/account/upgrade-form.tsx");
+    expect(f).toContain("Switch to Merchant? This can&apos;t be undone.");
+    for (const l of ["Confirm", "Cancel", "Switch to Merchant", "Business name"]) expect(f).toContain(l);
+    expect(f).toContain("/api/account/upgrade");
+    // The request is sent only from the Confirm button, never from the form submit.
+    expect(f).toMatch(/onClick=\{upgrade\}/);
+    expect(f).not.toMatch(/onSubmit=\{async/);
   });
 });
 

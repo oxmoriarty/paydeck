@@ -253,3 +253,6 @@ Migration `20261231010000_passkey_send_check.sql`, additive, applied after `2026
 
 ### Passkey check reset
 Migration `20261231020000_passkey_reset.sql`, additive, applied after `20261231010000`. Tables `passkey_reset_email_checks` (15 minute single use proof) and `passkey_reset_requests` (status pending, cancelled, completed or superseded, `completes_at = requested_at + 48 hours` enforced by a check constraint, one pending per account by a unique partial index). Service role only functions: `passkey_reset_record_email_check`, `passkey_reset_request`, `passkey_reset_cancel`, `passkey_reset_complete`, `passkey_reset_due`, `passkey_reset_pending`, `passkey_reset_set_notification`. Audit events `passkey_reset_requested`, `passkey_reset_cancelled`, `passkey_reset_completed`, `passkey_reset_superseded`. Completion also writes `passkey_check_disabled`.
+
+### One way Merchant upgrade
+Migration `20261231030000_merchant_one_way.sql`, additive and idempotent, applied after `20261231020000`. Trigger `profiles_account_type_one_way` (before update of `account_type` on `public.profiles`) raises a `check_violation` error when an account goes from merchant to personal. Personal to merchant and every other profile change are unaffected.
