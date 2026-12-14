@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Tokens not showing after the Tokens page redesign (branch fix-portfolio-empty)
+- Symptom: Home and Tokens showed "No tokens yet." for wallets that hold tokens. Cause (not reproduced against live CoinGecko): the price batch treated a refused request (400, 404, 422 or an unparsable body) as "these addresses are unknown" and split it down to single addresses. If CoinGecko refused every price request, for example because of the added `include_24hr_price_change` parameter, every mint became unknown and the list came back empty without an error.
+- Fix: `tokenPrices` asks again without `include_24hr_price_change` when the request carrying it is refused, so the change can never hide a token. If CoinGecko refuses every price request and answers none, `batchSnapshots` now marks all mints failed and the portfolio raises the pricing error (Retry state), not the empty state. `priceText` is optional and left out when it cannot be computed. A change that does not parse is already left out.
+- Only a wallet with no spendable tokens shows "No tokens yet.". No payment, wallet or database change.
+
 ## Unreleased - Tokens page redesign (branch redesign-tokens-page)
 - `/app/tokens` is now a summary card (TOTAL VALUE, amount, value weighted 24 hour change, Pay and Receive pills from 768px, Deposit only where Home shows it) above a card with a "Search your tokens" field and a table (desktop) or list (phones). Phones get a back arrow header with "Tokens". The desktop top bar shows the title "Tokens" and the account chip (`pageTitle` in `src/features/shell/nav.ts`). Home is unchanged.
 - 24 hour change per token from CoinGecko only: `include_24hr_price_change=true` on the existing `token_price` batch call, field `data.attributes.h24_price_change_percentage`. No extra call. `/api/tokens` rows gain optional `change24hPct` and `priceText`. The total change is shown only when every listed token has one. Nothing is estimated.

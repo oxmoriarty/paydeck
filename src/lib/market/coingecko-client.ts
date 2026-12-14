@@ -216,13 +216,18 @@ export class CoinGeckoClient {
   async tokenPrices(mints: string[]): Promise<TokenPrices> {
     if (mints.length === 0) return { prices: {}, reserves: {} };
     if (mints.length > PRICE_BATCH_MAX) throw new RangeError("batch_too_large");
-    const res = await this.get(
-      `/onchain/simple/networks/solana/token_price/${mints.map(encodeURIComponent).join(",")}`,
-      { include_total_reserve_in_usd: "true", include_24hr_price_change: "true" },
-      simplePriceSchema,
-      "/onchain/simple/networks/solana/token_price/{addresses}",
-      mints.length,
-    );
+    const path = `/onchain/simple/networks/solana/token_price/${mints.map(encodeURIComponent).join(",")}`;
+    const endpoint = "/onchain/simple/networks/solana/token_price/{addresses}";
+    const base = { include_total_reserve_in_usd: "true" };
+    let res: z.infer<typeof simplePriceSchema>;
+    try {
+      res = await this.get(path, { ...base, include_24hr_price_change: "true" }, simplePriceSchema, endpoint, mints.length);
+    } catch (e) {
+      // The 24 hour change is optional. If CoinGecko refuses the request or its body does not parse with it,
+      // ask again for prices alone so the change can never hide a token.
+      if (!(e instanceof CoinGeckoError) || (e.code !== "rejected" && e.code !== "malformed")) throw e;
+      res = await this.get(path, base, simplePriceSchema, endpoint, mints.length);
+    }
     const attrs = res.data?.attributes;
     return { prices: attrs?.token_prices ?? {}, reserves: attrs?.total_reserve_in_usd ?? {}, changes: attrs?.h24_price_change_percentage ?? {} };
   }

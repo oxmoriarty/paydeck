@@ -134,3 +134,65 @@ describe("MarketService", () => {
     await expect(svc.usdRates()).rejects.toBeInstanceOf(FxUnavailableError);
   });
 });
+
+describe("token price batch with the 24 hour change", () => {
+  const A = "So11111111111111111111111111111111111111112";
+  const B = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const body = (change: unknown) => ({
+    data: { attributes: { token_prices: { [A]: "150.5", [B]: "1.0" }, total_reserve_in_usd: { [A]: "1000000", [B]: "2000000" }, h24_price_change_percentage: change } },
+  });
+  const deps = (f: unknown) => ({ fetch: f as typeof fetch, sleep: noSleep });
+
+  it.each([
+    ["strings", { [A]: "-1.8867250098940773", [B]: "0.5" }, { [A]: "-1.8867250098940773", [B]: "0.5" }],
+    ["numbers and nulls (dropped)", { [A]: 1.5, [B]: null }, {}],
+    ["a null object", null, {}],
+  ])("keeps every price when the change comes as %s", async (_n, change, expected) => {
+    const f = vi.fn(async () => res(200, body(change)));
+    const out = await new CoinGeckoClient(cfg, deps(f)).tokenPrices([A, B]);
+    expect(out.prices).toEqual({ [A]: "150.5", [B]: "1.0" });
+    expect(out.changes).toEqual(expected);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again without the change when CoinGecko refuses the request carrying it", async () => {
+    const f = vi.fn(async (url: URL) => (url.searchParams.has("include_24hr_price_change") ? res(400, {}) : res(200, body(undefined))));
+    const out = await new CoinGeckoClient(cfg, deps(f)).tokenPrices([A, B]);
+    expect(out.prices).toEqual({ [A]: "150.5", [B]: "1.0" });
+    expect(out.changes).toEqual({});
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refusal of every request is a pricing failure, not an empty wallet", async () => {
+    const client = { tokenPrices: vi.fn(async () => { throw new CoinGeckoError("rejected", 400); }), tokensMulti: vi.fn(async () => []) };
+    const svc = new MarketService({ client: client as never, fetchMints: (async () => []) as never, now: () => 1 });
+    const out = await svc.batchSnapshots([A, B]);
+    expect(out.get(A)).toBeNull();
+    expect(out.get(B)).toBeNull();
+    expect((out as { failure?: unknown }).failure).toBeInstanceOf(CoinGeckoError);
+  });
+
+  it("a refused address next to answered ones is only unknown", async () => {
+    const client = {
+      tokenPrices: vi.fn(async (m: string[]) => {
+        if (m.includes(B)) {
+          if (m.length > 1) throw new CoinGeckoError("rejected", 400);
+          throw new CoinGeckoError("rejected", 404);
+        }
+        return { prices: { [A]: "150.5" }, reserves: { [A]: "1000000" }, changes: {} };
+      }),
+      tokensMulti: vi.fn(async () => []),
+    };
+    const svc = new MarketService({ client: client as never, fetchMints: (async () => []) as never, now: () => 1 });
+    const out = await svc.batchSnapshots([A, B]);
+    expect(out.get(A)?.priceUsd).not.toBeNull();
+    expect(out.get(B)?.hasPool).toBe(false);
+    expect((out as { failure?: unknown }).failure).toBeUndefined();
+  });
+
+  it("a mint CoinGecko answers 404 for is unknown, not a failure", async () => {
+    const client = { tokenPrices: vi.fn(async () => { throw new CoinGeckoError("rejected", 404); }), tokensMulti: vi.fn(async () => []) };
+    const svc = new MarketService({ client: client as never, fetchMints: (async () => []) as never, now: () => 1 });
+    expect((await svc.batchSnapshots([A])).get(A)?.hasPool).toBe(false);
+  });
+});

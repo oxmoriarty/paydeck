@@ -340,3 +340,45 @@ describe("PortfolioService.searchMint outcomes", () => {
     await expect(setup({ accounts: async () => { throw new Error("x"); } }).svc.searchMint(OWNER, USDC, "USD")).rejects.toMatchObject({ provider: "rpc" });
   });
 });
+
+describe("PortfolioService.portfolio with the 24 hour change and price text", () => {
+  it("keeps the row and omits the change when CoinGecko sent a garbage one", async () => {
+    const { svc, client } = setup({ accounts: [acct(USDC, 1_000_000n)] });
+    const base = client.tokenPrices.getMockImplementation()!;
+    client.tokenPrices.mockImplementation(async (m: string[]) => ({ ...(await base(m)), changes: { [USDC]: "not a number" } }));
+    const out = await svc.portfolio(OWNER, "USD");
+    expect(out.tokens).toHaveLength(1);
+    expect(out.tokens[0].change24hPct).toBeUndefined();
+    expect(out.tokens[0].fiatText).toBe("$1.00");
+  });
+
+  it("carries a valid change onto the row", async () => {
+    const { svc, client } = setup({ accounts: [acct(USDC, 1_000_000n)] });
+    const base = client.tokenPrices.getMockImplementation()!;
+    client.tokenPrices.mockImplementation(async (m: string[]) => ({ ...(await base(m)), changes: { [USDC]: "-1.8867250098940773" } }));
+    const out = await svc.portfolio(OWNER, "USD");
+    expect(out.tokens[0]).toMatchObject({ change24hPct: -1.89, priceText: "$1.00" });
+  });
+
+  it("keeps the row when the price text cannot be computed", async () => {
+    const { svc } = setup({ accounts: [acct(USDC, 1_000_000n)] });
+    vi.spyOn(svc as never as { priceFiat: () => null }, "priceFiat").mockReturnValue(null);
+    const out = await svc.portfolio(OWNER, "USD");
+    expect(out.tokens).toHaveLength(1);
+    expect(out.tokens[0].priceText).toBeUndefined();
+    expect(out.tokens[0].fiatText).toBe("$1.00");
+  });
+
+  it("throws when CoinGecko refuses every price request, instead of returning an empty list", async () => {
+    const { svc, client } = setup({ accounts: [acct(USDC, 1_000_000n)] });
+    client.tokenPrices.mockImplementation(async () => {
+      throw new CoinGeckoError("rejected", 400);
+    });
+    await expect(svc.portfolio(OWNER, "USD")).rejects.toMatchObject({ provider: "coingecko" });
+  });
+
+  it("still returns an empty list for a wallet with no tokens", async () => {
+    const { svc } = setup({ accounts: [] });
+    expect((await svc.portfolio(OWNER, "USD")).tokens).toEqual([]);
+  });
+});

@@ -82,9 +82,12 @@ export class MarketService {
     // unknown address only loses itself. A single refused address is simply unknown. Any other failure
     // (outage, rate limit, auth, plan) covers the whole chunk and marks it failed.
     const refused = (e: CoinGeckoError) => e.code === "rejected" || e.code === "malformed";
+    let answered = false;
+    let lastRefusal: CoinGeckoError | undefined;
     const priceChunk = async (chunk: string[]): Promise<void> => {
       try {
         const res = await tokenPrices.call(this.deps.client, chunk);
+        answered = true;
         for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null, change: res.changes?.[m] ?? null });
       } catch (e) {
         if (!(e instanceof CoinGeckoError)) throw e;
@@ -95,10 +98,18 @@ export class MarketService {
           const mid = Math.ceil(chunk.length / 2);
           await priceChunk(chunk.slice(0, mid));
           await priceChunk(chunk.slice(mid));
+        } else if (e.status !== 404) {
+          // 404 means this address is not known. Other refusals (400, 422, unparsable body) can be systematic.
+          lastRefusal = e;
         }
       }
     };
     for (let i = 0; i < unique.length; i += PRICE_BATCH_MAX) await priceChunk(unique.slice(i, i + PRICE_BATCH_MAX));
+    // CoinGecko refused every request with something other than not found and never answered one: that is a pricing failure, not a wallet of unknown tokens.
+    if (!answered && lastRefusal && unique.length > 0) {
+      out.failure = lastRefusal;
+      for (const m of unique) out.set(m, null);
+    }
     const priced = unique.filter((m) => {
       if (out.has(m)) return false;
       const p = prices.get(m);

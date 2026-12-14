@@ -201,7 +201,7 @@ export interface TokenRow {
   fiatText: string;
   priceUsd: string;
   /** One token's price in the preferred currency, as text ("$1.55"). */
-  priceText: string;
+  priceText?: string;
   /** CoinGecko 24 hour price change in percent, 2 places. Absent when CoinGecko sent none. Never estimated. */
   change24hPct?: number;
   marketFetchedAt: string;
@@ -340,7 +340,16 @@ export class PortfolioService {
     }
   }
 
-  private row(h: Holding, mint: MintInspection, market: MarketSnapshot, v: Extract<Valuation, { ok: true }>, currency: Fiat, priceFiat: Decimal): TokenRow {
+  /** One token's price in the account's currency, or null when it cannot be computed. The price text must never hide a token. */
+  private priceFiat(priceUsd: Decimal, currency: Fiat, rates: UsdRates): Decimal | null {
+    try {
+      return usdToFiat(priceUsd, currency, rates, this.now());
+    } catch {
+      return null;
+    }
+  }
+
+  private row(h: Holding, mint: MintInspection, market: MarketSnapshot, v: Extract<Valuation, { ok: true }>, currency: Fiat, priceFiat: Decimal | null): TokenRow {
     const ident = tokenIdentity(h, market.symbol, market.name);
     const wrapped = h.mint === WRAPPED_SOL_MINT && !h.native;
     return {
@@ -361,7 +370,7 @@ export class PortfolioService {
       fiatValue: formatDecimal(v.fiat, 6),
       fiatText: formatFiat(v.fiat, currency),
       priceUsd: formatDecimal(v.priceUsd, 12),
-      priceText: formatFiat(priceFiat, currency),
+      ...(priceFiat ? { priceText: formatFiat(priceFiat, currency) } : {}),
       ...(market.change24hPct != null ? { change24hPct: market.change24hPct } : {}),
       marketFetchedAt: new Date(market.fetchedAt).toISOString(),
       unsupported: wrapped
@@ -418,7 +427,7 @@ export class PortfolioService {
       const market = snapshots.get(h.mint)!;
       // Native SOL is valued on its full balance, not only the spendable part.
       const v = valueHolding(h.native ? { spendable: h.total ?? h.spendable, decimals: h.decimals } : h, info, market, rates, currency, this.now());
-      if (v.ok) valued.push({ row: this.row(h, info, market, v, currency, usdToFiat(v.priceUsd, currency, rates, this.now())), fiat: v.fiat });
+      if (v.ok) valued.push({ row: this.row(h, info, market, v, currency, this.priceFiat(v.priceUsd, currency, rates)), fiat: v.fiat });
     }
 
     valued.sort((a, b) =>
@@ -480,7 +489,7 @@ export class PortfolioService {
     if (!v.ok) {
       return { ...common, outcome: "valuation_unavailable", frozenText, reasons: [{ code: v.reason.toUpperCase(), message: "No reliable value is available for this token right now." }] };
     }
-    return { ...common, outcome: "held", selectable: true, inPortfolio: true, frozenText, token: this.row(holding, info, market, v, currency, usdToFiat(v.priceUsd, currency, rates!, this.now())) };
+    return { ...common, outcome: "held", selectable: true, inPortfolio: true, frozenText, token: this.row(holding, info, market, v, currency, this.priceFiat(v.priceUsd, currency, rates!)) };
   }
 
   /**
