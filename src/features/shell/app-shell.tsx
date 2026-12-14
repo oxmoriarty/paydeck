@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { copyText } from "@/features/account/copy-text";
 import { LogoutButton } from "@/features/auth/logout-button";
-import { initials, isActive, isTabActive, shortAddress, sidebarItems, TAB_ITEMS } from "./nav";
+import { initials, isActive, isTabActive, pageTitle, shortAddress, sidebarItems, TAB_ITEMS } from "./nav";
 import { NavIcon } from "./nav-icon";
 import { useLocalFlag } from "./use-local-flag";
 
@@ -51,7 +51,6 @@ export function AppShell({ username, address, merchant, deposit, children }: { u
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useLocalFlag(SIDEBAR_COLLAPSED_KEY);
   const items = sidebarItems({ merchant, deposit });
-  const isHome = pathname === "/app";
 
   return (
     <div className="min-h-dvh md:flex">
@@ -99,7 +98,7 @@ export function AppShell({ username, address, merchant, deposit, children }: { u
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="hidden h-16 items-center justify-between gap-4 px-8 md:flex">
-          <p className="text-xl font-semibold">{isHome ? "Home" : ""}</p>
+          <p className="text-xl font-semibold">{pageTitle(pathname)}</p>
           <div className="flex items-center rounded-full border border-border bg-surface pl-1 pr-1">
             <Link href="/app/settings" aria-label={`Account settings for @${username}`} className={`flex min-h-11 items-center gap-2 rounded-full pl-1 pr-2 ${FOCUS}`}>
               <Avatar username={username} />

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Tokens page redesign (branch redesign-tokens-page)
+- `/app/tokens` is now a summary card (TOTAL VALUE, amount, value weighted 24 hour change, Pay and Receive pills from 768px, Deposit only where Home shows it) above a card with a "Search your tokens" field and a table (desktop) or list (phones). Phones get a back arrow header with "Tokens". The desktop top bar shows the title "Tokens" and the account chip (`pageTitle` in `src/features/shell/nav.ts`). Home is unchanged.
+- 24 hour change per token from CoinGecko only: `include_24hr_price_change=true` on the existing `token_price` batch call, field `data.attributes.h24_price_change_percentage`. No extra call. `/api/tokens` rows gain optional `change24hPct` and `priceText`. The total change is shown only when every listed token has one. Nothing is estimated.
+- The search filters the list by name or symbol as you type. When nothing matches (2 or more characters, or a mint), "Other tokens" shows the existing CoinGecko search results as inactive rows. The old "Pay with" selector layout on this page is gone. The token selector in the Pay modal is unchanged.
+- No payment, wallet, security or database change. Not checked in a browser or against live CoinGecko.
+
 ## Unreleased - Home layout and one way Merchant upgrade (branch home-layout-upgrade)
 - Home is one full width column (`max-w-6xl`): balance card, Tokens card, Merchant Invoices and Sales links, then Recent activity (last 4, newest first, same empty state) at the bottom. The right hand Recent activity column is gone.
 - Removed the "Accept invoices" card from Home for every account.

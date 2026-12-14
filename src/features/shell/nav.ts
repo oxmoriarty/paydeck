@@ -48,3 +48,10 @@ export function initials(username: string): string {
 export function shortAddress(address: string): string {
   return address.length > 10 ? `${address.slice(0, 4)}...${address.slice(-4)}` : address;
 }
+
+/** The title in the desktop top bar. Pages without one leave it empty (they show their own heading). */
+export function pageTitle(pathname: string): string {
+  if (pathname === "/app") return "Home";
+  if (pathname === "/app/tokens") return "Tokens";
+  return "";
+}

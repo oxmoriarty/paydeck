@@ -3,6 +3,7 @@ import { evaluateEligibility, type EligibilityInput, type RouteCheck } from "./e
 import { FxUnavailableError, usdRatesFrom, type UsdRates } from "./fx";
 import { TtlCache, USABLE_MAX_MS, FRESH_MAX_MS } from "./freshness";
 import { safeTokenImageUrl } from "./token-image";
+import { parseChangePct } from "./change";
 import { parseDecimal } from "./decimal";
 import { buildSnapshot, SOLANA_NETWORK, type MarketSnapshot } from "./snapshot";
 import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAccountInfo } from "../solana/mint-policy";
@@ -76,7 +77,7 @@ export class MarketService {
     const unique = [...new Set(mints)];
     const { tokenPrices, tokensMulti } = this.deps.client;
     if (!tokenPrices || !tokensMulti) throw new Error("batch_pricing_not_configured");
-    const prices = new Map<string, { price: string; reserve: string | null }>();
+    const prices = new Map<string, { price: string; reserve: string | null; change: string | null }>();
     // A request CoinGecko refuses (400, 404, 422, or a body that does not parse) is split so one bad or
     // unknown address only loses itself. A single refused address is simply unknown. Any other failure
     // (outage, rate limit, auth, plan) covers the whole chunk and marks it failed.
@@ -84,7 +85,7 @@ export class MarketService {
     const priceChunk = async (chunk: string[]): Promise<void> => {
       try {
         const res = await tokenPrices.call(this.deps.client, chunk);
-        for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null });
+        for (const m of chunk) if (m in res.prices) prices.set(m, { price: res.prices[m], reserve: res.reserves[m] ?? null, change: res.changes?.[m] ?? null });
       } catch (e) {
         if (!(e instanceof CoinGeckoError)) throw e;
         if (!refused(e)) {
@@ -136,6 +137,7 @@ export class MarketService {
         decimals: t?.decimals ?? null,
         imageUrl: safeTokenImageUrl(t?.image_url),
         priceUsd: price,
+        change24hPct: parseChangePct(p?.change),
         poolAddress: null,
         liquidityUsd: reserve,
         volume24hUsd: null,

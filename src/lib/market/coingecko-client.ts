@@ -110,12 +110,14 @@ const stringMap = z
   .nullish()
   .transform((m) => Object.fromEntries(Object.entries(m ?? {}).filter((e): e is [string, string] => typeof e[1] === "string")));
 const simplePriceSchema = z.object({
-  data: z.object({ attributes: z.object({ token_prices: stringMap, total_reserve_in_usd: stringMap }).nullish() }).nullish(),
+  data: z.object({ attributes: z.object({ token_prices: stringMap, total_reserve_in_usd: stringMap, h24_price_change_percentage: stringMap }).nullish() }).nullish(),
 });
 export interface TokenPrices {
   /** USD price keyed by mint. Addresses CoinGecko does not know are absent. */
   prices: Record<string, string>;
   reserves: Record<string, string>;
+  /** 24 hour price change in percent (signed decimal text) keyed by mint. Absent for mints CoinGecko sent no change for. */
+  changes?: Record<string, string>;
 }
 
 const tokensMultiSchema = z.object({
@@ -208,19 +210,21 @@ export class CoinGeckoClient {
 
   /**
    * GET /onchain/simple/networks/solana/token_price/{addresses}: USD prices for up to PRICE_BATCH_MAX
-   * mints in one call. One credit-counted request per call regardless of address count is NOT verified.
+   * mints in one call, with the 24 hour price change (include_24hr_price_change, response field
+   * h24_price_change_percentage) in the same call. One credit-counted request per call regardless of address count is NOT verified.
    */
   async tokenPrices(mints: string[]): Promise<TokenPrices> {
     if (mints.length === 0) return { prices: {}, reserves: {} };
     if (mints.length > PRICE_BATCH_MAX) throw new RangeError("batch_too_large");
     const res = await this.get(
       `/onchain/simple/networks/solana/token_price/${mints.map(encodeURIComponent).join(",")}`,
-      { include_total_reserve_in_usd: "true" },
+      { include_total_reserve_in_usd: "true", include_24hr_price_change: "true" },
       simplePriceSchema,
       "/onchain/simple/networks/solana/token_price/{addresses}",
       mints.length,
     );
-    return { prices: res.data?.attributes?.token_prices ?? {}, reserves: res.data?.attributes?.total_reserve_in_usd ?? {} };
+    const attrs = res.data?.attributes;
+    return { prices: attrs?.token_prices ?? {}, reserves: attrs?.total_reserve_in_usd ?? {}, changes: attrs?.h24_price_change_percentage ?? {} };
   }
 
   /** GET /onchain/networks/solana/tokens/multi/{addresses}: identity for up to TOKENS_MULTI_BATCH_MAX mints. */

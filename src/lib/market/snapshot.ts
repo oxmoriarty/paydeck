@@ -15,6 +15,8 @@ export interface MarketSnapshot {
   /** CoinGecko logo URL, only when it passes safeTokenImageUrl. */
   imageUrl: string | null;
   priceUsd: Decimal | null;
+  /** CoinGecko 24 hour price change in percent (signed). Absent or null when CoinGecko sent none. */
+  change24hPct?: number | null;
   poolAddress: string | null;
   liquidityUsd: Decimal | null;
   volume24hUsd: Decimal | null;

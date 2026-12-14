@@ -20,6 +20,10 @@ export type Row = {
   /** The value in the account's currency as a plain decimal string (the API sends it with every row). */
   fiatValue?: string;
   priceUsd: string;
+  /** One token's price in the account's currency, as text. */
+  priceText?: string;
+  /** CoinGecko 24 hour price change in percent. Absent when CoinGecko sent none. */
+  change24hPct?: number;
   unsupported: Reason[];
 };
 export type Portfolio = { tokens: Row[]; truncated: boolean; partial: boolean };

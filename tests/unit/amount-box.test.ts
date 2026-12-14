@@ -155,9 +155,9 @@ describe("Amount box source (no DOM environment)", () => {
     expect(guest).not.toContain("TokenModal");
     expect(guest).not.toContain("TokenSelector");
   });
-  it("the /app/tokens page keeps the plain list layout", () => {
+  it("the /app/tokens page is the redesigned list, not the modal", () => {
     const page = read("src/app/app/tokens/page.tsx");
-    expect(page).toContain("<TokenSelector currency=");
+    expect(page).toContain("<TokenList currency=");
     expect(page).not.toContain("TokenModal");
   });
 });
