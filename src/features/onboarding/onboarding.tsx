@@ -9,6 +9,14 @@ import { OnboardingStepper } from "@/components/onboarding-stepper";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { LoginWallets } from "@/features/auth/login-wallets";
 import { loginUrlFor } from "@/lib/auth/return-to";
+import {
+  forgetSignupEmail,
+  NOT_VERIFIED_MESSAGE,
+  recallSignupEmail,
+  rememberSignupEmail,
+  signInAfterVerify,
+  VERIFY_SIGNIN_FAILED_MESSAGE,
+} from "@/lib/auth/verify-signin";
 import { browserClient } from "@/lib/supabase/browser";
 import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { waitForEmbeddedApi } from "@/features/embedded/bridge";
@@ -43,8 +51,22 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
   const router = useRouter();
   const [step, setStep] = useState(initialStage === "account" ? 0 : initialStage === "verify_email" ? 1 : initialStage === "profile" ? 2 : 4);
   const [pendingEmail, setPendingEmail] = useState(email ?? "");
+  // The password typed at sign up stays in this tab's memory only. It is never stored or logged.
+  const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [accountType, setAccountType] = useState<AccountType | null>(null);
+
+  // After a reload on the device that started sign up, come back to the verify step (the email only, never the password).
+  useEffect(() => {
+    if (initialStage !== "account") return;
+    const saved = recallSignupEmail(sessionStorage_());
+    if (!saved) return;
+    const t = setTimeout(() => {
+      setPendingEmail(saved);
+      setStep(1);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [initialStage]);
 
   // The first step is the plain sign up page with no stepper. Steps 1 to 4 share one card (bottom sheet on phones) with the stepper above it.
   if (step === 0) {
@@ -52,8 +74,10 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
       <AuthShell>
         <AccountStep
           returnTo={returnTo}
-          onDone={(e) => {
+          onDone={(e, p) => {
+            rememberSignupEmail(sessionStorage_(), e);
             setPendingEmail(e);
+            setPassword(p);
             setStep(1);
           }}
         />
@@ -63,7 +87,19 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
 
   return (
     <CardShell header={<OnboardingStepper current={step - 1} />} wide={step === 3}>
-      {step === 1 && <VerifyStep email={pendingEmail} onRefresh={() => router.refresh()} returnTo={returnTo} />}
+      {step === 1 && (
+        <VerifyStep
+          email={pendingEmail}
+          password={password}
+          onVerified={() => {
+            setPassword("");
+            forgetSignupEmail(sessionStorage_());
+            // The server page recomputes the stage from the new session (key below), so the right step opens.
+            router.refresh();
+          }}
+          returnTo={returnTo}
+        />
+      )}
       {step === 2 && <UsernameStep value={username} onChange={setUsername} onNext={() => setStep(3)} />}
       {step === 3 && (
         <TypeStep username={username} selected={accountType} onSelect={setAccountType} onBack={() => setStep(2)} onDone={() => setStep(4)} />
@@ -73,7 +109,15 @@ export function Onboarding({ initialStage, email, returnTo = "/app" }: { initial
   );
 }
 
-function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; returnTo: string }) {
+function sessionStorage_(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function AccountStep({ onDone, returnTo }: { onDone: (email: string, password: string) => void; returnTo: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -91,7 +135,7 @@ function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; re
     });
     setLoading(false);
     if (err) return setError("We could not create the account. Check your details and try again.");
-    onDone(email);
+    onDone(email, password);
   }
 
   return (
@@ -118,7 +162,10 @@ function AccountStep({ onDone, returnTo }: { onDone: (email: string) => void; re
 const LINK = "inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-fg";
 const RESEND_WAIT_SECONDS = 60;
 
-function VerifyStep({ email, onRefresh, returnTo }: { email: string; onRefresh: () => void; returnTo: string }) {
+function VerifyStep({ email, password, onVerified, returnTo }: { email: string; password: string; onVerified: () => void; returnTo: string }) {
+  const [typedEmail, setTypedEmail] = useState(email);
+  const [typedPassword, setTypedPassword] = useState("");
+  const [checking, setChecking] = useState(false);
   const [wait, setWait] = useState(0);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -128,6 +175,26 @@ function VerifyStep({ email, onRefresh, returnTo }: { email: string; onRefresh: 
     const t = setTimeout(() => setWait((w) => w - 1), 1000);
     return () => clearTimeout(t);
   }, [wait]);
+
+  // With the password still in memory one tap signs in (Supabase refuses an unconfirmed address). Without it (after a reload) the person types it.
+  async function check(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (checking) return;
+    const useEmail = password ? email : typedEmail;
+    const usePassword = password || typedPassword;
+    if (!useEmail || !usePassword) return setNote({ tone: "error", text: VERIFY_SIGNIN_FAILED_MESSAGE });
+    setChecking(true);
+    setNote(null);
+    try {
+      const result = await signInAfterVerify(browserClient().auth, useEmail, usePassword);
+      if (result === "ok") return onVerified();
+      setNote({ tone: "error", text: result === "not_verified" ? NOT_VERIFIED_MESSAGE : VERIFY_SIGNIN_FAILED_MESSAGE });
+    } catch {
+      setNote({ tone: "error", text: "Could not check. Try again." });
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function resend() {
     if (!email || sending || wait > 0) return;
@@ -157,9 +224,19 @@ function VerifyStep({ email, onRefresh, returnTo }: { email: string; onRefresh: 
           "We sent you a link."
         )}
       </p>
-      <Button onClick={onRefresh} className={`${AUTH_CONTROL} w-full`}>
-        I&apos;ve verified
-      </Button>
+      {password ? (
+        <Button onClick={() => void check()} loading={checking} className={`${AUTH_CONTROL} w-full`}>
+          I&apos;ve verified
+        </Button>
+      ) : (
+        <form onSubmit={check} className="flex w-full flex-col gap-3 text-left" noValidate>
+          <AuthField id="verify-email" label="Email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={typedEmail} onChange={(e) => setTypedEmail(e.target.value)} />
+          <AuthField id="verify-password" label="Password" type="password" autoComplete="current-password" value={typedPassword} onChange={(e) => setTypedPassword(e.target.value)} />
+          <Button type="submit" loading={checking} className={`${AUTH_CONTROL} w-full`}>
+            Continue
+          </Button>
+        </form>
+      )}
       {note && (
         <p role={note.tone === "error" ? "alert" : "status"} className={`text-sm ${note.tone === "error" ? "text-danger" : "text-primary"}`}>
           {note.text}

@@ -2,7 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const verify = vi.fn();
 const exchange = vi.fn();
-vi.mock("@/lib/supabase/server", () => ({ sessionClient: async () => ({ auth: { verifyOtp: verify, exchangeCodeForSession: exchange } }) }));
+const stateless = vi.fn();
+const signOut = vi.fn();
+const sessionClient = vi.fn(async () => ({ auth: { verifyOtp: verify, exchangeCodeForSession: exchange } }));
+vi.mock("@/lib/supabase/server", () => ({
+  sessionClient: () => sessionClient(),
+  statelessClient: () => {
+    stateless();
+    return { auth: { verifyOtp: verify, signOut } };
+  },
+}));
 
 import { GET as confirm } from "@/app/auth/confirm/route";
 import { isAuthConfirmPath } from "@/lib/auth/confirm";
@@ -14,6 +23,10 @@ describe("/auth/confirm", () => {
   beforeEach(() => {
     verify.mockReset();
     exchange.mockReset();
+    stateless.mockReset();
+    signOut.mockReset();
+    signOut.mockResolvedValue({ error: null });
+    sessionClient.mockClear();
   });
   const call = async (q: string) => (await confirm(new Request(`https://app.example/auth/confirm?${q}`) as never)).headers.get("location");
 
@@ -24,17 +37,29 @@ describe("/auth/confirm", () => {
     expect(exchange).not.toHaveBeenCalled();
   });
 
-  it("signup and email confirmation continue through /signup with a validated next", async () => {
+  it("signup and email confirmation show the verified page and never start a session in this browser", async () => {
     verify.mockResolvedValue({ error: null });
-    expect(await call(`token_hash=${HASH}&type=email`)).toBe("https://app.example/signup");
-    expect(await call(`token_hash=${HASH}&type=signup&next=${encodeURIComponent(`/i/${INV}`)}`)).toBe(`https://app.example/signup?next=%2Fi%2F${INV}`);
+    for (const type of ["email", "signup"]) {
+      expect(await call(`token_hash=${HASH}&type=${type}&next=${encodeURIComponent(`/i/${INV}`)}`)).toBe("https://app.example/auth/verified");
+    }
+    expect(verify).toHaveBeenCalledWith({ token_hash: HASH, type: "email" });
+    // A cookie free client is used, so no session cookie can be set, and the session it created is revoked.
+    expect(sessionClient).not.toHaveBeenCalled();
+    expect(stateless).toHaveBeenCalledTimes(2);
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
-  it("never follows an unsafe next", async () => {
+  it("a reused or expired signup link shows the already used result, without claiming the email is verified", async () => {
+    verify.mockResolvedValue({ error: { name: "AuthApiError", message: "Email link is invalid or has expired" } });
+    expect(await call(`token_hash=${HASH}&type=email`)).toBe("https://app.example/auth/verified?result=used");
+    expect(signOut).not.toHaveBeenCalled();
+    verify.mockRejectedValue(new Error("boom"));
+    expect(await call(`token_hash=${HASH}&type=email`)).toBe("https://app.example/login?error=link");
+  });
+
+  it("an unsafe next never matters for signup links", async () => {
     verify.mockResolvedValue({ error: null });
-    for (const n of ["https://evil.example", "//evil.example", "/\\evil", "/admin", "/login", "javascript:alert(1)"]) {
-      expect(await call(`token_hash=${HASH}&type=email&next=${encodeURIComponent(n)}`)).toBe("https://app.example/signup");
-    }
+    expect(await call(`token_hash=${HASH}&type=email&next=${encodeURIComponent("https://evil.example")}`)).toBe("https://app.example/auth/verified");
   });
 
   it("rejects an unknown type, a missing or malformed token without calling Supabase", async () => {
@@ -43,6 +68,8 @@ describe("/auth/confirm", () => {
     }
     expect(verify).not.toHaveBeenCalled();
     expect(exchange).not.toHaveBeenCalled();
+    expect(stateless).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("an expired or used link goes to /login?error=link, also when verifyOtp throws", async () => {

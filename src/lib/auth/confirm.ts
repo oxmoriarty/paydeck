@@ -38,3 +38,10 @@ export function confirmDestination(type: ConfirmType | "code", next: string | nu
   const dest = parseReturnTo(next);
   return dest ? signupUrlFor(dest) : "/signup";
 }
+
+/** Email confirmation links. They verify the address only and never sign this browser in. */
+export function isVerifyOnlyType(type: ConfirmType): boolean {
+  return type === "signup" || type === "email";
+}
+
+export const VERIFIED_PATH = "/auth/verified";

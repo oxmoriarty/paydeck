@@ -47,7 +47,8 @@ export function LoginForm({ linkError, browserError, returnTo = "/app" }: { link
       }
       // A new session starts clean: no order, quote or unsigned transaction from before login is kept.
       browserFlowStore()?.clearAll();
-      router.replace(returnTo);
+      // /signup resumes an unfinished account at its step, and sends a finished one on to the destination.
+      router.replace(signupUrlFor(returnTo));
       router.refresh();
     } finally {
       setLoading(false);
@@ -73,7 +74,8 @@ export function LoginForm({ linkError, browserError, returnTo = "/app" }: { link
       saveRememberedWallet(browserStorage(), { standardName: wallet.name, address });
       // A new session starts clean: no order, quote or unsigned transaction from before login is kept.
       browserFlowStore()?.clearAll();
-      router.replace(returnTo);
+      // /signup resumes an unfinished account at its step, and sends a finished one on to the destination.
+      router.replace(signupUrlFor(returnTo));
       router.refresh();
     } catch {
       setError("Wallet sign in was cancelled or failed.");

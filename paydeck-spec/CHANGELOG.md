@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Verify email across devices and resume onboarding (branch fix-verify-cross-device)
+- Opening the confirmation link on any device now only verifies the email and shows `/auth/verified` ("Email verified", "Go back to Paydeck and tap I've verified.", "Continue here" link to /login). `/auth/confirm` uses a cookie free Supabase client for `signup` and `email` types and revokes the session it creates, so the opening browser is not signed in. Recovery links are unchanged.
+- A reused or expired confirmation link shows "This link was already used. If you've verified, go back to Paydeck and tap I've verified, or log in." instead of the login page error. It does not claim the email is verified, so nothing is revealed about any account.
+- "I've verified" signs in with the email and the password held in memory since sign up (never stored). "Not verified yet. Open the link in your email first." when Supabase says the email is not confirmed. After a reload the card shows email and password fields and "Continue". The email alone is kept in `sessionStorage`.
+- Every login now goes through `/signup?next=`, which opens the step the account stopped at or forwards to the destination. `/login` for a signed in visitor does the same, and `/app` and `/app/tokens` use `requireAccount` so unfinished accounts are redirected server side.
+- Not verified with a real mailbox and two devices.
+
 ## Unreleased - Redesigned onboarding steps (branch redesign-onboarding-steps)
 - Sign up steps 1 to 4 now use the card and bottom sheet frame with a new four-step `OnboardingStepper` (Verify Email, Choose a Username, Account type, Connect wallet) above it. The sign up step has no stepper.
 - Verify email: envelope tile, "Check your email", "We sent a link to <email>.", "I've verified", "Resend mail" (new, uses Supabase `auth.resend` with a 60 second wait) and "Cancel" (existing logout). Removed "You cannot connect a wallet until your email is verified.", "Open it to confirm your address." and "Log in instead".

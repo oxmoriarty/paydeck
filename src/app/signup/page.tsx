@@ -18,6 +18,6 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
     stage = state.stage;
   }
   return (
-    <Onboarding initialStage={stage} email={user?.email ?? undefined} returnTo={returnTo} />
+    <Onboarding key={stage} initialStage={stage} email={user?.email ?? undefined} returnTo={returnTo} />
   );
 }

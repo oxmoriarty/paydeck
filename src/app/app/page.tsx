@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Card, PageShell } from "@/components/ui";
 import { UpgradeForm } from "@/features/account/upgrade-form";
 import { LogoutButton } from "@/features/auth/logout-button";
@@ -14,17 +13,13 @@ import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { usdRatesOrNull } from "@/server/market/rates";
-import { onboardingState } from "@/server/services/onboarding";
-import { currentUser } from "@/server/services/session";
+import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Home" };
 export const dynamic = "force-dynamic";
 
 export default async function AppHome() {
-  const user = await currentUser();
-  if (!user) redirect("/login");
-  const state = await onboardingState(user);
-  if (state.stage !== "complete") redirect("/signup");
+  const { user, state } = await requireAccount();
   const [currency, activity, rates] = await Promise.all([preferredCurrency(user.id), invoiceStore().activity(user.id, 100), usdRatesOrNull()]);
   const received = sumUsdcOutputs(
     activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => ({ ...a, amount: a.received_usdc_base_units })),
