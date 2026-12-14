@@ -121,7 +121,7 @@ Avoid redundant navigation and excessive dashboard cards.
 
 ### Receive
 - Permanent username receive QR.
-- Copy username and share link.
+- Receive page (`/app/receive`): below 768px a back arrow to Home and a centered "Receive" (bottom tab bar stays); from 768px the top bar shows "Receive" and the content sits in one centered card about 420px wide. Content: a white rounded QR card (240px image) with a small rounded Paydeck mark badge in the center (44px, under 20 percent of the QR width; the QR uses error correction level H so it still scans), "@username", the muted line "Scan to pay me on Paydeck.", a rounded pill with the link without the protocol (shortened if long) and a "Copy link" icon button (shows a check and "Link copied", or the manual copy message), a primary "Share" button (navigator.share with the title "Pay @username on Paydeck" and the link, otherwise copies the link), and a small "Download QR" text link that saves paydeck-<username>.png. The QR holds only the `/u/<username>` link. Not checked in a browser and the QR was not scanned.
 - Never expose raw wallet address as the primary identity.
 
 ### Merchant dashboard

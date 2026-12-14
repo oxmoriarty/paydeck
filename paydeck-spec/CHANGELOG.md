@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Receive page redesign
+
+- `/app/receive` is redesigned: QR card with a center Paydeck badge (QR now error correction level H, still the `/u/<username>` link only), "@username", one short line, a link pill with a copy button, a Share button (Web Share API, copy fallback) and a Download QR link. The long paragraph is removed. Phones get a back arrow header, desktop gets the title "Receive" in the top bar and a centered card. `qrDataUrl` takes an optional error correction level (default M, unchanged for invoices). No payment, auth or API change.
+
 ## Unreleased - Settings page redesign (branch redesign-settings)
 - `/app/settings` is one page with three cards: Account (Username, Email, Account type with "Switch to Merchant" for personal accounts), Preferences (Currency, Recipient gets as selects) and Wallet (Linked wallet with copy, Change wallet). Phones get a back arrow header and a Log out row. The desktop top bar shows "Settings".
 - The two always visible wallet lists (replace and lost wallet recovery) are replaced by one Change wallet button. Its dialog (bottom sheet on phones) asks "Do you still have your current wallet?": "Yes, I have it" runs the existing replace, "No, I lost it" runs the existing recovery. A pending recovery shows "Wallet change pending. Completes on <date>." with Cancel instead. Complete is shown once the wait is over.

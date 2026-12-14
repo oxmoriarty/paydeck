@@ -9,11 +9,11 @@ import { isValidSolanaAddress } from "@/lib/solana/siws";
  * the link, so a code this app generates is always one the scanner accepts. There is no payment
  * request QR.
  */
-export async function qrDataUrl(url: string): Promise<string> {
+export async function qrDataUrl(url: string, opts: { errorCorrectionLevel?: "M" | "H" } = {}): Promise<string> {
   if (!/^https?:\/\//.test(url)) throw new Error("qr_requires_app_url");
   const parsed = parseQrPayload(url, { allowedOrigins: [new URL(url).origin] });
   if (!parsed.ok) throw new Error("qr_requires_paydeck_destination");
-  return QRCode.toDataURL(url, { errorCorrectionLevel: "M", margin: 2, width: 320, color: { dark: "#0b0b0c", light: "#ffffff" } });
+  return QRCode.toDataURL(url, { errorCorrectionLevel: opts.errorCorrectionLevel ?? "M", margin: 2, width: 320, color: { dark: "#0b0b0c", light: "#ffffff" } });
 }
 
 export function appUrl(path: string): string {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Card, PageShell } from "@/components/ui";
-import { CopyLink } from "@/features/account/copy-link";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { ReceiveCard } from "@/features/account/receive-card";
 import { appUrl, qrDataUrl } from "@/server/qr";
 import { requireAccount } from "@/server/services/page-auth";
 
@@ -9,17 +10,23 @@ export const dynamic = "force-dynamic";
 
 export default async function ReceivePage() {
   const { state } = await requireAccount();
+  // The QR holds only the permanent username link, never the wallet address. Level H keeps it scannable under the center badge.
   const link = appUrl(`/u/${state.username}`);
-  const qr = await qrDataUrl(link);
+  const qr = await qrDataUrl(link, { errorCorrectionLevel: "H" });
   return (
-    <PageShell>
-      <Card className="space-y-4">
-        <h1 className="text-2xl font-semibold">Receive</h1>
-        <p className="text-sm text-muted">Your permanent QR and link open a payment screen for @{state.username}. They never contain your wallet address. Payers send any eligible token and you receive USDC.</p>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={qr} alt={`QR code that opens a payment page for @${state.username}`} width={240} height={240} className="rounded-lg bg-white" />
-        <CopyLink value={link} />
-      </Card>
-    </PageShell>
+    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4 pb-8 md:px-8 md:py-8">
+      <div className="flex items-center md:hidden">
+        <Link
+          href="/app"
+          aria-label="Back to Home"
+          className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <ArrowLeft className="size-5" aria-hidden />
+        </Link>
+        <h1 className="flex-1 text-center text-base font-semibold">Receive</h1>
+        <span className="size-11" aria-hidden />
+      </div>
+      <ReceiveCard username={state.username} link={link} qr={qr} />
+    </main>
   );
 }
