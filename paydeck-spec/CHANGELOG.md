@@ -213,6 +213,10 @@
 - Export key now has a Reveal step. The key is not requested or in the page until Reveal is tapped. It is removed on Hide, when the tab is hidden, on navigation or unmount, and after 30 seconds (was 60). Right before the export, a user with the Paydeck passkey check on confirms with the passkey (`POST /api/passkey/confirm`, no side effect, single use, reuses the `enable` challenge purpose so no migration change). Openfort's own verification still runs inside the export.
 - Openfort's built in Export key screen was checked and not used (D-42).
 
+## 2027-01-12 - Dependabot configuration (branch add-dependabot)
+- Added `.github/dependabot.yml`: weekly checks for npm and github-actions at `/`, minor and patch npm updates grouped into one pull request, major updates separate, limit of 5 open pull requests per ecosystem entry. No auto-merge, no workflow changes, no application code changes.
+- `DEPLOYMENT.md` explains that Dependabot only opens pull requests, and that the owner must turn on "Dependabot alerts" and "Dependabot security updates" in Settings > Code security.
+
 ## 2027-01-11 - Openfort embedded wallets and Paydeck passkey check (branch openfort-wallets)
 - Optional embedded wallets from Openfort (`@openfort/react` 2.2.0), logged in through Supabase third party auth. Onboarding: Create a wallet, OR, Connect my wallet. Passkey recovery by default, password fallback. Privy was evaluated and set aside (needs the Scale plan for its own login). The `embedded-wallets` branch stays unmerged.
 - Sign-only signing in every payment flow. New `POST /api/refunds/[reference]/submit-signed` for embedded merchants (server submit).
