@@ -15,3 +15,9 @@ supabase/.branches/
 
 # local throwaway PostgreSQL for npm run pg:test
 .pg-test/
+
+# internal agent task state
+.agents/
+
+# local verification logs
+.verify-logs/
