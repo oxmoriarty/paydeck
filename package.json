@@ -50,5 +50,10 @@
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
+  },
+  "license": "MIT",
+  "description": "Paydeck: non custodial payments on Solana. The payer pays with an eligible token and the recipient receives USDC.",
+  "engines": {
+    "node": ">=20.9.0"
   }
 }
