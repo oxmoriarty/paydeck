@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { initials, isActive, isTabActive, shortAddress, sidebarItems, TAB_ITEMS } from "@/features/shell/nav";
 import { portfolioTotal } from "@/features/home/total";
+import { usdcTwoDecimals } from "@/lib/format/usdc";
 
 const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "utf8");
 const labels = (o: { merchant: boolean; deposit: boolean }) => sidebarItems(o).map((i) => i.label);
@@ -116,6 +117,19 @@ describe("account home source", () => {
     expect(home.indexOf('aria-label="Recent activity"')).toBeGreaterThan(home.indexOf('aria-label="Merchant"'));
     expect(home).toContain("RECENT = 4");
     expect(home.trimEnd().endsWith("</section>\n    </PageContainer>\n  );\n}")).toBe(true);
+  });
+  it("renders the merchant cards between the balance card and the Tokens card", () => {
+    expect(home.indexOf('aria-label="Merchant"')).toBeGreaterThan(home.indexOf("<HomeTop"));
+    expect(home.indexOf('aria-label="Merchant"')).toBeLessThan(home.indexOf("</HomeTop>"));
+    expect(home).not.toContain("</HomeTop>\n      {merchant");
+    expect(top).toContain("{children}");
+    expect(top.indexOf("{children}")).toBeGreaterThan(top.indexOf("ScanTrigger"));
+    expect(top.indexOf("{children}")).toBeLessThan(top.indexOf('aria-label="Tokens"'));
+  });
+  it("shows Received with two decimals and no estimate", () => {
+    expect(home).toContain("usdcTwoDecimals(received)");
+    expect(home).not.toMatch(/estimate|about \$\{/);
+    expect(usdcTwoDecimals("2275200")).toBe("2.28 USDC");
   });
   it("lists the top five tokens", () => {
     expect(top).toContain("TOP_TOKENS = 5");

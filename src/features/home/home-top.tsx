@@ -79,14 +79,17 @@ export function HomeTop({
   merchant,
   deposit,
   receivedText,
+  children,
 }: {
   currency: Currency;
   username: string;
   address: string;
   merchant: boolean;
   deposit: boolean;
-  /** Server computed line, for example "Received 12.00 USDC (about $12.00, estimate)". */
+  /** Server computed line, for example "Received 12.00 USDC". */
   receivedText: string;
+  /** Rendered between the balance card and the Tokens card (the merchant link cards). */
+  children?: ReactNode;
 }) {
   const portfolio = usePortfolio(currency);
   const [hidden, setHidden] = useLocalFlag(BALANCE_HIDDEN_KEY);
@@ -166,6 +169,8 @@ export function HomeTop({
           ),
         )}
       </div>
+
+      {children}
 
       <section aria-label="Tokens" className="rounded-2xl border border-border bg-surface p-5">
         <Link href="/app/tokens" className={`inline-flex min-h-11 items-center gap-1 rounded-lg text-lg font-semibold ${FOCUS}`}>

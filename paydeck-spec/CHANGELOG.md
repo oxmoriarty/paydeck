@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Home: merchant cards above Tokens, simpler Received line
+
+- For merchant accounts, the Invoices and Sales cards now sit between the balance card (with its action buttons) and the Tokens card, on desktop and phones. Order: balance, Invoices and Sales, Tokens, Recent activity. `HomeTop` takes them as `children`, rendered just before the Tokens card. Personal accounts are unchanged.
+- The muted line under the balance now reads "Received 2.28 USDC": two decimals, nearest cent, half up (`usdcTwoDecimals`, the same rule as the Sales Received card). The "(about ..., estimate)" part is gone. It is still hidden by the balance eye toggle.
+- Tests in `tests/unit/app-shell.test.ts`. No change to data or other pages. Not checked in a browser.
+
 ## Unreleased - One content width on every signed in page
 
 - New `PageContainer` (`src/components/page-container.tsx`, class `mx-auto w-full max-w-6xl px-4 py-4 md:px-8 md:pb-8`) is the single content width. Home, Pay, Receive, Activity, Invoices, Invoice detail, Sales, Tokens, Settings, Deposit and Transaction details (`/receipt/<reference>`) use it, so on desktop they all match the Home cards. Invoices, Invoice detail, Pay and Deposit moved off the narrow `PageShell`; Receive and Settings dropped `max-w-3xl`; Transaction details dropped `max-w-[480px]`.

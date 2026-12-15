@@ -6,7 +6,7 @@ import { HomeTop } from "@/features/home/home-top";
 import { usdcToPreferred } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
 import { isUsdcOutput, receivedAmountText, sumUsdcOutputs } from "@/lib/format/received-amount";
-import { usdc } from "@/lib/format/usdc";
+import { usdc, usdcTwoDecimals } from "@/lib/format/usdc";
 import { preferredCurrency } from "@/server/account";
 import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { invoiceStore } from "@/server/invoices";
@@ -32,7 +32,6 @@ export default async function AppHome() {
   );
   // The Deposit action shows only for a Paydeck wallet while embedded wallets are enabled.
   const showDeposit = embeddedWalletsConfig().enabled && (await walletKindFor(user.id)) === "embedded";
-  const receivedValue = usdcToPreferred(received, currency, rates, now);
   const merchant = state.accountType === "merchant";
   const recent = activity.slice(0, RECENT);
 
@@ -45,27 +44,28 @@ export default async function AppHome() {
         address={state.walletAddress}
         merchant={merchant}
         deposit={showDeposit}
-        receivedText={`Received ${usdc(received)}${receivedValue ? ` (about ${receivedValue}, estimate)` : ""}`}
-      />
-      {merchant && (
-        <nav aria-label="Merchant" className="grid grid-cols-2 gap-3">
-          {[
-            ["/app/invoices", "Invoices", FileText],
-            ["/app/sales", "Sales", Store],
-          ].map(([href, label, Icon]) => {
-            const I = Icon as typeof FileText;
-            return (
-              <Link key={href as string} href={href as string} className="flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
-                <span className="flex items-center gap-2">
-                  <I className="size-5 text-primary" aria-hidden strokeWidth={1.75} />
-                  {label as string}
-                </span>
-                <ChevronRight className="size-4 text-muted" aria-hidden />
-              </Link>
-            );
-          })}
-        </nav>
-      )}
+        receivedText={`Received ${usdcTwoDecimals(received) ?? usdc(received)}`}
+      >
+        {merchant && (
+          <nav aria-label="Merchant" className="grid grid-cols-2 gap-3">
+            {[
+              ["/app/invoices", "Invoices", FileText],
+              ["/app/sales", "Sales", Store],
+            ].map(([href, label, Icon]) => {
+              const I = Icon as typeof FileText;
+              return (
+                <Link key={href as string} href={href as string} className="flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
+                  <span className="flex items-center gap-2">
+                    <I className="size-5 text-primary" aria-hidden strokeWidth={1.75} />
+                    {label as string}
+                  </span>
+                  <ChevronRight className="size-4 text-muted" aria-hidden />
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </HomeTop>
 
       <section aria-label="Recent activity" className={SECTION}>
         <Link href="/app/activity" className="inline-flex min-h-11 items-center gap-1 rounded-lg text-lg font-semibold">
