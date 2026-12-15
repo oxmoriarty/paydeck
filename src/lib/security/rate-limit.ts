@@ -48,6 +48,8 @@ export const POLICIES = {
   /** Per invoice reference, across all addresses, so one invoice link cannot be used to hammer the chain RPC. */
   publicInvoiceOrderReference: { name: "public-invoice-order-reference", windowSeconds: 60, max: 30 },
   publicPaymentRead: { name: "public-payment-read", windowSeconds: 60, max: 60 },
+  /** Receipt image and PDF downloads, per signed in account or per client address for a guest. Rendering costs CPU. */
+  receiptFile: { name: "receipt-file", windowSeconds: 60, max: 20 },
   fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
   refundCreate: { name: "refund-create", windowSeconds: 60, max: 10 },
   refundVerify: { name: "refund-verify", windowSeconds: 60, max: 30 },

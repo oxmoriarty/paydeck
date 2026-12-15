@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Receipt redesign: transaction details, paper receipt, image and PDF
+
+- `/receipt/<reference>` is now "Transaction details": back arrow (to Activity when signed in, otherwise browser back or home) and a centered title, a dark hero card with a lime to cyan strip, a type pill (Payment, Invoice payment, Send as is), the main amount, the date and time in the viewer's time zone and a status pill (Successful, Pending, Failed, Expired, Needs review, Underpaid). A rows card shows only what applies: From, To, Paid with, Received, Invoice, Invoice number, Invoice amount, Extra received, Date, Reference and Transaction (copy buttons, middle truncation, Solscan link). Short notices for underpaid invoices and Send as is replace the old long text. A Refunds card appears only when refunds exist. Buttons: View receipt, and Refund (the unchanged RefundPanel in a bottom sheet on phones, a dialog on desktop) or View on Solscan.
+- New `/receipt/<reference>/view`: a paper receipt (lime and cyan strip, zigzag edge, wordmark, token and symbol, dashed rows) with Share as image and Share as PDF. Devices that can share files share them, others download `paydeck-receipt-<reference>.png` or `.pdf`.
+- New routes `/receipt/<reference>/image` (PNG, `next/og` ImageResponse) and `/receipt/<reference>/pdf` (PDF, `pdf-lib` embedding the PNG). They use the same access function as the page, are rate limited (new `receiptFile` policy, 20 per minute), and send `Cache-Control: private, no-store`. Inter (OFL) is bundled in `src/assets/fonts` for the naira, euro and dollar signs. Times in the files are UTC.
+- Added dependency `pdf-lib` 1.17.1. No network fee row: the fee is not part of the stored receipt data. No change to payments, refunds, verification, access rules or data. Not checked in a browser.
+
 ## Unreleased - Sales Received card in the preferred currency
 
 - On `/app/sales` the Received card now shows the received total in the account's preferred currency as the main value (symbol, comma grouping, exactly two decimals, for example "₦1,415.11" or "$12.40"), using the same CoinGecko rates as before. A muted second line shows the USDC amount with two decimals ("12.40 USDC"); "+N paid in other tokens" stays. The value never wraps (`whitespace-nowrap`, tabular numbers) and the font size steps down on narrow cards. If rates are missing or stale the main value is the USDC amount with two decimals and the second line says "Rates unavailable".
