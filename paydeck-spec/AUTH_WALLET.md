@@ -153,7 +153,7 @@ Two separate flows exist. Neither one costs a fee or touches funds. All challeng
 
 ### A. Normal replacement (two signatures)
 
-Entry point for A and B: the single "Change wallet" button under the linked wallet on Settings. Its dialog asks "Do you still have your current wallet?": "Yes, I have it" opens A, "No, I lost it" opens B. The flows, endpoints, signatures, waits and the return path `/app/settings` are unchanged; only where they appear moved. A pending recovery shows its status with Cancel in the same row. An embedded wallet skips the question and opens A.
+Entry point for A and B: the single "Change wallet" button under the linked wallet on Settings. Its dialog asks "Do you still have your current wallet?": "Yes, I have it" opens A, "No, I lost it" opens B. The flows, endpoints, signatures, waits and the return path `/app/settings` are unchanged; only where they appear moved. A pending recovery shows its status with Cancel in the same row.
 
 
 Needs a session with verified email, a sign in within the last 15 minutes, a signature from the CURRENT linked wallet and a separate signature from the NEW wallet.
@@ -210,16 +210,8 @@ A wallet replacement or recovery never changes the recipient of a payment that a
 ## Payment execute credentials
 `POST /api/payments/execute` needs a session or the guest proof, which is the `guestWallet` body field. With neither it returns `401` before any lookup. With credentials that do not match the payment it returns the uniform `404`.
 
-## Openfort embedded wallets (2027-01-11)
-- **Login:** no second login. `OpenfortProvider` gets `thirdPartyAuth = { provider: SUPABASE, getAccessToken }`. `getAccessToken` returns the current Supabase session `access_token` (read through `auth.getSession()` of the `@supabase/ssr` browser client) or null. Openfort `signOut` runs when the Supabase session ends and from the Log out button. `connectOnLogin` is false, so a wallet exists only after Create a wallet.
-- **Chain and cluster:** Solana (SVM). The cluster comes from `NEXT_PUBLIC_SOLANA_NETWORK` (devnet only for the exact value `devnet`, otherwise mainnet-beta).
-- **Recovery:** passkey by default (`RecoveryMethod.PASSKEY`). Password recovery is the fallback. It is used automatically only when the browser reports no PRF support (`PublicKeyCredential` missing, or `getClientCapabilities` says `extension:prf` false) or Openfort returns a PRF not supported error. Any other passkey failure shows the error and offers a button for a password, never automatically. Password minimum is 12 characters. Automatic recovery is not used because its root of trust is the auth token that Paydeck's server controls. The 48 hour Paydeck recovery stays for external wallets only.
-- **Binding:** `POST /api/wallet/embedded/link` with a SIWS signature (see API_CONTRACTS). One wallet per account, uniqueness unchanged.
-- **Replacement:** the existing flow, with `newWalletKind`. Funds must be moved out first. Replacement is not gated by the passkey check.
-- **Passkey check at Send:** optional, embedded wallets only, off by default. It is separate from Openfort's recovery passkey. See SECURITY.md and D-40.
-- Not verified with a real Openfort project (see TESTING.md).
-- **Export key:** Reveal step. Key is not requested until Reveal, is removed on Hide, tab switch, unmount and after 30 seconds, and a fresh Paydeck passkey confirmation (`POST /api/passkey/confirm`) runs first when the check is on. Openfort's own Export key screen was evaluated and not used (D-42).
-- **Passkey check reset:** lost passkey, email code to the registered email, request, 48 hour wait, completion turns the check off. Needs a fresh sign in. Cancel any time. Completed by the daily recovery sweep or on the next Settings read. See SECURITY.md and D-43.
+## Openfort embedded wallets (removed, D-50)
+Embedded wallets (Openfort), the Paydeck passkey check at Send, Export key and the passkey check email reset were removed. Every wallet is a connected wallet linked by a SIWS signature, with replacement (two signatures) and the 48 hour recovery as described above. `wallets.wallet_kind` stays in the schema, unused, and every wallet counts as external. The earlier text is in git history.
 
 ## Send opens the linked wallet app (fix-send-direct-wallet)
 - Device memory: `pd_last_wallet` in `localStorage` holds `{ walletId, address, accountId | null }`. Non secret, no expiry because it grants nothing: the wallet still approves every payment and the signer address must equal the verified wallet. A record matches only the same verified address and, when it has one, the same account id. It is saved after wallet sign in, link, replace and a verified deeplink sign in or payment, never for a guest.
@@ -275,12 +267,9 @@ Paydeck accepts these wallet changes on payments: read-only Lighthouse instructi
 | Trust Wallet | In-app browser | Message signing | Docs unreachable | Exact or off-chain wrapped exact text | No |
 | Trust Wallet | In-app browser | Refund | Docs unreachable | Needs `solana:signAndSendTransaction`, otherwise explained | No |
 | Trust Wallet | Deeplink | All flows | No Paydeck deeplink support | Not offered | n/a |
-| Paydeck wallet (Openfort) | Embedded | Pay, Send as is, Convert, Solana Pay | Sign only, Paydeck controls the signer, nothing added | Same comparison as external wallets, server submits | No |
-| Paydeck wallet (Openfort) | Embedded | Message signing | Openfort `signMessage` | Exact text only | No |
-| Paydeck wallet (Openfort) | Embedded | Refund | Sign only | Exact bytes of the server built refund | No |
 
 ## Wallet id sent with Jupiter orders (D-48)
-- Convert to USDC, authenticated invoice swaps and the deeplink return flow send the catalog id of the wallet that will sign (injected Wallet Standard wallet, remembered wallet for deeplinks, or `embedded`). The server uses it only to request Phantom orders without the JupiterZ router. It is untrusted, never used for authentication or any check, and an unknown value is ignored. Guest checkout (USDC direct transfer) sends none. With several injected wallets and none remembered, none is sent.
+- Convert to USDC, authenticated invoice swaps and the deeplink return flow send the catalog id of the wallet that will sign (injected Wallet Standard wallet, or remembered wallet for deeplinks). The server uses it only to request Phantom orders without the JupiterZ router. It is untrusted, never used for authentication or any check, and an unknown value is ignored. Guest checkout (USDC direct transfer) sends none. With several injected wallets and none remembered, none is sent.
 
 Update (D-49): Review detects the signing wallet from already authorized accounts (no popup), the remembered wallet, then the server's linked wallet name. See DECISIONS.md D-49.
 

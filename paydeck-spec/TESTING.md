@@ -327,3 +327,8 @@ Automated, doubles and PGlite only. Nothing was run against live Supabase, Jupit
 ## Passkey check email reset (branch passkey-reset-export)
 - `tests/unit/passkey-reset-view.test.ts` maps the reset state endpoint to the Settings view (hidden, idle, waiting, completed) and formats the completion time. Backend: reset library and routes, `tests/integration` (PGlite) and `tests/pg-concurrency` (real PostgreSQL) cover request, cancel, completion, supersede and the sweep.
 - **NOT verified:** the Settings control in a browser, real email delivery, the real wait. See MAINNET_ACCEPTANCE.md section R.
+
+## Embedded wallets and passkey check removed (D-50)
+- Deleted the tests that only covered removed code: `embedded-wallets`, `embedded-tx`, `key-reveal`, `openfort-no-ui`, the `passkey-*` unit tests, the `passkey-check`, `passkey-reset` and `refunds-embedded` integration tests, the WebAuthn fixture, and the `passkey` and `passkey-reset` pg concurrency tests. The unverified items listed in the Openfort, Export key and Passkey sections above no longer apply.
+- Updated: wallet-change (no `newKind` cases, the wallet stays external), app shell (no Deposit item), Home actions, route-wallet (no `embedded` id), Tokens page, Settings page, onboarding wallet step (asserts no Create a wallet), env boundary (no `NEXT_PUBLIC_OPENFORT_*`), recovery sweep and guest invoice mocks. The `wallets` pg test keeps the SQL checks for `wallet_kind` and `replace_wallet_with_kind`, because the migration stays.
+- Result: see CHANGELOG.md for the typecheck, lint, test, build, pg:test and `npm audit --omit=dev` results of this change.

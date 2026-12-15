@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Remove Openfort, Paydeck wallets and the passkey check (D-50)
+
+- Openfort embedded wallets and the Paydeck passkey check are removed from the app. Openfort live mode requires payment, it was off in production and nobody has a Paydeck wallet. Wallets are connected wallets only.
+- Removed: `@openfort/react` and the packages added for it, the `ws` override, the Create a wallet and Connect my wallet choice in onboarding, the Deposit page and its nav, Home and Tokens entries, Export key and the embedded panel in Settings, embedded branches in checkout, refunds and wallet replace, `/api/wallet/embedded/*`, `/api/passkey/**`, `POST /api/refunds/[reference]/submit-signed`, passkey enforcement in payment execute, the passkey reset sweep step, the `embedded` routing hint and wallet platform value, passkey rate limits, audit types and emails, the Openfort CSP hosts and `NEXT_PUBLIC_OPENFORT_*` (env schema, config check, both `.env.example`).
+- Kept: all migrations unchanged, no new migration. `wallet_kind` and the passkey tables are unused in the schema. The 48 hour recovery sweep for external wallets is unchanged.
+- Docs: D-50 added, D-36 and D-39 to D-43 marked superseded, the other spec files updated.
+- Checks: `npm run typecheck` exit 0; `npm run lint` exit 0; `npm test` 131 files passed and 4 skipped, 2031 tests passed and 42 skipped; `npm run build` exit 0; `npm run pg:test` 5 files, 52 tests passed; `npm audit --omit=dev` found 0 vulnerabilities (was 10 low, all through `@openfort/react`). The production build output has no Openfort chunk.
+
 ## Unreleased - Invoice card full width in the app shell
 
 - For signed in completed accounts, the invoice card on `/i/<reference>` now spans the full shared page width like Home, Tokens, Activity, Sales and Settings. The invoice details and checkout stay centered inside the card at the same `max-w-xl` width as the Pay page. Transaction details was already full width. The guest standalone page is unchanged.

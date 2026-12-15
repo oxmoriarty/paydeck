@@ -163,7 +163,7 @@ The setting `TOKEN_2022_TRANSFER_FEE_SUPPORT` is `false` by default and must sta
 3. Scan an external URL QR. Expected: rejected, not opened. Deny the camera: paste fallback works. Close the panel: camera indicator off. Record browser, OS and result. Untested.
 
 ## S. Address recipient
-Pay a fresh System account address, an existing wallet, a Paydeck wallet (username shown), your own wallet (refused), a token account, a mint and a program (refused). Confirm funds arrive for the intended owner.
+Pay a fresh System account address, an existing wallet, your own wallet (refused), a token account, a mint and a program (refused). Confirm funds arrive for the intended owner.
 
 ## T. Send as is
 Pay with a non-USDC token and Recipient gets Send as is: recipient receives the exact token, receipt shows the token amount, no refund action, sales shows `sent_as_is_payments` outside the USDC total. Repeat with SOL (rent minimum for an empty recipient) and a Token-2022 fee token.
@@ -174,25 +174,12 @@ Scan a plain address and a transfer request (with reference and memo). Check rec
 ## V. Recipient gets default
 Change the default in Settings, confirm Normal Pay uses it, and that invoices stay USDC.
 
-## R. Embedded wallet device check (Openfort, 2027-01-11, untested)
-Prerequisites: setup steps in DEPLOYMENT.md done, both migrations applied, a small balance. Use a real browser and device.
-1. Create a wallet with a passkey. Expected: no second login, wallet address shown, Openfort's own screens do not appear. Record browser, OS and result.
-2. On a device or browser without passkey PRF support, create a wallet. Expected: Paydeck's password dialog opens (minimum 12 characters, warning). Sign in on a second device and recover with the password.
-3. Force another passkey failure (cancel the prompt). Expected: the error and a "Create a wallet with a password instead" button, no automatic switch.
-4. Open Deposit. Send a small amount to the address. Expected: QR and copy work, balance appears.
-5. Pay with a swap, a direct USDC payment, Send as is, and a Solana Pay transfer. Expected: each signs once and the server submits. Check network fees come from the wallet.
-6. As an embedded merchant, refund a confirmed USDC payment. Expected: submit-signed succeeds and finalized verification confirms it.
-7. Settings, Export key. Expected: key hidden until Reveal; with the passkey check on, a passkey prompt first, then Openfort verification; key shown 30 seconds, then removed (also on Hide, tab switch, leaving Settings). Check the network tab shows no key sent to Paydeck.
-8. Turn Passkey confirmation at Send on, pay and refund (passkey asked before the wallet signs), then turn it off. Record browsers, including one without `getPublicKey`.
-8a. Passkey reset (needs migration `20261231020000`, email delivery set up, check on). Settings, "I lost my passkey". Expected: a code email arrives at the registered email. Enter it, request the reset. Expected: a request email arrives, Settings shows the completion time (48 hours) and Cancel reset, and Send still asks for the passkey. Cancel, expected: the check stays on. Request again and wait the full period (or move `completes_at` in a test database). Expected: after the daily sweep or the next Settings visit the check is off, a completion email arrives, and the check can be turned on again. With only a stolen session (sign in older than 15 minutes, or no email code) the request is refused. Record browsers and email provider.
-9. Log out. Expected: the Openfort session ends and a new login needs the Supabase login again.
-10. Replace the wallet type with funds moved out first. Expected: warning shown, recovery request returns 403 for the embedded wallet.
-11. Check the browser console for Content Security Policy violations on every step above.
-12. The 402 behaviour (plan limit reached) cannot be tested cheaply. It is listed as unverified.
+## R. Embedded wallet device check (removed, D-50)
+Openfort embedded wallets, Deposit, Export key and the passkey check were removed, so these steps no longer apply. Step letters are kept so the other steps keep their names. Optionally confirm after deploy: onboarding and the wallet step show only the connect wallet buttons, there is no Deposit item in the sidebar or on Home, and Settings has no Export key or passkey control.
 
 ## W. Wallet signing device tests (D-46, untested)
 Run with small amounts on Mainnet, one row per wallet, platform and flow. Record wallet and version, OS, browser, and result. Expected result everywhere: after the user approves in the wallet, the payment ends Confirmed or shows a clear message that nothing was charged. Never a charge without a Paydeck result, never two payments.
-1. Wallets: Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet. Platforms: desktop extension, Android in-app browser, iOS in-app browser, Android deeplink return, iOS deeplink return (Phantom, Solflare, Backpack only), embedded wallet. Skip combinations a wallet does not offer and write "not offered".
+1. Wallets: Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet. Platforms: desktop extension, Android in-app browser, iOS in-app browser, Android deeplink return, iOS deeplink return (Phantom, Solflare, Backpack only). Skip combinations a wallet does not offer and write "not offered".
 2. For each combination run these flows: (a) Pay a USDC invoice, (b) Send as is with SOL, (c) Send as is with an SPL token, (d) Convert to USDC with a swap, (e) guest invoice checkout, (f) Solana Pay transfer, (g) SIWS login, (h) wallet link, (i) refund as merchant (needs `solana:signAndSendTransaction`; Phantom deeplink refund is unsupported and must be explained).
 3. Before each run set `SIWS_DOMAIN` to the exact page host including port (no scheme or path) and `SIWS_URI` to the origin. Open the app on that host, sign in, and expect the wallet prompt. Then check a preview or alternate host with a mismatched value: Phantom should refuse with error -32000 and Paydeck should show a retryable error. Fix the value, do not weaken the check.
 4. Phantom extension and app: repeat (a), (b) and (d) several times. Expected: Lighthouse and priority fee additions are accepted, no "wallet changed" message. Record in the server log the `wallet_signing_refused` entries (should be none) and `execute_wallet_additions_accepted`.

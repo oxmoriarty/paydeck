@@ -9,7 +9,7 @@ This document records approved decisions and gates that remain to be verified.
 | Product name | Paydeck |
 | Product | Universal non-custodial Solana payments |
 | Network | Solana Mainnet |
-| Wallet custody | External wallets, plus optional embedded wallets (D-36). Paydeck never holds keys |
+| Wallet custody | External wallets only (embedded wallets were removed, D-50). Paydeck never holds keys |
 | Account model | One account with Personal or Merchant type |
 | Wallet count | One verified wallet per account |
 | Settlement asset | USDC |
@@ -284,6 +284,7 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Unverified:** layout, focus trap and mobile sheet behavior in a real browser (no DOM test environment).
 
 ## D-36: Embedded wallets with Openfort (2027-01-10)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - **Revision by user decision:** the earlier exclusion of app-generated wallets (PRODUCT_REQUIREMENTS "Out of scope", AGENTS.md) is revised. A person can choose a wallet created for them. Paydeck still never sees or stores a private key.
 - **Provider:** Openfort only for the embedded option. Connecting an existing wallet stays as before. The account still has one verified wallet, and the unique wallet rules are unchanged.
 - **Privy evaluated and set aside:** Privy was built first (branch `embedded-wallets`, left unmerged). Its "use your own login" (JWT based auth) requires the Scale plan. Openfort supports Supabase login (third party auth) on its free plan, so Openfort replaces it. No Privy package, variable, CSP host or text is in the merged code.
@@ -300,12 +301,14 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Unverified:** nothing ran with a real Openfort project (TESTING.md).
 
 ## D-39: Sign-only embedded signing and server submitted embedded refunds (2027-01-11)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - Paydeck builds every transaction on the server. The browser only signs the message bytes and the signature is checked against the address and placed in the existing transaction. The message and other signature slots are left unchanged, so partially signed JupiterZ orders still work. All payment flows share the one Checkout path.
 - Alternative rejected: let the Openfort SDK build and send transactions. It would bypass Paydeck's server side amounts, fee and refund rules.
 - Embedded refunds: `POST /api/refunds/[reference]/submit-signed` accepts only a transaction whose message equals one of two messages rebuilt from the stored refund, with exactly one valid merchant signature. The server records the signature, submits through the server RPC and verification on finalized data decides. External wallets keep sign and send plus `/verify`.
 - Trade-off: a failed send leaves the refund submitted until reconciliation fails it after blockhash expiry.
 
 ## D-40: Paydeck passkey check at Send, without a WebAuthn library (2027-01-11)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - **What:** optional, off by default, embedded wallets only. A WebAuthn assertion verified on the server is required at `POST /api/payments/execute` and `POST /api/refunds/[reference]/submit-signed`. It protects the Send action in Paydeck, not the key, and is separate from Openfort's recovery passkey.
 - **No library:** Paydeck stores only the credential id, the SPKI public key and the counter, never uses attestation, and supports two algorithms (ES256, RS256) that Node crypto verifies directly. This avoids a CBOR and X.509 dependency tree.
 - **Trade-off:** registration trusts the public key reported by the browser (`getPublicKey`), so browsers without it cannot enable the check. A proof of possession assertion is required before it is switched on, and SQL refuses enabling without a verified credential.
@@ -314,6 +317,7 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - Migration `20261231010000_passkey_send_check.sql`. rpId is the host of `NEXT_PUBLIC_APP_URL`.
 
 ## D-41: Openfort dependency notes (2027-01-11)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - `@openfort/react` 2.2.0 needs peers that the SDK imports even for Solana, so the build fails without them: `wagmi` ^3, `@solana/kit` ^6, `@solana-program/system`, `@solana-program/token`, `@solana/kora`, `@tanstack/react-query`. They load in the lazy chunk only.
 - Peer ranges: react >=18.3.1 <20 and react-query >=5.99.2 <6. Paydeck has React 19.3.1, Next 16.5.x and react-query 5.108.x. `@solana/kit` ^6 coexists with Paydeck's `@solana/addresses` ^8.6.0 as separate nested copies.
 - A `package.json` override pins `ws` to ^8.23.1 under `@ethersproject/providers`. It cleared a high severity ws advisory (GHSA-58qx-3vcg-4xpx, GHSA-96hv-2xvq-fx4p, GHSA-37g9-w4hg-h9qr) that npm audit reported as unfixable.
@@ -333,12 +337,14 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Refund rule in SQL:** `create_refund` also refuses a Send as is (`direct_token`) payment, as defense in depth next to the app check. The same migration file carries it.
 
 ## D-42: Export key keeps Paydeck's own screen with a Reveal step (2027-01-12)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - **Question:** does Openfort offer an export screen that shows the key inside its own iframe so Paydeck's page code never sees it?
 - **Evidence:** the docs page `wallet/actions/export-key` says `exportPrivateKey` returns `privateKey` to the calling code. In `@openfort/react` 2.2.0, `useUI().openExportKey` opens the `EXPORT_KEY` route, whose component (`build/components/Pages/ExportKey/index.js`) calls `exportPrivateKey()` from `useSolanaEmbeddedWallet`, keeps the key in React state and renders it in the host page DOM (not an iframe). It also exports on mount, before its 5 second hold button is used. The modal is reached through Profile and has back navigation into the other screens (Send, Receive, Deposit), and using it needs `useUI`, which the source scan forbids.
 - **Decision:** not isolated, so not used. Send and Add funds stay hidden. Paydeck keeps its own panel with a Reveal step: key absent until Reveal, cleared on Hide, hidden tab, unmount and after 30 seconds. Fresh passkey confirmation (Paydeck check) right before the export when it is on; Openfort verification runs in the export itself.
 - **Trade-off:** the page code still sees the key for up to 30 seconds. The confirmation endpoint reuses the `enable` purpose to avoid a migration change. A script already running in the page could skip the browser steps, since Openfort gives the key to the page in any case.
 
 ## D-43: Email confirmed reset of the passkey check, 48 hour wait (2027-01-12)
+- **Status: superseded by D-50.** Removed from the app. The text below is kept as history.
 - **Problem:** if the passkey is lost, the owner cannot turn the check off (that needs a passkey assertion). A stolen session alone must not be able to remove the protection either.
 - **Decision:** the owner asks for a reset while signed in with a fresh sign in (15 minutes), proves access to the registered email with a one time code (same code route pattern and limits as wallet recovery, but its own single use proof table), and the check turns off after 48 hours. The check stays on and enforced during the wait. The owner can cancel at any time. Security emails go out on request and on completion and report `not_configured` honestly. One pending reset per account (unique partial index plus an advisory lock). Completion turns the check off and deletes the passkey credentials, writes audit rows and changes nothing else. It is re-checked atomically in SQL under the request row lock, so concurrent completions, or a completion racing a cancel, have one winner.
 - **Who completes:** the existing daily recovery sweep (`/api/internal/wallet-recovery/complete`, Vercel cron `30 4 * * *`, same bearer secret) also completes due resets, so no workflow or cron change is needed. Opening Settings also completes a due reset (`GET /api/passkey/reset/state`).
@@ -409,3 +415,11 @@ Context: Jupiter `/order` is ExactIn only and cannot guarantee an output. Decisi
 - **Fallbacks kept:** the D-45 10 minute post-failure exclusion for any wallet.
 - **Unchanged:** verification, message comparison, settlement, tolerance, eligibility and provider boundaries. The signer address must still equal the verified wallet.
 - **Unverified:** real extensions and Phantom. Some wallets may expose accounts only after a connect, in which case Review sees none and the remembered wallet or the linked name decides.
+
+## D-50: Embedded wallets (Openfort) and the Paydeck passkey check are removed (2027-01-19)
+- **Problem:** Openfort live mode requires payment. The free plan only suits testing, and nobody has a Paydeck wallet. The feature was switched off in production (no Openfort keys in Vercel) and was carrying a large dependency tree (10 low severity `npm audit` findings, all through `@openfort/react`), extra code paths in checkout, refunds, Settings and the CSP, and the Paydeck passkey check that only applied to embedded wallets.
+- **Decision:** remove Openfort and everything that existed only for it from `main` and the live app. Wallets are connected wallets only (Wallet Standard allowlist, SIWS, deeplinks). Supersedes D-36, D-39, D-40, D-41, D-42 and D-43. D-37 and D-38 (address recipients, Send as is) are unchanged.
+- **Removed:** the `@openfort/react` package and the peers added for it (`wagmi`, `@solana/kit`, `@solana-program/system`, `@solana-program/token`, `@solana/kora`, `@tanstack/react-query`), the `ws` override, the Create a wallet and Connect my wallet choice in onboarding, the Deposit page and its Home, Tokens and sidebar entries, Export key and the embedded wallet panel in Settings, the embedded signing branches in checkout and refunds, `POST /api/refunds/[reference]/submit-signed`, `/api/wallet/embedded/*`, the `newWalletKind` replace option and the 403 for embedded wallets in recovery, the routing hint value `embedded` and the `embedded` wallet platform, the Paydeck passkey check at Send (`/api/passkey/**`, enforcement in payment execute, the Settings control, the email reset and its sweep step), their rate limits, audit event types and emails, the Openfort hosts in the CSP and the `NEXT_PUBLIC_OPENFORT_*` variables.
+- **Kept:** all database migrations, unchanged and with no new migration. `wallets.wallet_kind`, `replace_wallet_with_kind`, the passkey tables and functions stay in the schema and are unused. `20261231000000_embedded_wallets.sql` also holds the Send as is `profiles.recipient_gets_default` objects, which are in use. Every wallet is treated as external. The 48 hour lost wallet recovery for external wallets, the recovery sweep, payments, Send as is, Solana Pay, invoices, refunds for merchant invoice payments, reconciliation and Admin Review are unchanged.
+- **Branches:** `openfort-wallets` and `embedded-wallets` work stays on its branches and is not deleted. It is not on `main`.
+- **Reverting:** restore from git history or the `openfort-wallets` branch. Re-enabling needs a paid Openfort plan for live mode.

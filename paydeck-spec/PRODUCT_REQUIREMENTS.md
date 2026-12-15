@@ -155,7 +155,7 @@ These are invoice/amount denomination and display currencies, not payment tokens
 
 - Solana Pay beyond reading transfer requests in the scanner (revised by user decision, D-37).
 - Custom Solana program.
-- Custodial wallets. Optional embedded wallets from Openfort are in scope by user decision (D-36); Paydeck never holds or sees keys on its server.
+- Custodial wallets and embedded wallets. Openfort embedded wallets were added by D-36 and removed by D-50. Paydeck never holds or sees keys on its server.
 - Bank transfers, bank accounts, or manual invoice settlement.
 - Partial invoice payments and invoice top-ups.
 - Automatic refunds.
@@ -165,17 +165,9 @@ These are invoice/amount denomination and display currencies, not payment tokens
 - Coinbase Wallet.
 - Telegram Mini App as a required launch feature. Backend APIs should remain reusable by a future Telegram frontend, but Telegram is optional and only if time permits.
 
-## 13. Embedded wallets, address recipients and Send as is (2027-01-10)
-- Onboarding offers Create a wallet (embedded) or Connect my wallet. The feature is hidden unless configured.
+## 13. Address recipients and Send as is (2027-01-10)
+- Onboarding shows only the connect wallet buttons (the Create a wallet option was removed, D-50).
 - Normal Pay accepts a username or a safe Solana address. Recipient gets: Send as is (default) or Convert to USDC, default set in Settings.
 - The scanner accepts a plain address and Solana Pay transfer requests.
 
-Openfort embedded wallets (2027-01-11, D-36, D-39, D-40):
-- Provider is Openfort. The person signs in once with Paydeck (Supabase). There is no second login. A wallet is created only when the person chooses Create a wallet.
-- Onboarding shows two buttons, neither highlighted: "Create a wallet", a line "OR", "Connect my wallet". Personal and Merchant accounts can use either. One wallet per account.
-- Recovery is a passkey by default. A password is the fallback when the browser has no passkey PRF support, or when the person chooses "Create a wallet with a password instead" after another passkey failure. Automatic recovery is not used.
-- Deposit screen with address and QR. Export key in Settings. Replacing a wallet warns that funds must be moved out first.
-- Users pay their own network fees. Fee sponsorship is off. There are no spending limits.
-- Plan limit: the Openfort free plan allows 2,000 operations a month and stops hard with a 402. Paydeck then shows "Paydeck wallet signing is unavailable right now. Try again later." and offers no fallback signer.
-- Optional Paydeck passkey confirmation at Send (embedded wallets only, off by default). It protects the Send action in Paydeck, not the key.
-- The whole feature is hidden unless the Openfort keys are set and the database migrations are applied.
+Openfort embedded wallets, Deposit, Export key and the Paydeck passkey check (D-36, D-39, D-40) were removed by D-50 and are no longer requirements.

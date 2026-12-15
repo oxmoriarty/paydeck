@@ -190,8 +190,7 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 ## Order errors added by the approved decisions
 `POST /api/payments/order` (and the guest order) can also return: `422 insufficient_usdc` (USDC payer without enough USDC), `422 insufficient_sol` (not enough SOL for network fee and rent), `422 quote_unprotected` (the quote has no worst case figure), `422 token_ineligible` with `EXT_TRANSFER_FEE` for a fee token while `TOKEN_2022_TRANSFER_FEE_SUPPORT` is off, `503 chain_unavailable`. A signed in USDC order returns a direct transfer (router `direct_usdc`) with no Jupiter fields.
 
-## Embedded wallets, recipients and transfer requests (2027-01-10)
-- `GET /api/wallet/embedded/info`: returns `{ enabled: false }` unless both Openfort env keys are valid and the migration is applied. Otherwise returns the public keys, the cluster, `browserRpcUrl`, the account's wallet `kind` and `passkeyCheck` (`true`, `false` or `null` when not applicable or unknown).
+## Recipients and transfer requests (2027-01-10)
 - `POST /api/recipients/resolve` `{ address }`: returns `adr_` reference, address, username if a Paydeck wallet. `503` when the safety check cannot run.
 - `POST /api/payments/order`: `addressReference` (exactly one target), `recipientGets` (`send_as_is` or `convert_usdc`, absent keeps swap, refused with invoices), `references` and `memo` for address transfers. Quote carries `sendAsIs`.
 - `POST /api/payments/order` error `409 send_as_is_unavailable`: `recipientGets=send_as_is` was requested but Send as is is not available (migration not applied or check failed). Nothing is built and the order is never converted to USDC. The client tells the payer: "Send as is isn't available right now. Choose Convert to USDC or try again later." The server logs `send_as_is_unavailable` with reason `migration_missing` or `database_error`.
@@ -199,30 +198,8 @@ Same origin, signed in, onboarding complete. Body `{ "currency": "NGN" | "USD" |
 - `POST /api/tokens/eligibility`: accepts `recipientGets=send_as_is` (price and mint policy only).
 - `GET|PATCH /api/account/preferences`: `recipientGets` added next to `currency`. `PATCH` returns `503` when the migration is not applied.
 
-## Openfort and passkey check routes (2027-01-11)
-- `POST /api/wallet/embedded/link`: needs a session, a verified email and no existing wallet. Body carries the address and the SIWS signature over the existing challenge (purpose signup). The server verifies Ed25519 over the message against the address and inserts the wallet with `wallet_kind = 'embedded'`. Paydeck has no Openfort server credential, so it cannot ask Openfort whether the address is an Openfort wallet. The signature proves control of the key. Marking an external wallet as embedded only changes the owner's own signer and fails closed.
-- `POST /api/wallet/replace`: takes `newWalletKind` (`external` or `embedded`) and uses `replace_wallet_with_kind`.
-- `POST /api/wallet/recovery/request`: returns `403` for embedded wallets. The 48 hour Paydeck recovery is for external wallets only.
-- `GET /api/passkey/state`: returns `{ available: false }` for non-embedded accounts or when the feature is not usable, otherwise `{ available: true, enabled, credentials }`.
-- `POST /api/passkey/challenge`: issues a server challenge for a purpose (`register`, `enable`, `send` or `disable`). A `send` challenge is bound to the payment or refund reference. 32 random bytes, stored as a SHA-256 hash, single use, 180 second expiry.
-- `POST /api/passkey/register`: stores a credential (credential id, SPKI public key, counter). Maximum 3 per account.
-- `POST /api/passkey/enable`: one assertion as proof of possession, then the check is switched on.
-- `POST /api/passkey/disable`: needs a successful assertion and deletes the stored credentials.
-- `POST /api/refunds/[reference]/submit-signed`: embedded merchant wallets only, rate limited, same origin. Body: the signed transaction, plus `passkey` when the check is on. Errors: `502 send_failed`, `403 passkey_required`, `403 passkey_failed`, `503` when the passkey state cannot be read.
-- `POST /api/payments/execute`: accepts a `passkey` body field. With the check on for an embedded wallet account: missing returns `403 passkey_required`, invalid returns `403 passkey_failed`, state unreadable returns `503` (fail closed). Before the migration nothing is enforced.
-- All passkey routes are session only and same origin.
-
-- `POST /api/passkey/confirm`: body is an assertion for a challenge of purpose `enable`. Single use, no side effect. `200 { ok: true }` or the same refusal as other passkey routes. Used right before Export key shows the key.
-- `POST /api/passkey/reset/email-code`: sends a one time code to the REGISTERED email (never an address from the request). Fresh sign in required (403 `reauth_required`).
-- `POST /api/passkey/reset/email-verify`: body `{ code }`. A valid code records a 15 minute, single use proof (400 `code_invalid` otherwise).
-- `POST /api/passkey/reset/request`: needs the proof. Creates a pending reset with `completesAt` 48 hours later. Returns `{ ok, requestId, completesAt, notification }`. 409 `already_pending` or `not_enabled`, 403 `email_not_verified`. The check stays on and enforced during the wait.
-- `POST /api/passkey/reset/cancel`: cancels the pending reset (409 `not_pending` if none).
-- `POST /api/passkey/reset/complete`: completes a reset whose wait is over (atomic, `superseded` if the check changed after the request). Normally run by the sweep or the state read.
-- `GET /api/passkey/reset/state`: `{ available, completed, pending: { completesAt, requestedAt } | null }`. `{ available: false }` before migration `20261231020000` is applied or for non-embedded accounts.
-- Sweep: `/api/internal/wallet-recovery/complete` also completes due resets (same bearer secret).
-
-### Passkey check reset (D-43)
-All need same origin, a session, a verified email, a sign in within 15 minutes (403 `reauth_required`), an embedded wallet and both passkey migrations (else 404 `not_found`). `POST /api/passkey/reset/email-code` sends a code to the registered email (3 per 10 minutes). `POST .../email-verify` body `{ code }` records a 15 minute single use proof. `POST .../request` creates the pending reset: 200 `{ ok, requestId, completesAt, notification: sent|not_configured|failed, message }`, 403 `email_not_verified`, 409 `already_pending|not_enabled`. `POST .../cancel`: 200 or 409 `not_pending`. `POST .../complete`: 200 `{ ok, completed }` only after the wait, else 409 `wait_not_over|not_pending`. `GET .../state`: `{ available, pending: { completesAt, requestedAt } | null, completed }`, and completes a due reset first. The check stays on until completion.
+## Openfort and passkey check routes (removed, D-50)
+These routes no longer exist and answer 404: `/api/wallet/embedded/info`, `/api/wallet/embedded/link`, `/api/passkey/*` (state, challenge, register, enable, disable, confirm, reset/*) and `POST /api/refunds/[reference]/submit-signed`. `POST /api/wallet/replace` no longer takes `newWalletKind` (an unknown key in the body is dropped) and always uses `replace_wallet`. `POST /api/wallet/recovery/request` no longer has the embedded wallet 403. `POST /api/payments/execute` no longer accepts or enforces `passkey`, and the sweep at `/api/internal/wallet-recovery/complete` only completes wallet recoveries. Merchant refunds use `POST /api/refunds` then `POST /api/refunds/[reference]/verify` with the signature from the merchant's connected wallet.
 
 `POST /api/payments/execute` order binding errors (D-44): `422 order_binding` with `message` "This payment was updated. Review it again before sending." when the request id does not match the stored order, or "Your wallet changed or did not sign this payment, so Paydeck did not send it. Nothing was charged. Try again." when the signed message differs or the payer did not sign. For a direct transfer, a signed message that only adds read-only Lighthouse assertion instructions to the ordered instructions is accepted. Swap orders require identical message bytes.
 
@@ -230,7 +207,7 @@ All need same origin, a session, a verified email, a sign in within 15 minutes (
 
 ## Wallet signing context and signed message (D-46)
 - `POST /api/wallet/verify` and the wallet replace and recovery routes accept an optional `signedMessage` (base64, at most 1500 characters): the bytes the wallet reports it signed. If absent, the signature is verified over the exact challenge text. If present, the server accepts the signature over the exact text, or over that text wrapped in the Solana off-chain message header, and rejects anything else with the usual generic `verification_failed`.
-- `POST /api/payments/execute` accepts optional `walletName` (at most 60 characters) and `walletPlatform` (`extension`, `in-app`, `deeplink`, `embedded`). They are untrusted, used only in the `wallet_signing_refused` log, and never change a decision.
+- `POST /api/payments/execute` accepts optional `walletName` (at most 60 characters) and `walletPlatform` (`extension`, `in-app`, `deeplink`). They are untrusted, used only in the `wallet_signing_refused` log, and never change a decision.
 - An order binding refusal stays 422 `order_binding`. The message says nothing was sent and nothing was charged.
 
 ## Receipt files

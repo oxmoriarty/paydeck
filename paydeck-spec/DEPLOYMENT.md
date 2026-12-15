@@ -207,29 +207,8 @@ Recovery sweep failures: the route returns HTTP 500 when any completion throws, 
 
 Missing `PAYDECK_RECOVERY_URL`: the recovery job emits a `::warning::` annotation on every run and exits 0 (the secret is optional, the daily Vercel cron still completes recoveries). The reconcile job fails on a missing secret.
 
-## Embedded wallets (Openfort, optional)
-Off unless both keys are set and valid and migration `20261231000000` is applied. With nothing set, no Openfort code, host or button appears.
+## Embedded wallets (Openfort), removed (D-50)
+Openfort was removed. Nothing in the app reads `NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY`, `NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY` or `NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL`, and `config:check` no longer lists them. If any of them is set in Vercel, delete it (no action is needed when they are unset, which is the production state). The Openfort project, its Supabase provider entry and the allowed origins can be deleted in the Openfort dashboard.
 
-Variables (all public, no Openfort secret key is needed and none must be set in Vercel):
-- `NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY`: `pk_test_` or `pk_live_`.
-- `NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY`: the Shield publishable key.
-- `NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL` (optional): https only, no credentials, query or fragment, no key. Invalid values fall back to the public default for the cluster (`https://api.mainnet-beta.solana.com` or `https://api.devnet.solana.com`). Never reuse the server `SOLANA_RPC_URL`. `config:check` flags equality.
-- The cluster follows `NEXT_PUBLIC_SOLANA_NETWORK` (devnet only for the exact value `devnet`).
+No migration is added or reverted. `20261231000000_embedded_wallets.sql` stays applied because it also holds the Send as is default (`profiles.recipient_gets_default`). The CSP has no Openfort hosts. The earlier setup steps are in git history and on the `openfort-wallets` branch.
 
-Steps:
-1. Apply migrations `20261231000000_embedded_wallets.sql` then `20261231010000_passkey_send_check.sql` in the Supabase SQL editor.
-2. Create an Openfort project at dashboard.openfort.io (free plan, 2,000 operations a month, hard stop at 402).
-3. In API keys copy the publishable key (`pk_test_` for sandbox, `pk_live_` for live). Do not put a secret key in Vercel.
-4. In Embedded wallet keys (Shield) click Create keys, store the encryption share when shown (shown once), and copy the Shield publishable key.
-5. In Providers add the Supabase provider with the Supabase project URL and the anon or publishable key of the same project (repeat per environment).
-6. Add the production origin (https://paydeckapp.vercel.app) and each preview origin as allowed origins in the Openfort project. Openfort sets `frame-ancestors` for its iframe from these.
-7. Do not configure gas sponsorship. Leave fee sponsorship off.
-8. In Vercel set the two keys (and optionally the RPC URL).
-9. Redeploy and run `npm run config:check`.
-10. Run MAINNET_ACCEPTANCE.md step R.
-
-Content Security Policy: when enabled, `frame-src` and `child-src` add `https://embed.openfort.io`, and `connect-src` adds `https://api.openfort.io`, `https://embed.openfort.io`, `https://shield.openfort.io` and the browser RPC origin (https and wss). With keys set but the migration missing the hosts are allowed but nothing loads.
-
-Plan limit: at 2,000 operations a month Openfort answers 402 and Paydeck shows "Paydeck wallet signing is unavailable right now. Try again later."
-
-Passkey check note: the WebAuthn rpId is the host of `NEXT_PUBLIC_APP_URL`. Passkeys registered on production do not work on preview deployments or other hosts.

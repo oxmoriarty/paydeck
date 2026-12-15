@@ -176,13 +176,8 @@ Off by default (`TOKEN_2022_TRANSFER_FEE_SUPPORT=false`): a token with a transfe
 - **Solana Pay transfer request:** `POST /api/payments/transfer-request` resolves recipient, token, exact base units and balance. References are read-only non-signer keys on the transfer instruction, the memo is a Memo program instruction placed first. Transaction requests are refused. To verify against docs.solanapay.com (unreachable from the sandbox).
 - **Refunds:** refused by the app for a non-USDC output. SQL `create_refund` refuses it too.
 
-## Embedded wallet signing (Openfort, 2027-01-11, D-39)
-- **Sign only.** Paydeck builds every transaction on the server. For an embedded wallet the browser calls `provider.signTransaction({ messageBytes })`, takes the base58 signature (a 65 byte value is trimmed to 64), checks it with Ed25519 against the wallet address, and writes it into that address's signature slot of the existing transaction. The message and any other signature slot (a partially signed JupiterZ order) are left unchanged (`src/lib/wallet/embedded-tx.ts`). SIWS proofs use `provider.signMessage`.
-- **All flows use the one Checkout path:** Jupiter `/execute`, direct USDC, Send as is (direct token), and Solana Pay transfers. The signed transaction then goes to `POST /api/payments/execute` and the server submits it. Guests and external wallets are unchanged (guest invoice checkout is external wallet, USDC only).
-- **Order with the passkey check on:** passkey confirmation first, then wallet signing, then execute. The assertion is sent as the `passkey` body field.
-- **Refund by an embedded merchant:** `POST /api/refunds/[reference]/submit-signed`. The browser sends only the signed transaction. The server rebuilds the two possible messages from the stored refund (with or without create-recipient-ATA), requires the signed message to be byte for byte equal to one of them, requires exactly one required signature that verifies for the merchant wallet, records the signature first, then submits through the server RPC (never a public browser RPC). The normal finalized commitment independent verification decides the outcome. Refund rules are unchanged (amount, destination is the verified payer wallet, refundable limit, USDC only, `create_refund` refuses `direct_token`). If sending fails the route returns 502 `send_failed`, the refund stays submitted and reconciliation fails it after blockhash expiry. External wallets keep sign and send plus `/verify`.
-- **Network fees:** paid by the person (no sponsorship).
-- **Quota:** a 402 or 429 from Openfort (anywhere in the error cause chain) stops signing with the unavailable text. No retry and no other signer.
+## Embedded wallet signing (Openfort), removed (D-50)
+There is one signing path: the connected wallet signs and Paydeck verifies. The sign-only embedded signer, the server submitted embedded refund and the Openfort quota handling were removed. Merchant refunds are signed and sent by the merchant's connected wallet and verified on finalized chain data.
 
 ## Order binding when a wallet adds instructions (D-44, D-45)
 - Execute compares the signed message with the ordered message. Exact bytes are accepted for every payment. A direct transfer (`direct_usdc`, `direct_token`) is also accepted when the wallet only added read-only Lighthouse assertion instructions (see SECURITY.md). Jupiter swap orders must match exactly.
@@ -194,7 +189,7 @@ Off by default (`TOKEN_2022_TRANSFER_FEE_SUPPORT=false`): a token with a transfe
 - All payments (Pay, Send as is, Convert, invoices, guest checkout, Solana Pay) end in `executePayment` and use the same comparison, on the extension, in-app browser and deeplink paths alike.
 - Accepted wallet additions: read-only Lighthouse instructions (D-44, D-45) and ComputeBudget limit and price within caps (limit at most 1,400,000 units, limit times price at most 5,000,000 lamports). Paydeck adds no ComputeBudget instruction. JupiterZ accepts no change.
 - Refused with nothing sent and "nothing was charged": replaced blockhash, other programs, reordered or edited instructions, changed version, signers or lookup table entries. Payment stays `awaiting_signature`.
-- Embedded refunds still require exact bytes. External refunds are verified from finalized balances, extra instructions do not matter, and a different blockhash goes to review.
+- External refunds are verified from finalized balances, extra instructions do not matter, and a different blockhash goes to review.
 - A wallet reported signature is recorded and reconciled from chain. An on-chain failure is `failed` with a reason and is never resubmitted or paid twice.
 - Refusals are logged as `wallet_signing_refused` with wallet name, platform, flow and rule.
 

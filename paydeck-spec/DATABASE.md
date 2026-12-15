@@ -232,6 +232,10 @@ Migration `20261230000000_preferred_currency.sql` (applied after `20261229000000
 - Functions `get_preferred_currency(uuid)` (returns the code, or null when the account does not exist) and `set_preferred_currency(uuid, text)` (outcome `updated`, `invalid_currency` or `not_found`). Both are revoked from `public`, `anon` and `authenticated`: service role only. The column is not in the authenticated update grant, so a client cannot write it directly.
 - Not verified on hosted Supabase (PGlite and local PostgreSQL only).
 
+## Embedded wallets and passkey objects are unused (D-50)
+
+Embedded wallets (Openfort) and the Paydeck passkey check were removed from the app. No migration was added or changed. These stay in the schema and nothing in the app reads or writes them: `wallets.wallet_kind` (every wallet is `external`), `replace_wallet_with_kind`, the tables `passkey_credentials`, `passkey_challenges`, `passkey_settings`, `passkey_reset_email_checks` and `passkey_reset_requests`, and all `passkey_*` SQL functions. `20261231000000_embedded_wallets.sql` also holds objects that are in use (`profiles.recipient_gets_default` and its functions, the Send as is readers), so it must stay applied. The passkey migrations (`20261231010000`, `20261231020000`) are left as they are, applied or not, because nothing depends on them.
+
 ## Embedded wallets release (2027-01-10)
 
 Migration `20261231000000_embedded_wallets.sql`, additive, applied after `20261230000000`:
