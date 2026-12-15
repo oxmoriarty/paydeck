@@ -11,6 +11,7 @@ The application name is **Paydeck**. All agents must use this name consistently 
 
 - This bundle is the approved specification baseline. The application was built on branch `build-paydeck` through Phase 5 (see `TASKS.md` and the Kiro sections below).
 - No credentials, API plan, RPC provider, hosted Supabase project, or live integration exists. Nothing has run against a live provider.
+- Update (submission): the app is deployed at https://paydeckapp.vercel.app and the setup, environment variables, migrations and run instructions are in the root `README.md`. The line above describes the original build environment. Which live checks passed is recorded in the sections below (for example D-46 and D-47 in `DECISIONS.md`), and everything not recorded there is unverified.
 - Phase 6 remediation (FEAT-001 to FEAT-009) is complete on this branch. Phases 7 and 8 are Not started in `TASKS.md`. Live, hosted Supabase, wallet and Mainnet checks remain untested (see the FEAT-009 checklist below).
 - Do not claim a provider integration or wallet flow has passed until evidence is recorded here.
 

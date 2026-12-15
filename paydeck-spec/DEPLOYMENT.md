@@ -176,7 +176,7 @@ Troubleshooting:
 ### Operations
 - Logs: one JSON line per event (`event`, `at`, `level`, redacted fields). Useful events to alert on in Vercel logs: `payment_db_error`, `market_data_failure`, `refund_verification_mismatch`, `reconcile_failed`, `refund_reconcile_failed`, `reconcile_sweep_failure`, `payment_order_failure`, `payment_execute_failure`, `refund_create_failure`, `refund_verify_failure`.
 - Stuck work: payments in Submitted, Confirming or Requires review, refunds in Submitted or Requires review. The sales page shows a Needs review count. There is no automatic alerting. Add a Vercel log drain or a periodic manual query if you need it.
-- Requires review never resolves itself without a matching on chain result. Check the transaction in an explorer, then decide manually. There is no admin screen.
+- Requires review never resolves itself without a matching on chain result. Check the transaction in an explorer, then decide manually. Use the Admin Review screen at `/admin/review` (see the README for granting admin access).
 - Supabase Free pauses an inactive project after a period of inactivity (verify the current period in the Supabase dashboard). A paused project makes every route fail. Unpause in the dashboard. The daily cron keeps the database active only if the sweep touches it, which it does.
 - Backups: the Free plan does not provide downloadable backups to rely on (verify current plan). Export with `pg_dump` on a schedule if the data matters. Restore has not been tested.
 
