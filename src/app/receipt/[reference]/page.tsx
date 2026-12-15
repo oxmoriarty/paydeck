@@ -18,6 +18,7 @@ import { usdRatesOrNull } from "@/server/market/rates";
 import { usdcMint } from "@/server/payments";
 import { resolveReceiptTokens } from "@/server/receipt/tokens";
 import { refundStore } from "@/server/refunds";
+import { PageContainer } from "@/components/page-container";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Transaction details", robots: { index: false } };
@@ -48,7 +49,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
   }
   const refunds = refundSummary?.refunds ?? [];
   return (
-    <main className="mx-auto w-full max-w-[480px] space-y-4 px-4 py-4 pb-10">
+    <PageContainer className="space-y-4">
       <div className="flex items-center">
         <div className="w-11">
           {user ? (
@@ -121,6 +122,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
           )
         )}
       </div>
-    </main>
+    </PageContainer>
   );
 }

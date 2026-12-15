@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, PageShell } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { QrScanner } from "@/features/scanner/qr-scanner";
 import { PayForm } from "@/features/payments/pay-form";
 import { parseSolanaAddress } from "@/lib/solana/address";
@@ -9,6 +9,7 @@ import { normalizeUsername, USERNAME_PATTERN } from "@/lib/validation/username";
 import { preferredCurrency, recipientGetsDefault, sendAsIsAvailable, verifiedWalletName } from "@/server/account";
 import { usdcMint, walletForUser } from "@/server/payments";
 import { usdcLogoUrl } from "@/server/market";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Pay" };
@@ -25,12 +26,14 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   // The Pay button on the Tokens page links here with ?token=<mint>. Only a strict base58 32 byte address is used, anything else is ignored.
   const token = parsePreferredToken(q.token);
   return (
-    <PageShell>
-      <Card className="space-y-4">
-        <h1 className="text-2xl font-semibold">Pay a username or address</h1>
-        <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} initialToken={token} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} verifiedWallet={(await walletForUser(user.id))?.wallet} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
-        <QrScanner authenticated />
+    <PageContainer className="space-y-6">
+      <Card>
+        <div className="mx-auto w-full max-w-xl space-y-4">
+          <h1 className="text-2xl font-semibold">Pay a username or address</h1>
+          <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} initialToken={token} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} verifiedWallet={(await walletForUser(user.id))?.wallet} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
+          <QrScanner authenticated />
+        </div>
       </Card>
-    </PageShell>
+    </PageContainer>
   );
 }

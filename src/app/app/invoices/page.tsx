@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Card, PageShell } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { InvoiceForm } from "@/features/invoices/invoice-form";
 import { formatMinor } from "@/lib/invoices/currency";
 import { INVOICE_STATUS_LABEL } from "@/lib/invoices/types";
 import { preferredCurrency } from "@/server/account";
 import { invoiceStore } from "@/server/invoices";
+import { PageContainer } from "@/components/page-container";
 import { requireMerchant } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Invoices" };
@@ -15,7 +16,7 @@ export default async function InvoicesPage() {
   const { user } = await requireMerchant();
   const sales = await invoiceStore().sales(user.id, 50);
   return (
-    <PageShell>
+    <PageContainer className="space-y-6">
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Create an invoice</h1>
         <p className="text-sm text-muted">Customers pay with any eligible token. You receive USDC directly in your wallet.</p>
@@ -44,6 +45,6 @@ export default async function InvoicesPage() {
           </ul>
         )}
       </Card>
-    </PageShell>
+    </PageContainer>
   );
 }

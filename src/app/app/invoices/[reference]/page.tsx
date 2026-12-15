@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card, PageShell } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { CopyLink } from "@/features/account/copy-link";
 import { CancelInvoiceButton } from "@/features/invoices/cancel-button";
 import { PublishInvoiceButton } from "@/features/invoices/publish-button";
@@ -11,6 +11,7 @@ import { usdc } from "@/lib/format/usdc";
 import { invoiceReferenceSchema } from "@/lib/payments/schemas";
 import { invoiceStore } from "@/server/invoices";
 import { requireMerchant } from "@/server/services/page-auth";
+import { PageContainer } from "@/components/page-container";
 import { appUrl, qrDataUrl } from "@/server/qr";
 
 export const metadata: Metadata = { title: "Invoice" };
@@ -28,7 +29,7 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ refe
   const sales = await store.sales(user.id, 200);
   const row = sales.invoices.find((i) => i.reference === inv.reference);
   return (
-    <PageShell>
+    <PageContainer className="space-y-6">
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">{inv.description}</h1>
         <dl className="grid grid-cols-2 gap-2 text-sm">
@@ -78,6 +79,6 @@ export default async function InvoiceDetail({ params }: { params: Promise<{ refe
         )}
         {(inv.status === "open" || inv.status === "draft") && <CancelInvoiceButton reference={inv.reference} />}
       </Card>
-    </PageShell>
+    </PageContainer>
   );
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ReceiveCard } from "@/features/account/receive-card";
 import { appUrl, qrDataUrl } from "@/server/qr";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Receive" };
@@ -14,7 +15,7 @@ export default async function ReceivePage() {
   const link = appUrl(`/u/${state.username}`);
   const qr = await qrDataUrl(link, { errorCorrectionLevel: "H" });
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4 pb-8 md:px-8 md:py-8">
+    <PageContainer className="space-y-6">
       <div className="flex items-center md:hidden">
         <Link
           href="/app"
@@ -27,6 +28,6 @@ export default async function ReceivePage() {
         <span className="size-11" aria-hidden />
       </div>
       <ReceiveCard username={state.username} link={link} qr={qr} />
-    </main>
+    </PageContainer>
   );
 }

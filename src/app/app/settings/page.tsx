@@ -13,6 +13,7 @@ import { EmbeddedWalletPanel } from "@/features/embedded/embedded-wallet-panel";
 import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { preferenceStore, preferredCurrency } from "@/server/account";
 import { supabaseRpc } from "@/server/payments";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -29,7 +30,7 @@ export default async function SettingsPage() {
   const embeddedEnabled = embeddedWalletsConfig().enabled && (await walletKindAvailable());
   const walletKind = embeddedEnabled ? await walletKindFor(user.id) : "external";
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4 md:px-8">
+    <PageContainer className="space-y-6">
       <div className="flex items-center md:hidden">
         <Link
           href="/app"
@@ -70,6 +71,6 @@ export default async function SettingsPage() {
       <div className="rounded-2xl border border-border bg-surface px-4 py-2 md:hidden [&_button]:w-full [&_button]:justify-start [&_button]:!border-0 [&_button]:!bg-transparent [&_button]:!px-0">
         <LogoutButton />
       </div>
-    </main>
+    </PageContainer>
   );
 }

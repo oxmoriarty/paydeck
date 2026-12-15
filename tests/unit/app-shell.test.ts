@@ -110,12 +110,12 @@ describe("account home source", () => {
   });
   it("is a single full width column with Recent activity after the Tokens card (HomeTop)", () => {
     expect(home).not.toMatch(/lg:grid-cols|22rem|lg:col-span/);
-    expect(home).toContain("max-w-6xl");
+    expect(home).toContain("<PageContainer");
     expect(home.indexOf("<HomeTop")).toBeGreaterThan(-1);
     expect(home.indexOf('aria-label="Recent activity"')).toBeGreaterThan(home.indexOf("<HomeTop"));
     expect(home.indexOf('aria-label="Recent activity"')).toBeGreaterThan(home.indexOf('aria-label="Merchant"'));
     expect(home).toContain("RECENT = 4");
-    expect(home.trimEnd().endsWith("</section>\n    </main>\n  );\n}")).toBe(true);
+    expect(home.trimEnd().endsWith("</section>\n    </PageContainer>\n  );\n}")).toBe(true);
   });
   it("lists the top five tokens", () => {
     expect(top).toContain("TOP_TOKENS = 5");

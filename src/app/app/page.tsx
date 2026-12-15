@@ -12,6 +12,7 @@ import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { usdRatesOrNull } from "@/server/market/rates";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Home" };
@@ -36,7 +37,7 @@ export default async function AppHome() {
   const recent = activity.slice(0, RECENT);
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-4 md:px-8 md:pb-8">
+    <PageContainer className="space-y-4">
       <h1 className="sr-only">Home</h1>
       <HomeTop
         currency={currency}
@@ -109,6 +110,6 @@ export default async function AppHome() {
           </ul>
         )}
       </section>
-    </main>
+    </PageContainer>
   );
 }

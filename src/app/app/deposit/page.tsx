@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Card, PageShell } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { CopyLink } from "@/features/account/copy-link";
 import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { addressQrDataUrl } from "@/server/qr";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Deposit" };
@@ -15,7 +16,7 @@ export default async function DepositPage() {
   if (!embeddedWalletsConfig().enabled || (await walletKindFor(user.id)) !== "embedded") redirect("/app/settings");
   const qr = await addressQrDataUrl(state.walletAddress);
   return (
-    <PageShell>
+    <PageContainer className="space-y-6">
       <Card className="space-y-4">
         <h1 className="text-2xl font-semibold">Deposit</h1>
         <p className="text-sm text-muted">Send funds to this Solana address to add them to your Paydeck wallet. Scan the code or copy the address.</p>
@@ -27,6 +28,6 @@ export default async function DepositPage() {
           can hold may not be payable.
         </p>
       </Card>
-    </PageShell>
+    </PageContainer>
   );
 }

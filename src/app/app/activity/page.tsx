@@ -5,6 +5,7 @@ import { buildRow } from "@/features/activity/logic";
 import { invoiceStore } from "@/server/invoices";
 import { mintDecimals, tokenIdentities } from "@/server/market";
 import { usdcMint } from "@/server/payments";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Activity" };
@@ -20,9 +21,9 @@ export default async function ActivityPage() {
   // One CoinGecko batch (logos, names, symbols) and one RPC call (decimals), only for what the rows need. A failure keeps the short mint.
   const { logos, details } = await lookupActivityTokens(items, mint, { identities: tokenIdentities, decimals: mintDecimals });
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-4 md:px-8 md:pb-8">
+    <PageContainer className="space-y-4">
       <h1 className="sr-only">Activity</h1>
       <ActivityList rows={items.map((a) => buildRow(a, mint, logos, details))} />
-    </main>
+    </PageContainer>
   );
 }

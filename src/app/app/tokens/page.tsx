@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { TokenList } from "@/features/tokens/token-list";
 import { preferredCurrency } from "@/server/account";
 import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
+import { PageContainer } from "@/components/page-container";
 import { requireAccount } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Tokens" };
@@ -12,9 +13,9 @@ export default async function TokensPage() {
   // The Deposit action shows only where Home shows it: a Paydeck wallet while embedded wallets are enabled.
   const deposit = embeddedWalletsConfig().enabled && (await walletKindFor(user.id)) === "embedded";
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-4 md:px-8 md:pb-8">
+    <PageContainer className="space-y-4">
       <h1 className="sr-only">Tokens</h1>
       <TokenList currency={await preferredCurrency(user.id)} deposit={deposit} />
-    </main>
+    </PageContainer>
   );
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - One content width on every signed in page
+
+- New `PageContainer` (`src/components/page-container.tsx`, class `mx-auto w-full max-w-6xl px-4 py-4 md:px-8 md:pb-8`) is the single content width. Home, Pay, Receive, Activity, Invoices, Invoice detail, Sales, Tokens, Settings, Deposit and Transaction details (`/receipt/<reference>`) use it, so on desktop they all match the Home cards. Invoices, Invoice detail, Pay and Deposit moved off the narrow `PageShell`; Receive and Settings dropped `max-w-3xl`; Transaction details dropped `max-w-[480px]`.
+- Kept narrow inside the container: the Receive QR card (420px, centered), the Pay form (`max-w-xl`, centered in a full width card) and the paper receipt at `/receipt/<reference>/view` (480px). Phones, auth pages, sheets and dialogs are unchanged. `PageShell` is unchanged for the other pages.
+- Test: `tests/unit/page-width.test.ts`. Widths only, no change to content or behavior. Not checked in a browser.
+
 ## Unreleased - Token logo in the receipt PNG and PDF
 
 - The downloaded receipt PNG and PDF now show the token logo (for example USDC) instead of the letter badge. The file routes resolve the logo URL the same way the receipt page does (`resolveReceiptTokens` with the logo on), then `src/server/receipt/logo.ts` fetches the bytes on the server and passes them to `ImageResponse` as a data URL. The PDF embeds that PNG, so it gets the logo too.

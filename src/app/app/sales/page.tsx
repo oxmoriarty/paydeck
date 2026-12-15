@@ -9,6 +9,7 @@ import { nowMs } from "@/lib/format/now";
 import { preferredCurrency } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
 import { invoiceStore } from "@/server/invoices";
+import { PageContainer } from "@/components/page-container";
 import { requireMerchant } from "@/server/services/page-auth";
 
 export const metadata: Metadata = { title: "Sales" };
@@ -29,7 +30,7 @@ export default async function SalesPage() {
       : c,
   );
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-4 pb-8 md:space-y-5 md:px-8 md:py-8">
+    <PageContainer className="space-y-4 md:space-y-5">
       <div className="flex items-center md:hidden">
         <Link
           href="/app"
@@ -42,6 +43,6 @@ export default async function SalesPage() {
         <RefreshButton />
       </div>
       <SalesList invoices={invoices} nowMs={now} cards={cards} />
-    </main>
+    </PageContainer>
   );
 }
