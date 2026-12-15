@@ -1,3 +1,4 @@
+import { DataAttribution } from "@/components/data-attribution";
 import type { Metadata } from "next";
 import { TokenList } from "@/features/tokens/token-list";
 import { preferredCurrency } from "@/server/account";
@@ -16,6 +17,7 @@ export default async function TokensPage() {
     <PageContainer className="space-y-4">
       <h1 className="sr-only">Tokens</h1>
       <TokenList currency={await preferredCurrency(user.id)} deposit={deposit} />
+      <DataAttribution />
     </PageContainer>
   );
 }

@@ -1,3 +1,4 @@
+import { DataAttribution } from "@/components/data-attribution";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -68,6 +69,7 @@ export default async function ReceiptViewPage({ params }: { params: Promise<{ re
                 </div>
               ))}
             </dl>
+            {tokens.logoUrl && <DataAttribution className="pb-1 pt-1" color="text-zinc-500" />}
           </div>
         </div>
         <svg className="block h-3 w-full" viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden>

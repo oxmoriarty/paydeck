@@ -667,7 +667,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
           )}
           {config.fiatEntry && (
             <p className="text-sm text-muted">
-              {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with CoinGecko rates."}
+              {ratesFailed ? "Exchange rates are unavailable right now. Try again shortly." : "Estimated with current exchange rates."}
             </p>
           )}
           {portfolio.failed && (

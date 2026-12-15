@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - CoinGecko attribution
+
+- One `DataAttribution` component (`src/components/data-attribution.tsx`): official CoinGecko logo plus "Powered by CoinGecko API", linked to coingecko.com/en/api with UTM. The guide lists that wording for price data and for on-chain data, so one line covers both.
+- Shown once on the landing footer, Home, Tokens, Activity, Sales, the Pay token picker, Transaction details (only with the estimate) and the receipt page. Receipt PNG and PDF get the text only in small print when a logo is drawn.
+- Removed "Values from CoinGecko." in the token picker and "Estimated with CoinGecko rates." on the pay form (now "Estimated with current exchange rates.").
+- Tests in `tests/unit/data-attribution.test.ts`. Not checked in a browser.
+
 ## Unreleased - Landing page redesign
 
 - New landing page layout in `src/app/page.tsx`: sticky blurred header, hero with gradient headline and example balance card (`HeroMockup`), "Simple by design." cards, "Four steps. That's it." (`#how-it-works`), invoices section, "Built to be trusted with your money." band (`#security`), final call to action and a footer. Brand colors only (lime to sky cyan). Layout follows a reference page the owner supplied; no text, logo or claims were taken from it.

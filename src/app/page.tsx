@@ -1,3 +1,4 @@
+import { DataAttribution } from "@/components/data-attribution";
 import { ArrowRight, Link2, Network, ShieldCheck, UserRound, Wallet, Receipt, Eye } from "lucide-react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand-logo";
@@ -203,7 +204,10 @@ export default function Home() {
           </div>
           <div className="mt-10 flex flex-col gap-2 border-t border-border pt-6 text-sm text-muted sm:flex-row sm:justify-between">
             <span>© {year} Paydeck</span>
-            <span>Built on Solana.</span>
+            <span className="flex flex-col gap-1 sm:items-end">
+              <span>Built on Solana.</span>
+              <DataAttribution />
+            </span>
           </div>
         </div>
       </footer>

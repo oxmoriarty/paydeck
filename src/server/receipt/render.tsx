@@ -37,14 +37,18 @@ const wrapLines = (text: string): string[] => {
   return out;
 };
 
-function heightFor(model: ReceiptModel): number {
+/** Small print under the rows, only when a token logo from CoinGecko is drawn. Text only, no logo fetch. */
+export const RECEIPT_ATTRIBUTION = "Powered by CoinGecko API";
+const ATTRIBUTION_HEIGHT = 40;
+
+function heightFor(model: ReceiptModel, attribution: boolean): number {
   const rows = model.file.reduce((sum, r) => sum + 30 + 34 * wrapLines(r.value).length + 44, 0);
-  return OUTER * 2 + 14 + PAPER_PAD * 2 + 70 + 215 + rows + TOOTH;
+  return OUTER * 2 + 14 + PAPER_PAD * 2 + 70 + 215 + rows + (attribution ? ATTRIBUTION_HEIGHT : 0) + TOOTH;
 }
 
 /** The receipt as a PNG. Light paper with a lime and cyan strip and a torn bottom edge on the Paydeck charcoal page. Times are UTC. */
 export async function renderReceiptPng(model: ReceiptModel, logoDataUrl: string | null = null): Promise<Uint8Array> {
-  const height = heightFor(model);
+  const height = heightFor(model, logoDataUrl !== null);
   const paperWidth = WIDTH - OUTER * 2;
   const tone = TONE[model.status.tone];
   const letter = model.token.symbol.slice(0, 1).toUpperCase();
@@ -81,6 +85,7 @@ export async function renderReceiptPng(model: ReceiptModel, logoDataUrl: string 
               ))}
             </div>
           ))}
+          {logoDataUrl && <div style={{ display: "flex", justifyContent: "center", fontSize: 18, color: COLORS.muted, marginTop: 6 }}>{RECEIPT_ATTRIBUTION}</div>}
         </div>
       </div>
       <svg width={paperWidth} height={TOOTH} viewBox={`0 0 ${paperWidth} ${TOOTH}`} xmlns="http://www.w3.org/2000/svg">

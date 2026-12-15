@@ -1,5 +1,6 @@
 "use client";
 
+import { DataAttribution } from "@/components/data-attribution";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Notice } from "@/components/ui";
@@ -243,7 +244,7 @@ export function TokenSelector({
   const noteBlock = (
     <>
       <p className="text-xs text-muted">
-        Balances from your wallet. Values from CoinGecko. Only tokens you can spend and that have a current value are listed.
+        Balances from your wallet. Only tokens you can spend and that have a current value are listed.
         {data.truncated ? ` ${TOKENS_NOT_SHOWN_NOTE}` : ""}
         {data.partial ? " Some tokens could not be valued right now and are not listed." : ""}
       </p>
@@ -307,12 +308,14 @@ export function TokenSelector({
           {searchBlock}
           {noteBlock}
           {listBlock}
+          <DataAttribution />
         </>
       ) : (
         <>
           {noteBlock}
           {listBlock}
           {searchBlock}
+          <DataAttribution />
         </>
       )}
     </div>

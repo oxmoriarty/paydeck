@@ -1,5 +1,6 @@
 "use client";
 
+import { DataAttribution } from "@/components/data-attribution";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ExternalLink, FileText, Plus, Search } from "lucide-react";
@@ -83,6 +84,7 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
           </li>
         ))}
       </ul>
+      <DataAttribution />
 
       <div className="md:hidden">{newInvoice("w-full")}</div>
 

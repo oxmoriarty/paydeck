@@ -1,5 +1,6 @@
 "use client";
 
+import { DataAttribution } from "@/components/data-attribution";
 import { ChevronRight, Eye, EyeOff, FilePlus2, ScanLine, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -221,6 +222,7 @@ export function HomeTop({
             ))}
           </ul>
         )}
+        <DataAttribution className="mt-2" />
       </section>
     </>
   );

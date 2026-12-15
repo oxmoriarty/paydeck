@@ -1,3 +1,4 @@
+import { DataAttribution } from "@/components/data-attribution";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -65,6 +66,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
       </div>
       <Hero model={model} about={about} />
       <DetailRows model={model} />
+      {about && <DataAttribution />}
       {model.notice && (
         <p role="status" className="rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-muted">
           {model.notice}

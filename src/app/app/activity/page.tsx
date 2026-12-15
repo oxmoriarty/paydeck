@@ -1,3 +1,4 @@
+import { DataAttribution } from "@/components/data-attribution";
 import type { Metadata } from "next";
 import { ActivityList } from "@/features/activity/activity-list";
 import { lookupActivityTokens } from "@/features/activity/lookup";
@@ -24,6 +25,7 @@ export default async function ActivityPage() {
     <PageContainer className="space-y-4">
       <h1 className="sr-only">Activity</h1>
       <ActivityList rows={items.map((a) => buildRow(a, mint, logos, details))} />
+      {items.length > 0 && <DataAttribution />}
     </PageContainer>
   );
 }

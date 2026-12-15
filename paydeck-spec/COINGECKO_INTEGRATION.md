@@ -135,3 +135,8 @@ The wallet portfolio prices tokens in batches, not one request per mint:
 
 ## Preferred currency (D-23)
 Fiat conversion uses the account's preferred currency (NGN, USD or EUR). The USDC to fiat rate and the token USD prices are converted by `src/server/market/rates.ts` and the pure `src/lib/account/currency-display.ts`. Values are estimates and labelled as such. The portfolio batching limits above apply per load (top 50 shown, 300 mint ceiling, no cache). Not verified without a CoinGecko key.
+
+## Attribution
+Follows the [CoinGecko attribution guide](https://brand.coingecko.com/resources/attribution-guide). Paydeck uses the on-chain endpoints for prices, logos and liquidity, and `/exchange_rates` for fiat conversion. The guide lists "Powered by CoinGecko API" for both price data and on-chain data, so one line covers both: the official CoinGecko logo (`public/brand/coingecko.svg`, unmodified, 16px, decorative) and the text "Powered by CoinGecko API", linked to `https://www.coingecko.com/en/api/?utm_source=paydeck&utm_medium=referral`. The component is `src/components/data-attribution.tsx`. No wording implies a partnership or endorsement.
+
+It appears once per page, near the data: landing footer, Home (under Tokens), Tokens, Activity (when it has rows), Sales (under the stat cards), the Pay token picker, Transaction details (only when the "About" estimate shows), and the shareable receipt page. The receipt PNG and PDF carry the text only, in small print, when a token logo is drawn. Pages with no CoinGecko data (login, signup, settings, receive) have none. The per-row logo links on search results (`TokenPageLink`) are separate and stay.
