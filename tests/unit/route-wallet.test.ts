@@ -6,13 +6,13 @@ import { orderRequestSchema } from "@/lib/payments/schemas";
 const base = { inputMint: "So11111111111111111111111111111111111111112", recipientReference: `rcp_${"a".repeat(24)}.${"b".repeat(24)}`, inputAmountBaseUnits: "100", idempotencyKey: "idem-key-12345" };
 
 describe("parseOrderWallet", () => {
-  it("accepts catalog ids and embedded, ignores anything else", () => {
-    for (const id of ["phantom", "solflare", "jupiter", "backpack", "trust", "embedded"]) expect(parseOrderWallet(id)).toBe(id);
+  it("accepts catalog ids, ignores anything else", () => {
+    for (const id of ["phantom", "solflare", "jupiter", "backpack", "trust"]) expect(parseOrderWallet(id)).toBe(id);
     for (const v of ["Phantom", "phantom ", "", "x".repeat(500), 5, null, undefined, {}, ["phantom"]]) expect(parseOrderWallet(v)).toBeNull();
   });
   it("only Phantom excludes jupiterz", () => {
     expect(excludesJupiterzFor("phantom")).toBe(true);
-    for (const id of ["solflare", "jupiter", "backpack", "trust", "embedded", null] as const) expect(excludesJupiterzFor(id)).toBe(false);
+    for (const id of ["solflare", "jupiter", "backpack", "trust", null] as const) expect(excludesJupiterzFor(id)).toBe(false);
   });
 });
 
@@ -28,7 +28,6 @@ describe("order request schema", () => {
 describe("routingWalletFor (server fallback, D-49)", () => {
   it("a valid wallet from the client wins over the linked name", () => {
     expect(routingWalletFor("solflare", "Phantom")).toBe("solflare");
-    expect(routingWalletFor("embedded", "Phantom")).toBe("embedded");
   });
   it("without a valid client wallet the linked wallet name is mapped to a catalog id", () => {
     expect(routingWalletFor(undefined, "Phantom")).toBe("phantom");

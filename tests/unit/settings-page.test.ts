@@ -102,10 +102,6 @@ describe("Change wallet", () => {
     for (const t of ["/api/wallet/recovery/email-code", "/api/wallet/recovery/email-verify", "/api/wallet/recovery/request", "wallet-recovery"]) expect(recover).toContain(t);
     expect(recover).toContain('returnPath: "/app/settings"');
   });
-  it("embedded only panels stay gated", () => {
-    expect(page).toContain('walletKind === "embedded" && <EmbeddedWalletPanel');
-    expect(change).toContain('embedded && step === "ask" ? "replace"');
-  });
 });
 
 describe("settings controls", () => {

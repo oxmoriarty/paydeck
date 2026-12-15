@@ -59,30 +59,6 @@ export function recoveryCompletedEmail(args: { to: string; newAddress: string })
   };
 }
 
-export function passkeyResetRequestedEmail(args: { to: string; completesAt: string }): SecurityEmail {
-  return {
-    to: args.to,
-    subject: "Paydeck: passkey check reset requested",
-    text: [
-      "A request was made to turn off the passkey check at Send on your Paydeck account, because the passkey is not available.",
-      `The check stays on until ${args.completesAt} (48 hour waiting period). The change is applied by a scheduled job or when you open Settings after that time, so it can take up to 24 hours longer.`,
-      "If this was not you, sign in and cancel the reset in Settings, then change your password.",
-    ].join("\n"),
-  };
-}
-
-export function passkeyResetCompletedEmail(args: { to: string }): SecurityEmail {
-  return {
-    to: args.to,
-    subject: "Paydeck: passkey check turned off",
-    text: [
-      "The passkey check at Send on your Paydeck account was turned off after a reset request, and the stored passkey was removed.",
-      "Nothing else changed. You can turn the check on again in Settings with a new passkey.",
-      "If this was not you, contact support immediately.",
-    ].join("\n"),
-  };
-}
-
 export function passwordChangedEmail(args: { to: string; resetUrl: string }): SecurityEmail {
   return {
     to: args.to,

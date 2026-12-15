@@ -9,7 +9,6 @@ const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "u
 const APP_PAGES = [
   "src/app/app/page.tsx",
   "src/app/app/activity/page.tsx",
-  "src/app/app/deposit/page.tsx",
   "src/app/app/invoices/page.tsx",
   "src/app/app/invoices/[reference]/page.tsx",
   "src/app/app/pay/page.tsx",

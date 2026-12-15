@@ -70,11 +70,6 @@ export async function replaceWalletTwoSignature(
     newProof: Proof;
     walletName: string | null;
     ipHash: string;
-    /**
-     * Set when the kind of the account's wallet changes or stays embedded. Uses replace_wallet_with_kind, which sets
-     * the kind in the same transaction as the swap. Left out for external to external, which uses replace_wallet.
-     */
-    newKind?: "external" | "embedded";
     now?: Date;
   },
 ): Promise<ReplaceResult> {
@@ -85,14 +80,13 @@ export async function replaceWalletTwoSignature(
   const next = await verifyProof(deps, { userId: a.userId, address: a.newAddress, purpose: "wallet-replace-new", proof: a.newProof, now: a.now });
   if (!next) return { ok: false, reason: "new_signature_invalid" };
   const out = status(
-    await deps.rpc(a.newKind ? "replace_wallet_with_kind" : "replace_wallet", {
+    await deps.rpc("replace_wallet", {
       p_user_id: a.userId,
       p_old_challenge_id: old.row.id,
       p_old_nonce_hash: old.row.nonce_hash,
       p_new_challenge_id: next.row.id,
       p_new_nonce_hash: next.row.nonce_hash,
       p_new_address: a.newAddress,
-      ...(a.newKind ? { p_new_kind: a.newKind } : {}),
       p_wallet_name: a.walletName,
       p_ip_hash: a.ipHash,
       ...(a.now ? { p_now: a.now.toISOString() } : {}),

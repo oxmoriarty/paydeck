@@ -2,7 +2,6 @@ import { errors, json } from "@/lib/api/respond";
 import { logError } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import { replaceRequestSchema } from "@/lib/validation/schemas";
-import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { recordAudit } from "@/server/services/audit";
 import { replaceWalletTwoSignature } from "@/server/services/wallet-change";
 import { walletChangeDeps } from "@/server/wallet-change";
@@ -22,13 +21,6 @@ export async function POST(request: Request) {
   const body = parsed.data;
   const { data: current } = await adminClient().from("wallets").select("address").eq("user_id", g.user.id).maybeSingle();
   if (!current) return errors.forbidden();
-  // Embedded wallets: switching to or from one records the new kind in the same transaction as the swap. The new wallet
-  // proves control with the same signed message as any wallet. Embedded needs the feature on and the migration applied.
-  const currentKind = await walletKindFor(g.user.id);
-  const wantKind = body.newWalletKind ?? "external";
-  if (wantKind === "embedded" && (!embeddedWalletsConfig().enabled || !(await walletKindAvailable()))) {
-    return json({ error: "not_found", message: "Not available." }, 404);
-  }
   try {
     const r = await replaceWalletTwoSignature(walletChangeDeps(), {
       userId: g.user.id,
@@ -38,7 +30,6 @@ export async function POST(request: Request) {
       newProof: body.new,
       walletName: body.walletName ?? null,
       ipHash: g.ipHash,
-      ...(wantKind === "embedded" || currentKind === "embedded" ? { newKind: wantKind } : {}),
     });
     if (r.ok) return json({ ok: true });
     await recordAudit({ type: "wallet_replace_failed", actorUserId: g.user.id, ipHash: g.ipHash, metadata: { reason: r.reason } });

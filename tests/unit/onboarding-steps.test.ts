@@ -70,9 +70,9 @@ describe("onboarding steps", () => {
     expect(wallet).toContain('<LoginWallets detected={wallets} busy={busy !== null} returnTo="/app" purpose="link"');
     expect(wallet).toContain("Connect your wallet");
     expect(wallet).toContain('purpose: "signup"');
-    expect(wallet).toContain("Create a wallet");
-    expect(wallet).toContain("Connect my wallet");
-    expect(wallet).toContain("<OrDivider />");
+    expect(wallet).not.toContain("Create a wallet");
+    expect(wallet).not.toContain("Connect my wallet");
+    expect(wallet).not.toContain("<OrDivider />");
     expect(wallet).not.toContain("WalletPicker");
     expect(wallet).not.toContain("Paydeck never holds your funds");
     expect(wallets).toContain('purpose = "login"');

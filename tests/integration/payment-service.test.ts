@@ -559,7 +559,7 @@ describe("wallet added Lighthouse checks on Jupiter swaps with lookup tables (D-
 
   describe("wallet route set (D-48)", () => {
     const excluded = () => order.mock.calls.at(-1)?.[0]?.excludeRouters;
-    for (const [wallet, want] of [["phantom", "jupiterz"], ["solflare", undefined], ["backpack", undefined], ["jupiter", undefined], ["trust", undefined], ["embedded", undefined], [undefined, undefined], ["Phantom", undefined], ["unknown", undefined], ["phantom ", undefined]] as const) {
+    for (const [wallet, want] of [["phantom", "jupiterz"], ["solflare", undefined], ["backpack", undefined], ["jupiter", undefined], ["trust", undefined], [undefined, undefined], ["Phantom", undefined], ["unknown", undefined], ["phantom ", undefined]] as const) {
       it(`${String(wallet)} requests ${want ? "excludeRouters=jupiterz" : "all routes"}`, async () => {
         fresh();
         clearJupiterzNotes();

@@ -2,7 +2,6 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import type { Viewport } from "next";
 import type { ReactNode } from "react";
-import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { onboardingState, type OnboardingState } from "@/server/services/onboarding";
 import { AppShell } from "./app-shell";
 
@@ -23,11 +22,9 @@ export async function completedAccount(user: User | null): Promise<CompletedAcco
 
 /** The sidebar, top bar and bottom tab bar around `children`. Shared by the /app layout and public pages seen by a signed in account. */
 export async function AccountShell({ account, children }: { account: CompletedAccount; children: ReactNode }) {
-  const { user, state } = account;
-  // The Deposit link shows only for a Paydeck wallet while embedded wallets are enabled.
-  const deposit = embeddedWalletsConfig().enabled && (await walletKindFor(user.id)) === "embedded";
+  const { state } = account;
   return (
-    <AppShell username={state.username} address={state.walletAddress} merchant={state.accountType === "merchant"} deposit={deposit}>
+    <AppShell username={state.username} address={state.walletAddress} merchant={state.accountType === "merchant"}>
       {children}
     </AppShell>
   );

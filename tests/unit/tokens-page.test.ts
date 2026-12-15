@@ -131,11 +131,10 @@ describe("search filter", () => {
 describe("Tokens page source", () => {
   const list = read("src/features/tokens/token-list.tsx");
   const page = read("src/app/app/tokens/page.tsx");
-  it("shows the Pay and Receive actions, Deposit only when Home does", () => {
+  it("shows the Pay and Receive actions, no Deposit action", () => {
     expect(list).toContain('href="/app/pay"');
     expect(list).toContain('href="/app/receive"');
-    expect(list).toMatch(/deposit &&/);
-    expect(page).toMatch(/embeddedWalletsConfig\(\)\.enabled && .*=== "embedded"/);
+    expect(list).not.toContain("/app/deposit");
   });
   it("has a back arrow to Home on phones and the Tokens title", () => {
     expect(list).toMatch(/href="\/app"[^>]*aria-label="Back to Home"/);

@@ -1,10 +1,7 @@
 import { randomBytes } from "node:crypto";
-import bs58 from "bs58";
-import nacl from "tweetnacl";
 import { deriveAta, SPL_TOKEN_ACCOUNT_SIZE } from "../solana/ata";
 import { RpcError, type SolanaRpc } from "../solana/rpc";
 import { buildUsdcTransfer } from "../solana/transfer";
-import { parseTransaction, sameBytes, TxParseError } from "../solana/transaction";
 import { verifyFinalizedRefund } from "../solana/verify-refund";
 import { StoreError, type PaymentStore } from "../payments/store";
 import type { RefundStore } from "./store";
@@ -200,87 +197,6 @@ export async function submitRefund(
       }
       throw e;
     }
-  }
-  return reconcileRefund(deps, input.reference);
-}
-
-/**
- * Embedded wallets sign without sending (Openfort sign-only), so the browser holds a signed transaction and no signature
- * is known yet. This accepts that signed transaction, and submits it from the SERVER, never through a public browser RPC.
- *
- * Nothing about the refund is decided by the client. The signed message must be byte for byte one of the two messages the
- * server itself builds from the stored refund (same merchant wallet, destination, amount, blockhash; with or without the
- * create-account instruction), and the one required signature must verify for the merchant wallet. Anything else is
- * refused and nothing is sent. After the send the normal path takes over: the signature is recorded and the refund is
- * confirmed only by independent finalized verification.
- */
-export async function submitSignedRefund(
-  deps: RefundDeps,
-  input: { reference: string; merchantUserId: string; signedTransactionBase64: string },
-): Promise<RefundResult> {
-  const found = await deps.refunds.get(input.reference);
-  if (!found || found.refund.merchant_user_id !== input.merchantUserId) return fail(404, "not_found", "Refund not found.");
-  const r = found.refund;
-  if (r.status !== "pending") return reconcileRefund(deps, input.reference);
-  if (!r.recent_blockhash) return fail(409, "not_refundable", "This refund cannot be submitted.");
-  if (r.order_expires_at && Date.parse(r.order_expires_at) <= (deps.now ?? Date.now)()) {
-    await deps.refunds.transition(input.reference, ["pending"], "failed", "order_expired");
-    return fail(409, "order_expired", "The refund was not signed in time. Nothing was sent. Start a new refund.");
-  }
-
-  let signed;
-  try {
-    signed = parseTransaction(input.signedTransactionBase64);
-  } catch (e) {
-    if (e instanceof TxParseError) return fail(400, "invalid_transaction", "The signed refund could not be read. Nothing was sent.");
-    throw e;
-  }
-  const signer = found.signer_wallet_address;
-  const sig = signed.signatures[0];
-  const expectedKinds = [false, true];
-  let matches = false;
-  if (signed.numRequiredSignatures === 1 && signed.signatures.length === 1 && signed.accountKeys[0] === signer && sig) {
-    for (const createRecipientAta of expectedKinds) {
-      const built = await buildUsdcTransfer({
-        sender: signer,
-        recipient: r.recipient_wallet_address,
-        usdcMint: deps.config.usdcMint,
-        usdcTokenProgram: deps.config.usdcTokenProgram,
-        amountBaseUnits: BigInt(r.amount_usdc_base_units),
-        decimals: USDC_DECIMALS,
-        recentBlockhash: r.recent_blockhash,
-        createRecipientAta,
-      });
-      if (sameBytes(parseTransaction(built.transactionBase64).messageBytes, signed.messageBytes)) {
-        matches = true;
-        break;
-      }
-    }
-  }
-  if (!matches || !sig || !nacl.sign.detached.verify(signed.messageBytes, sig, bs58.decode(signer))) {
-    logError("refund_signed_transaction_rejected", { reference: input.reference });
-    return fail(400, "invalid_transaction", "The signed refund does not match this refund. Nothing was sent.");
-  }
-
-  const signature = bs58.encode(sig);
-  // Record first, so a transaction that lands is always tracked and verified. A send that fails leaves the refund
-  // submitted, and reconciliation fails it once the blockhash has expired without a landing.
-  try {
-    const rec = await deps.refunds.recordSubmission(input.reference, input.merchantUserId, signature);
-    if (!rec) return fail(404, "not_found", "Refund not found.");
-    if (!rec.applied && rec.refund.status === "failed") return fail(409, "order_expired", "The refund was not signed in time. Nothing was sent. Start a new refund.");
-  } catch (e) {
-    if (e instanceof StoreError && e.code === "unique_violation") return fail(409, "signature_in_use", "That signature is already used by another refund.");
-    throw e;
-  }
-  try {
-    await deps.rpc.sendTransaction(input.signedTransactionBase64);
-  } catch (e) {
-    if (e instanceof RpcError) {
-      logError("refund_send_failed", { reference: input.reference });
-      return fail(502, "send_failed", "The refund could not be sent to Solana. Check its status in a moment before trying again.");
-    }
-    throw e;
   }
   return reconcileRefund(deps, input.reference);
 }

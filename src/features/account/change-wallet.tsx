@@ -19,18 +19,13 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  */
 export function ChangeWallet({
   userId,
-  walletKind,
-  embeddedEnabled,
   recovery,
   merchant,
 }: {
   userId: string;
-  walletKind: "external" | "embedded";
-  embeddedEnabled: boolean;
   recovery: RecoverySummary;
   merchant: boolean;
 }) {
-  const embedded = walletKind === "embedded";
   const pending = recovery?.status === "pending";
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("ask");
@@ -83,8 +78,7 @@ export function ChangeWallet({
     return <SettingRow icon={KeyRound} title="Change wallet" below={<RecoverWallet recovery={recovery} view="pending" />} />;
   }
 
-  // A Paydeck wallet has no recovery path (its own recovery method applies), so it goes straight to the replace step.
-  const current: Step = embedded && step === "ask" ? "replace" : step;
+  const current: Step = step;
   const choice = "flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-bg px-4 py-2 text-left hover:bg-[#222226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
   return (
@@ -112,7 +106,7 @@ export function ChangeWallet({
             className="sheet-up max-h-dvh w-full max-w-md space-y-4 overflow-y-auto rounded-t-3xl border border-border bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:rounded-2xl md:p-6"
           >
             <div className="flex items-center gap-2">
-              {current !== "ask" && !embedded && (
+              {current !== "ask" && (
                 <button
                   type="button"
                   aria-label="Back"
@@ -152,7 +146,7 @@ export function ChangeWallet({
                 </button>
               </div>
             )}
-            {current === "replace" && <ReplaceWallet userId={userId} walletKind={walletKind} embeddedEnabled={embeddedEnabled} />}
+            {current === "replace" && <ReplaceWallet userId={userId} />}
             {current === "recover" && <RecoverWallet recovery={recovery} view="start" merchant={merchant} />}
           </div>
         </div>

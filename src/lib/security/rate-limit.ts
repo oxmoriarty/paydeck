@@ -53,10 +53,6 @@ export const POLICIES = {
   fxRates: { name: "fx-rates", windowSeconds: 60, max: 30 },
   refundCreate: { name: "refund-create", windowSeconds: 60, max: 10 },
   refundVerify: { name: "refund-verify", windowSeconds: 60, max: 30 },
-  /** Paydeck passkey check: challenge, register, enable and disable calls per account. */
-  passkeyAttempt: { name: "passkey-attempt", windowSeconds: 60, max: 20 },
-  /** Passkey check reset: email code, verify, request and complete calls per account. Cancel is not rate limited. */
-  passkeyResetUser: { name: "passkey-reset-user", windowSeconds: 600, max: 10 },
   /** Password changed alert email: per account, so the route cannot be used to spam an inbox. */
   passwordChangedAlert: { name: "password-changed-alert", windowSeconds: 3600, max: 3 },
   onboardingProfile: { name: "onboarding-profile", windowSeconds: 600, max: 10 },

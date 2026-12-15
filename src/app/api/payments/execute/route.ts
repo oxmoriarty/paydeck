@@ -4,7 +4,6 @@ import { executePayment } from "@/lib/payments/service";
 import { executeRequestSchema } from "@/lib/payments/schemas";
 import { clientIp, hashIp } from "@/lib/security/ip";
 import { checkRateLimits, POLICIES } from "@/lib/security/rate-limit";
-import { enforceSendCheck } from "@/server/passkey";
 import { paymentDeps, PaymentsNotConfigured } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
@@ -34,13 +33,7 @@ export async function POST(request: Request) {
   const parsed = executeRequestSchema.safeParse(raw);
   if (!parsed.success) return errors.badRequest();
 
-  // Paydeck passkey check: for an account whose embedded wallet has it turned on, a fresh assertion bound to this payment is
-  // required before anything is submitted. Guests and every other account are unaffected.
-  const { passkey, ...executeInput } = parsed.data;
-  if (user) {
-    const blocked = await enforceSendCheck(user.id, executeInput.reference, passkey);
-    if (blocked) return blocked;
-  }
+  const executeInput = parsed.data;
 
   try {
     const result = await executePayment(paymentDeps(), { userId: user?.id ?? null, ...executeInput });

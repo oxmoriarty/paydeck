@@ -15,7 +15,6 @@ describe("shared account shell", () => {
     expect(layout).not.toContain("<AppShell");
   });
   it("the shared helper holds the shell data loading and never redirects", () => {
-    expect(shell).toContain("walletKindFor");
     expect(shell).toContain('state.accountType === "merchant"');
     expect(shell).toContain('state.stage === "complete"');
     expect(shell).not.toContain("redirect(");

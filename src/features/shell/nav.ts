@@ -1,10 +1,10 @@
 /** Framework-free navigation rules for the signed in app shell. */
 
-export type NavIconName = "home" | "pay" | "receive" | "activity" | "invoices" | "sales" | "deposit" | "settings";
+export type NavIconName = "home" | "pay" | "receive" | "activity" | "invoices" | "sales" | "settings";
 export type NavItem = { href: string; label: string; icon: NavIconName };
 
-/** Sidebar items in order. Invoices and Sales are merchant only. Deposit shows only for a Paydeck wallet with embedded wallets on. */
-export function sidebarItems({ merchant, deposit }: { merchant: boolean; deposit: boolean }): NavItem[] {
+/** Sidebar items in order. Invoices and Sales are merchant only. */
+export function sidebarItems({ merchant }: { merchant: boolean }): NavItem[] {
   return [
     { href: "/app", label: "Home", icon: "home" },
     { href: "/app/pay", label: "Pay", icon: "pay" },
@@ -16,7 +16,6 @@ export function sidebarItems({ merchant, deposit }: { merchant: boolean; deposit
           { href: "/app/sales", label: "Sales", icon: "sales" as const },
         ]
       : []),
-    ...(deposit ? [{ href: "/app/deposit", label: "Deposit", icon: "deposit" as const }] : []),
     { href: "/app/settings", label: "Settings", icon: "settings" },
   ];
 }
@@ -37,7 +36,7 @@ export function isActive(pathname: string, href: string): boolean {
 
 /** Pages reached from Home keep the closest tab highlighted. Sales and Invoices belong to Home on phones. */
 export function isTabActive(pathname: string, href: string): boolean {
-  if (href === "/app") return pathname === "/app" || /^\/app\/(invoices|sales|receive|deposit|tokens)(\/|$)/.test(pathname);
+  if (href === "/app") return pathname === "/app" || /^\/app\/(invoices|sales|receive|tokens)(\/|$)/.test(pathname);
   return isActive(pathname, href);
 }
 

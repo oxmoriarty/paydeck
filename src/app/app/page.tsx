@@ -8,7 +8,6 @@ import { nowMs } from "@/lib/format/now";
 import { isUsdcOutput, receivedAmountText, sumUsdcOutputs } from "@/lib/format/received-amount";
 import { usdc, usdcTwoDecimals } from "@/lib/format/usdc";
 import { preferredCurrency } from "@/server/account";
-import { embeddedWalletsConfig, walletKindFor } from "@/server/embedded";
 import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { usdRatesOrNull } from "@/server/market/rates";
@@ -30,8 +29,6 @@ export default async function AppHome() {
     activity.filter((a) => a.direction === "received" && a.payment_status === "confirmed").map((a) => ({ ...a, amount: a.received_usdc_base_units })),
     mint,
   );
-  // The Deposit action shows only for a Paydeck wallet while embedded wallets are enabled.
-  const showDeposit = embeddedWalletsConfig().enabled && (await walletKindFor(user.id)) === "embedded";
   const merchant = state.accountType === "merchant";
   const recent = activity.slice(0, RECENT);
 
@@ -43,7 +40,6 @@ export default async function AppHome() {
         username={state.username}
         address={state.walletAddress}
         merchant={merchant}
-        deposit={showDeposit}
         receivedText={`Received ${usdcTwoDecimals(received) ?? usdc(received)}`}
       >
         {merchant && (

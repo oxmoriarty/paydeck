@@ -80,7 +80,7 @@ describe("resume onboarding", () => {
   });
 
   it("protected app pages use requireAccount, which redirects an unfinished account to /signup with the destination", () => {
-    for (const f of ["page", "activity/page", "pay/page", "receive/page", "settings/page", "tokens/page", "deposit/page"]) {
+    for (const f of ["page", "activity/page", "pay/page", "receive/page", "settings/page", "tokens/page"]) {
       expect(read(`src/app/app/${f}.tsx`)).toContain("requireAccount()");
     }
     const guard = read("src/server/services/page-auth.ts");

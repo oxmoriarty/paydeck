@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { assertionSchema } from "../passkey/schemas";
 import { walletAddressSchema, usernameSchema } from "../validation/schemas";
 
 export const idempotencyKeySchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/);
@@ -67,9 +66,7 @@ export const executeRequestSchema = z.object({
   guestWallet: walletAddressSchema.optional(),
   /** Wallet name and platform for refusal logs only. Untrusted, never used for a decision. */
   walletName: z.string().trim().max(60).optional(),
-  walletPlatform: z.enum(["extension", "in-app", "deeplink", "embedded"]).optional(),
-  /** Paydeck passkey check (embedded wallets with the check on). Verified server side against a challenge bound to this reference. */
-  passkey: assertionSchema.optional(),
+  walletPlatform: z.enum(["extension", "in-app", "deeplink"]).optional(),
 });
 
 export const createInvoiceSchema = z
@@ -98,11 +95,6 @@ export const createRefundSchema = z
   })
   .strict()
   .refine((v) => (v.amount !== undefined) !== (v.full === true), { message: "Provide either an amount or full." });
-
-/** The browser sends only the signed transaction (base64). Everything else is decided by the server. */
-export const submitSignedRefundSchema = z
-  .object({ signedTransaction: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(100).max(2000), passkey: assertionSchema.optional() })
-  .strict();
 
 export const verifyRefundSchema = z
   .object({ signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/).optional() })

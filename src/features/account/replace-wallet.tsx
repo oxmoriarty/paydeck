@@ -4,9 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
-import { embeddedErrorMessage } from "@/lib/embedded/errors";
-import { EmbeddedMount } from "@/features/embedded/embedded-mount";
-import { waitForEmbeddedApi, type EmbeddedApi } from "@/features/embedded/bridge";
 import { browserProofStash, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
@@ -29,27 +26,14 @@ async function signFor(wallet: SolanaWallet, purpose: "wallet-replace-old" | "wa
   return { address, proof };
 }
 
-async function signForEmbedded(api: EmbeddedApi, address: string, purpose: "wallet-replace-old" | "wallet-replace-new") {
-  const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose });
-  if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
-  const signature = await api.signMessage(address, challenge.data.message);
-  const proof: Proof = { challengeId: challenge.data.challengeId, nonce: challenge.data.nonce, signature };
-  return { address, proof };
-}
-
-/**
- * `userId` binds the first signature (browser and wallet app return flows) to the signed in user.
- * `walletKind` is how the CURRENT wallet is held. `embeddedEnabled` is true when Create a wallet may be offered for the new wallet.
- */
-export function ReplaceWallet({ userId, walletKind = "external", embeddedEnabled = false }: { userId: string; walletKind?: "external" | "embedded"; embeddedEnabled?: boolean }) {
+/** `userId` binds the first signature (browser and wallet app return flows) to the signed in user. */
+export function ReplaceWallet({ userId }: { userId: string }) {
   const router = useRouter();
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [oldProof, setOldProof] = useState<Proof | null>(null);
-  const [creating, setCreating] = useState(false);
-  const currentEmbedded = walletKind === "embedded";
 
   const refresh = useCallback(() => setWallets(listWallets()), []);
   useEffect(() => {
@@ -93,57 +77,10 @@ export function ReplaceWallet({ userId, walletKind = "external", embeddedEnabled
     }
   }
 
-  // Paydeck wallet: signs the first message when it is the current wallet, or is created as the new wallet.
-  async function stepEmbedded() {
-    setError("");
-    setDone(false);
-    setBusy("embedded");
-    if (oldProof && !currentEmbedded) setCreating(true);
-    try {
-      const api = await waitForEmbeddedApi(20000).catch(() => {
-        throw new Error("We could not reach your Paydeck wallet. Try again.");
-      });
-      if (!oldProof) {
-        const mine = api.address();
-        if (!mine) throw new Error("Your Paydeck wallet is not available. Try again.");
-        const { proof } = await signForEmbedded(api, mine, "wallet-replace-old");
-        setOldProof(proof);
-      } else {
-        const address = api.address() ?? (await api.createWallet());
-        const { proof } = await signForEmbedded(api, address, "wallet-replace-new");
-        const res = await postJson("/api/wallet/replace", { newWalletAddress: address, old: oldProof, new: proof, walletName: "Paydeck wallet", newWalletKind: "embedded" });
-        if (!res.ok) throw new Error(res.data.message ?? "Wallet verification failed.");
-        setOldProof(null);
-        browserProofStash()?.clear();
-        setDone(true);
-        router.refresh();
-      }
-    } catch (e) {
-      setOldProof(null);
-      browserProofStash()?.clear();
-      setError(embeddedErrorMessage(e, "Wallet connection was cancelled or failed. Try again."));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const embeddedStepShown = oldProof ? embeddedEnabled && !currentEmbedded : currentEmbedded;
-
   return (
     <div className="space-y-3">
-      {(creating || currentEmbedded) && <EmbeddedMount creating={creating} />}
-      {currentEmbedded && (
-        <Notice tone="info">
-          Your current wallet is a Paydeck wallet. Move your funds out first (send them, or use Export key). After the change, Paydeck no longer shows it.
-        </Notice>
-      )}
       <p className="text-sm text-muted">{oldProof ? "Step 2 of 2: sign with your new wallet." : "Step 1 of 2: sign with your current wallet."}</p>
-      {embeddedStepShown && (
-        <Button variant="secondary" className="w-full justify-start" loading={busy === "embedded"} disabled={busy !== null} onClick={stepEmbedded}>
-          {oldProof ? "Create a wallet" : "Current wallet: your Paydeck wallet"}
-        </Button>
-      )}
-      {!oldProof && currentEmbedded ? null : wallets.length === 0 ? (
+      {wallets.length === 0 ? (
         <WalletPicker detected={wallets} deeplink={{ purpose: oldProof ? "replace-new" : "replace-old", returnPath: "/app/settings", context: { ownerId: userId } }} />
       ) : (
         <ul className="space-y-2">

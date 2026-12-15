@@ -70,7 +70,6 @@ describe("where the attribution appears", () => {
     "src/app/signup/page.tsx",
     "src/app/app/settings/page.tsx",
     "src/app/app/receive/page.tsx",
-    "src/app/app/deposit/page.tsx",
     "src/app/app/invoices/page.tsx",
     "src/app/app/page.tsx",
     "src/app/app/sales/page.tsx",

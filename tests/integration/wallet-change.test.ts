@@ -111,60 +111,12 @@ beforeAll(async () => {
 
 const kindOf = async (id: string) => (await as<{ wallet_kind: string }>(db, svc, "select wallet_kind from wallets where user_id=$1", [id]))[0].wallet_kind;
 
-describe("wallet kind (embedded wallets)", () => {
+describe("wallet kind", () => {
   it("an existing wallet is external, and an external to external replacement does not touch the kind", async () => {
     const u = await makeUser("personal");
     expect(await kindOf(u.id)).toBe("external");
     expect(await replace(u, kp())).toEqual({ ok: true });
     expect(await kindOf(u.id)).toBe("external");
-  });
-
-  it("replacing with an embedded wallet records the kind in the same step, and switching back clears it", async () => {
-    const u = await makeUser("personal");
-    const priv = kp();
-    const r = await replaceWalletTwoSignature(deps(), {
-      userId: u.id,
-      currentAddress: await walletOf(u.id),
-      newAddress: priv.address,
-      oldProof: await proof(u.id, u.w, "wallet-replace-old"),
-      newProof: await proof(u.id, priv, "wallet-replace-new"),
-      walletName: "Paydeck wallet",
-      ipHash: "iphash",
-      newKind: "embedded",
-    });
-    expect(r).toEqual({ ok: true });
-    expect(await kindOf(u.id)).toBe("embedded");
-    const back = kp();
-    const r2 = await replaceWalletTwoSignature(deps(), {
-      userId: u.id,
-      currentAddress: priv.address,
-      newAddress: back.address,
-      oldProof: await proof(u.id, priv, "wallet-replace-old"),
-      newProof: await proof(u.id, back, "wallet-replace-new"),
-      walletName: null,
-      ipHash: "iphash",
-      newKind: "external",
-    });
-    expect(r2).toEqual({ ok: true });
-    expect(await kindOf(u.id)).toBe("external");
-  });
-
-  it("a failed embedded replacement leaves the wallet and kind alone", async () => {
-    const u = await makeUser("personal");
-    const priv = kp();
-    const r = await replaceWalletTwoSignature(deps(), {
-      userId: u.id,
-      currentAddress: await walletOf(u.id),
-      newAddress: priv.address,
-      oldProof: await proof(u.id, kp(), "wallet-replace-old"),
-      newProof: await proof(u.id, priv, "wallet-replace-new"),
-      walletName: null,
-      ipHash: "iphash",
-      newKind: "embedded",
-    });
-    expect(r.ok).toBe(false);
-    expect(await kindOf(u.id)).toBe("external");
-    expect(await walletOf(u.id)).toBe(u.w.address);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowUpRight, FileText, House, QrCode, Settings, Store, type LucideIcon } from "lucide-react";
+import { Activity, ArrowUpRight, FileText, House, QrCode, Settings, Store, type LucideIcon } from "lucide-react";
 import type { NavIconName } from "./nav";
 
 const ICONS: Record<NavIconName, LucideIcon> = {
@@ -8,7 +8,6 @@ const ICONS: Record<NavIconName, LucideIcon> = {
   activity: Activity,
   invoices: FileText,
   sales: Store,
-  deposit: ArrowDownToLine,
   settings: Settings,
 };
 

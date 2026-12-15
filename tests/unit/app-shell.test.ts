@@ -6,22 +6,18 @@ import { portfolioTotal } from "@/features/home/total";
 import { usdcTwoDecimals } from "@/lib/format/usdc";
 
 const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "utf8");
-const labels = (o: { merchant: boolean; deposit: boolean }) => sidebarItems(o).map((i) => i.label);
+const labels = (o: { merchant: boolean }) => sidebarItems(o).map((i) => i.label);
 
 describe("sidebar items", () => {
   it("personal accounts: Home, Pay, Receive, Activity, Settings in order", () => {
-    expect(labels({ merchant: false, deposit: false })).toEqual(["Home", "Pay", "Receive", "Activity", "Settings"]);
+    expect(labels({ merchant: false })).toEqual(["Home", "Pay", "Receive", "Activity", "Settings"]);
   });
   it("merchants also get Invoices and Sales before Settings", () => {
-    expect(labels({ merchant: true, deposit: false })).toEqual(["Home", "Pay", "Receive", "Activity", "Invoices", "Sales", "Settings"]);
-  });
-  it("Deposit appears only when asked for", () => {
-    expect(labels({ merchant: false, deposit: true })).toContain("Deposit");
-    expect(labels({ merchant: true, deposit: false })).not.toContain("Deposit");
+    expect(labels({ merchant: true })).toEqual(["Home", "Pay", "Receive", "Activity", "Invoices", "Sales", "Settings"]);
   });
   it("links point at the existing routes", () => {
-    expect(sidebarItems({ merchant: true, deposit: true }).map((i) => i.href)).toEqual([
-      "/app", "/app/pay", "/app/receive", "/app/activity", "/app/invoices", "/app/sales", "/app/deposit", "/app/settings",
+    expect(sidebarItems({ merchant: true }).map((i) => i.href)).toEqual([
+      "/app", "/app/pay", "/app/receive", "/app/activity", "/app/invoices", "/app/sales", "/app/settings",
     ]);
   });
 });
@@ -99,7 +95,7 @@ describe("account home source", () => {
   });
   it("always has four actions with Scan opening the scanner sheet", () => {
     expect(top).toContain("sheet");
-    for (const l of ["Pay", "Receive", "Scan", "Deposit", "Invoice", "Activity"]) expect(top).toContain(`label: "${l}"`);
+    for (const l of ["Pay", "Receive", "Scan", "Invoice", "Activity"]) expect(top).toContain(`label: "${l}"`);
   });
   it("has empty states for tokens and activity", () => {
     expect(top).toContain("No tokens yet.");

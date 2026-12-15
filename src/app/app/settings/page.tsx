@@ -9,8 +9,6 @@ import { RecipientGetsPreference } from "@/features/account/recipient-gets-prefe
 import type { RecoverySummary } from "@/features/account/recover-wallet";
 import { SettingRow, SettingsSection } from "@/features/account/setting-row";
 import { LogoutButton } from "@/features/auth/logout-button";
-import { EmbeddedWalletPanel } from "@/features/embedded/embedded-wallet-panel";
-import { embeddedWalletsConfig, walletKindAvailable, walletKindFor } from "@/server/embedded";
 import { preferenceStore, preferredCurrency } from "@/server/account";
 import { supabaseRpc } from "@/server/payments";
 import { PageContainer } from "@/components/page-container";
@@ -24,11 +22,8 @@ export default async function SettingsPage() {
   const recovery = (await supabaseRpc("latest_wallet_recovery", { p_user_id: user.id })) as RecoverySummary;
   const currency = await preferredCurrency(user.id);
   const store = preferenceStore();
-  // Hidden until the database can store it (the embedded wallets migration). Send as is is used meanwhile.
+  // Hidden until the database can store it (the 20261231000000 migration). Send as is is used meanwhile.
   const recipientGets = (await store.recipientGetsAvailable(user.id)) ? await store.getRecipientGets(user.id) : null;
-  // Embedded wallets: shown only when enabled and the database can store the wallet kind. Otherwise this page is unchanged.
-  const embeddedEnabled = embeddedWalletsConfig().enabled && (await walletKindAvailable());
-  const walletKind = embeddedEnabled ? await walletKindFor(user.id) : "external";
   return (
     <PageContainer className="space-y-6">
       <div className="flex items-center md:hidden">
@@ -55,13 +50,10 @@ export default async function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Wallet">
-        <LinkedWalletRow address={state.walletAddress} walletKind={walletKind} />
-        {walletKind === "embedded" && <EmbeddedWalletPanel address={state.walletAddress} />}
+        <LinkedWalletRow address={state.walletAddress} />
         <ChangeWallet
           key={recovery?.status === "pending" ? recovery.id : "none"}
           userId={user.id}
-          walletKind={walletKind}
-          embeddedEnabled={embeddedEnabled}
           recovery={recovery}
           merchant={state.accountType === "merchant"}
         />

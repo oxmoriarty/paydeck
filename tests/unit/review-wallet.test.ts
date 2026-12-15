@@ -96,7 +96,7 @@ describe("checkout wiring (source level)", () => {
     expect(post).toBeLessThan(send.indexOf("signOrderTransaction("));
   });
   it("a re-quote asks for phantom, returns without signing or submitting, and drops the old order on failure", () => {
-    expect(send).toContain('await getQuote("phantom");\n            return;');
+    expect(send).toContain('await getQuote("phantom");\n          return;');
     expect(src).toContain("signingWallet = requoteFor");
     expect(src).toContain("idempotencyKey: crypto.randomUUID()");
     const fail = src.slice(src.indexOf("if (requoteFor) {\n        // The old order"));

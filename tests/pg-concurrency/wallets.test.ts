@@ -64,7 +64,7 @@ describe.skipIf(!pgUrlConfigured)("real PostgreSQL concurrency: wallets", () => 
     await env?.close();
   });
 
-  describe("embedded wallets: wallet kind", () => {
+  describe("wallet kind column (unused by the app)", () => {
     it("every wallet starts as external and the constraint rejects other kinds", async () => {
       const user = await seedAccount(env.pool);
       const kind = (await env.pool.query("select wallet_kind from wallets where user_id = $1", [user.id])).rows[0].wallet_kind;

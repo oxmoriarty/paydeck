@@ -3,20 +3,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAuthCallbackPath } from "@/lib/auth/callback-failure";
 import { isAuthConfirmPath } from "@/lib/auth/confirm";
 import { isProtectedPath, loginUrlFor, parseReturnTo } from "@/lib/auth/return-to";
-import { embeddedConfig } from "@/lib/embedded/config";
 import { buildCsp, newNonce } from "@/lib/security/csp";
 
 // Refreshes the Supabase session cookie and gates the signed in application area.
 // Authorization is still enforced again in every route handler and by RLS.
 export async function proxy(request: NextRequest) {
   const nonce = newNonce();
-  const embedded = embeddedConfig(process.env);
   const csp = buildCsp({
     nonce,
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
     isDev: process.env.NODE_ENV !== "production",
-    // Openfort hosts are allowed only when embedded wallets are enabled by their variables.
-    ...(embedded.enabled ? { openfort: { browserRpcUrl: embedded.browserRpcUrl, cluster: embedded.cluster } } : {}),
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);

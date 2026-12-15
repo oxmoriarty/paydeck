@@ -65,7 +65,7 @@ function Name({ t }: { t: Row }) {
  * Tokens, prices and the 24 hour change come from CoinGecko through /api/tokens, balances from Solana RPC.
  * A table from 768px, a list below it.
  */
-export function TokenList({ currency, deposit }: { currency: Currency; deposit: boolean }) {
+export function TokenList({ currency }: { currency: Currency }) {
   const portfolio = usePortfolio(currency);
   const [hidden, setHidden] = useLocalFlag(BALANCE_HIDDEN_KEY);
   const [query, setQuery] = useState("");
@@ -199,11 +199,6 @@ export function TokenList({ currency, deposit }: { currency: Currency; deposit: 
           <Link href="/app/receive" className={`${PILL} border-white/10 bg-white/[0.07] text-fg hover:bg-white/[0.14]`}>
             Receive
           </Link>
-          {deposit && (
-            <Link href="/app/deposit" className={`${PILL} border-white/10 bg-white/[0.07] text-fg hover:bg-white/[0.14]`}>
-              Deposit
-            </Link>
-          )}
         </div>
       </section>
 

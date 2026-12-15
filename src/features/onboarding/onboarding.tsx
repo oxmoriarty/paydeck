@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, Briefcase, ChevronRight, Mail, User } from "lucide-react";
 import { Button, Notice } from "@/components/ui";
-import { AUTH_CONTROL, AuthField, AuthShell, CardShell, IconCircle, IconTile, OrDivider } from "@/components/auth-shell";
+import { AUTH_CONTROL, AuthField, AuthShell, CardShell, IconCircle, IconTile } from "@/components/auth-shell";
 import { OnboardingStepper } from "@/components/onboarding-stepper";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { LoginWallets } from "@/features/auth/login-wallets";
@@ -18,10 +18,6 @@ import {
   VERIFY_SIGNIN_FAILED_MESSAGE,
 } from "@/lib/auth/verify-signin";
 import { browserClient } from "@/lib/supabase/browser";
-import { EmbeddedMount } from "@/features/embedded/embedded-mount";
-import { waitForEmbeddedApi } from "@/features/embedded/bridge";
-import { fetchEmbeddedInfo } from "@/features/embedded/info";
-import { classifyEmbeddedError, EmbeddedQuotaError, embeddedErrorMessage } from "@/lib/embedded/errors";
 import { browserFlowStore, browserStorage } from "@/features/wallet/deeplink/start-flow";
 import { saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { checkUsername } from "@/lib/validation/username";
@@ -430,20 +426,8 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
   const [wallets, setWallets] = useState<SolanaWallet[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  // Embedded wallets (Openfort). Off unless the server says so; nothing below changes when it is off.
-  const [embeddedOn, setEmbeddedOn] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [showConnect, setShowConnect] = useState(false);
-  const [offerPassword, setOfferPassword] = useState(false);
 
   const refresh = useCallback(() => setWallets(listWallets()), []);
-  useEffect(() => {
-    let live = true;
-    void fetchEmbeddedInfo().then((i) => live && setEmbeddedOn(i.enabled));
-    return () => {
-      live = false;
-    };
-  }, []);
   useEffect(() => {
     const t = setTimeout(refresh, 0);
     const off = onWalletsChange(refresh);
@@ -478,64 +462,12 @@ export function WalletStep({ onDone }: { onDone: () => void }) {
     }
   }
 
-  // Create a wallet: Openfort makes a Solana wallet for this account (passkey recovery by default, password when the
-  // device has no passkey support), then it proves control with the same signed message as an external wallet.
-  async function createEmbedded(recovery?: "password") {
-    setError("");
-    setOfferPassword(false);
-    setBusy("embedded");
-    setCreating(true);
-    try {
-      const api = await waitForEmbeddedApi(20000).catch(() => {
-        throw new Error("We could not start your Paydeck wallet. Try again, or connect a wallet you already have.");
-      });
-      const address = api.address() ?? (await api.createWallet(recovery ? { recovery } : undefined));
-      const challenge = await postJson("/api/wallet/challenge", { walletAddress: address, purpose: "signup" });
-      if (!challenge.ok) throw new Error(challenge.data.message ?? "Could not start verification.");
-      const signature = await api.signMessage(address, challenge.data.message);
-      const verified = await postJson("/api/wallet/embedded/link", {
-        walletAddress: address,
-        challengeId: challenge.data.challengeId,
-        nonce: challenge.data.nonce,
-        signature,
-      });
-      if (!verified.ok) throw new Error(verified.data.message ?? "Wallet verification failed.");
-      onDone();
-    } catch (e) {
-      setError(embeddedErrorMessage(e, "Wallet creation was cancelled or failed. Try again."));
-      // Passkey recovery is the default. If it did not work, the person can choose a password instead (never automatic),
-      // except when Openfort has stopped (402 or rate limit): then nothing is offered and nothing is retried.
-      setOfferPassword(classifyEmbeddedError(e) !== "quota" && !(e instanceof EmbeddedQuotaError));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const showPicker = !embeddedOn || showConnect;
-
   return (
     <>
-      {creating && <EmbeddedMount creating />}
       <h1 className="text-xl font-semibold">Connect your wallet</h1>
       <div className="flex w-full flex-col gap-4 text-left">
-        {embeddedOn && (
-          <>
-            <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} loading={busy === "embedded"} disabled={busy !== null} onClick={() => createEmbedded()}>
-              Create a wallet
-            </Button>
-            <OrDivider />
-            <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} disabled={busy !== null} aria-expanded={showConnect} onClick={() => setShowConnect(true)}>
-              Connect my wallet
-            </Button>
-          </>
-        )}
-        {showPicker && <LoginWallets detected={wallets} busy={busy !== null} returnTo="/app" purpose="link" onSignIn={link} onError={setError} />}
+        <LoginWallets detected={wallets} busy={busy !== null} returnTo="/app" purpose="link" onSignIn={link} onError={setError} />
         {error && <Notice tone="error">{error}</Notice>}
-        {offerPassword && embeddedOn && (
-          <Button variant="secondary" className={`${AUTH_CONTROL} w-full`} disabled={busy !== null} onClick={() => createEmbedded("password")}>
-            Create a wallet with a password instead
-          </Button>
-        )}
       </div>
     </>
   );

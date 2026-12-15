@@ -5,14 +5,14 @@ import { Check, Copy, Wallet } from "lucide-react";
 import { SettingRow } from "./setting-row";
 import { copyText } from "./copy-text";
 
-/** The linked wallet: its name when known (a Paydeck wallet), a short address, and a copy button. */
-export function LinkedWalletRow({ address, walletKind }: { address: string; walletKind: "external" | "embedded" }) {
+/** The linked wallet: a short address, and a copy button. */
+export function LinkedWalletRow({ address }: { address: string }) {
   const [copied, setCopied] = useState(false);
   const short = `${address.slice(0, 4)}...${address.slice(-4)}`;
   return (
     <SettingRow
       icon={Wallet}
-      title={walletKind === "embedded" ? "Paydeck wallet" : "Linked wallet"}
+      title="Linked wallet"
       description={<span className="tabular-nums">{short}</span>}
       control={
         <button

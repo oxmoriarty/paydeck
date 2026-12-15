@@ -34,14 +34,6 @@ const serverSchema = z.object({
     .string()
     .optional()
     .transform((raw) => parseAdminLimit(raw, PUBLIC_ORDER_DEFAULTS.perInvoice)),
-  /**
-   * Embedded wallets (Openfort). Optional. Both publishable keys must be set to turn the feature on; see
-   * src/lib/embedded/config.ts. Never required, never validated as a failure: a bad value just leaves it off.
-   * All three are public values. Paydeck uses no Openfort secret key.
-   */
-  NEXT_PUBLIC_OPENFORT_PUBLISHABLE_KEY: z.string().optional(),
-  NEXT_PUBLIC_OPENFORT_SHIELD_PUBLISHABLE_KEY: z.string().optional(),
-  NEXT_PUBLIC_OPENFORT_SOLANA_RPC_URL: z.string().optional(),
   /** Single setting for Token-2022 transfer fee tokens. Unset or empty means off (fee tokens rejected). Only true or false are valid. */
   TOKEN_2022_TRANSFER_FEE_SUPPORT: z
     .string()

@@ -12,12 +12,9 @@ import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
 import { chooseSendRoute, readRememberedWalletId, resolveRememberedWalletId, saveRememberedWallet } from "@/features/wallet/remembered-wallet";
 import { findSupportedWallet, isMobileUserAgent, SUPPORTED_WALLETS, type SupportedWalletId } from "@/features/wallet/supported-wallets";
-import { embeddedSigningContext, injectedSigningContext, type SigningContext } from "@/features/wallet/signing-context";
+import { injectedSigningContext } from "@/features/wallet/signing-context";
 import { listPayingWallets, onWalletsChange, signOrderTransaction, type SolanaWallet } from "@/features/wallet/wallet-standard";
-import { EmbeddedMount } from "@/features/embedded/embedded-mount";
 import { useReviewHistory } from "@/features/payments/use-review-history";
-import { embeddedErrorMessage } from "@/lib/embedded/errors";
-import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
 import { decideSigningWallet, needsPhantomRequote, REQUOTE_NOTICE, signerWalletIdForSend } from "@/features/wallet/review-wallet";
 import { connectFirstWallet, findSignerForAddress, WRONG_WALLET_MESSAGE } from "@/features/wallet/find-signer";
 import { fromBaseUnitsString } from "@/lib/payments/amount";
@@ -380,10 +377,9 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       }
       // The wallet that will sign, found without any popup, so the server can choose the route set (D-48, D-49). Signed in only.
       // Nothing from the client means the server uses the wallet app the account was linked with.
-      let signingWallet: SupportedWalletId | "embedded" | undefined;
+      let signingWallet: SupportedWalletId | undefined;
       if (!config.guest) {
         if (requoteFor) signingWallet = requoteFor;
-        else if (await usesEmbeddedSigner({ guest: false })) signingWallet = "embedded";
         else if (config.verifiedWallet) {
           const storage = browserStorage();
           const decision = decideSigningWallet({
@@ -465,93 +461,75 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
     setDirectFailed(false);
     setBusy("sign");
     try {
-      // A signed in account whose wallet is a Paydeck wallet (Openfort) signs inside Paydeck, sign-only. Everyone else, including
-      // every guest, signs with the external wallet exactly as before.
-      const embedded = await usesEmbeddedSigner({ guest: Boolean(config.guest) });
-      let signed: string;
-      let signing: SigningContext | undefined;
-      let passkey: Awaited<ReturnType<typeof passkeyForSendIfRequired>>;
-      if (embedded) {
-        signing = embeddedSigningContext();
-        // Paydeck passkey check (off by default): confirmed first, then the wallet signs, then the server verifies it again.
-        passkey = await passkeyForSendIfRequired(order.payment.reference);
-        try {
-          signed = await signOrderWithEmbedded(order.payerWallet, order.transaction);
-        } catch (e) {
-          throw new Error(embeddedErrorMessage(e, "Signing was cancelled or failed."));
-        }
-      } else {
-        // Before any wallet opens (extension, wallet app link or connect): Phantom cannot sign a JupiterZ order. Request a fresh order
-        // without JupiterZ and wait for the next Send. The wallet is not called and nothing is signed or submitted (D-49).
-        if (!config.guest && !connected.current) {
-          const rememberedNow = resolveRememberedWalletId(readRememberedWalletId(browserStorage(), order.payerWallet, config.accountId ?? null), config.linkedWalletName);
-          const walletId = signerWalletIdForSend({ reviewedId: reviewedWallet.current, injected: listPayingWallets(), address: order.payerWallet, rememberedId: rememberedNow });
-          if (needsPhantomRequote({ walletId, router: order.quote?.router, alreadyRequoted: requoted.current })) {
-            setBusy(null);
-            await getQuote("phantom");
-            return;
-          }
-        }
-        if (!connected.current) {
-          // Signed in. An injected wallet is used as before. With none (a phone browser), the wallet app this device used for the
-          // verified wallet is opened directly by this tap, with no chooser. Anything else shows the picker.
-          const injected = listPayingWallets();
-          const storage = browserStorage();
-          const rememberedId = resolveRememberedWalletId(readRememberedWalletId(storage, order.payerWallet, config.accountId ?? null), config.linkedWalletName);
-          const route = chooseSendRoute({ injectedWalletCount: injected.length, rememberedWalletId: rememberedId, mobile: isMobileUserAgent(navigator.userAgent) });
-          if (route.kind === "picker") {
-            setNeedWallet(true);
-            return;
-          }
-          if (route.kind === "deeplink") {
-            const store = browserFlowStore();
-            if (!deeplink || !store) {
-              setError("Could not open your wallet app from here.");
-              setDirectFailed(true);
-              return;
-            }
-            try {
-              // A new flow with a fresh key: connect, then sign. Nothing is resubmitted and no earlier session is reused.
-              const url = startDeeplinkFlow({ store, walletId: route.walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, context: deeplink.context, origin: window.location.origin });
-              saveRememberedWallet(storage, { walletId: route.walletId, address: order.payerWallet, accountId: config.accountId ?? null });
-              setOpening(SUPPORTED_WALLETS.find((w) => w.id === route.walletId)?.displayName ?? "your wallet");
-              // Inside the Send tap: Android does not reliably open app links from non-gesture navigation.
-              window.location.assign(url);
-            } catch {
-              setError("Could not open your wallet app from here.");
-              setDirectFailed(true);
-            }
-            return;
-          }
-          // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
-          connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
-          if (!connected.current) {
-            setNeedWallet(true);
-            return;
-          }
-        }
-        if (connected.current.account.address !== order.payerWallet) {
-          connected.current = null;
-          throw new Error(WRONG_WALLET_MESSAGE);
-        }
-        // The signer was only known after connecting (several wallets, nothing remembered), or was connected earlier. Same rule, still before signing.
-        if (!config.guest && needsPhantomRequote({ walletId: findSupportedWallet(connected.current.wallet.name)?.id ?? null, router: order.quote?.router, alreadyRequoted: requoted.current })) {
-          connected.current = null;
+      // Before any wallet opens (extension, wallet app link or connect): Phantom cannot sign a JupiterZ order. Request a fresh order
+      // without JupiterZ and wait for the next Send. The wallet is not called and nothing is signed or submitted (D-49).
+      if (!config.guest && !connected.current) {
+        const rememberedNow = resolveRememberedWalletId(readRememberedWalletId(browserStorage(), order.payerWallet, config.accountId ?? null), config.linkedWalletName);
+        const walletId = signerWalletIdForSend({ reviewedId: reviewedWallet.current, injected: listPayingWallets(), address: order.payerWallet, rememberedId: rememberedNow });
+        if (needsPhantomRequote({ walletId, router: order.quote?.router, alreadyRequoted: requoted.current })) {
           setBusy(null);
           await getQuote("phantom");
           return;
         }
-        signing = injectedSigningContext(connected.current.wallet, navigator.userAgent);
-        signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       }
+      if (!connected.current) {
+        // Signed in. An injected wallet is used as before. With none (a phone browser), the wallet app this device used for the
+        // verified wallet is opened directly by this tap, with no chooser. Anything else shows the picker.
+        const injected = listPayingWallets();
+        const storage = browserStorage();
+        const rememberedId = resolveRememberedWalletId(readRememberedWalletId(storage, order.payerWallet, config.accountId ?? null), config.linkedWalletName);
+        const route = chooseSendRoute({ injectedWalletCount: injected.length, rememberedWalletId: rememberedId, mobile: isMobileUserAgent(navigator.userAgent) });
+        if (route.kind === "picker") {
+          setNeedWallet(true);
+          return;
+        }
+        if (route.kind === "deeplink") {
+          const store = browserFlowStore();
+          if (!deeplink || !store) {
+            setError("Could not open your wallet app from here.");
+            setDirectFailed(true);
+            return;
+          }
+          try {
+            // A new flow with a fresh key: connect, then sign. Nothing is resubmitted and no earlier session is reused.
+            const url = startDeeplinkFlow({ store, walletId: route.walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, context: deeplink.context, origin: window.location.origin });
+            saveRememberedWallet(storage, { walletId: route.walletId, address: order.payerWallet, accountId: config.accountId ?? null });
+            setOpening(SUPPORTED_WALLETS.find((w) => w.id === route.walletId)?.displayName ?? "your wallet");
+            // Inside the Send tap: Android does not reliably open app links from non-gesture navigation.
+            window.location.assign(url);
+          } catch {
+            setError("Could not open your wallet app from here.");
+            setDirectFailed(true);
+          }
+          return;
+        }
+        // Signed in: find the wallet silently. Its account must equal the verified wallet the order was built for.
+        connected.current = await findSignerForAddress(listPayingWallets(), order.payerWallet);
+        if (!connected.current) {
+          setNeedWallet(true);
+          return;
+        }
+      }
+      if (connected.current.account.address !== order.payerWallet) {
+        connected.current = null;
+        throw new Error(WRONG_WALLET_MESSAGE);
+      }
+      // The signer was only known after connecting (several wallets, nothing remembered), or was connected earlier. Same rule, still before signing.
+      if (!config.guest && needsPhantomRequote({ walletId: findSupportedWallet(connected.current.wallet.name)?.id ?? null, router: order.quote?.router, alreadyRequoted: requoted.current })) {
+        connected.current = null;
+        setBusy(null);
+        await getQuote("phantom");
+        return;
+      }
+      const signing = injectedSigningContext(connected.current.wallet, navigator.userAgent);
+      const signed = await signOrderTransaction(connected.current.wallet, connected.current.account, order.transaction);
       const res = await postJson("/api/payments/execute", {
-        ...(signing ?? {}),
+        ...signing,
         reference: order.payment.reference,
         requestId: order.requestId,
         signedTransaction: signed,
         idempotencyKey: executeKey.current,
         ...(config.guest ? { guestWallet: order.payerWallet } : {}),
-        ...(passkey ? { passkey } : {}),
       });
       if (!res.ok) {
         const failure = executeFailure(res, "The payment could not be submitted.");
@@ -596,7 +574,6 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
 
   return (
     <div className="space-y-5">
-      {!config.guest && <EmbeddedMount />}
       {(sendAsIs ? (config.summarySendAsIs ?? config.summary) : config.summary) && <p className="text-sm text-muted">{sendAsIs ? (config.summarySendAsIs ?? config.summary) : config.summary}</p>}
       {!order && !payment && (
         <>

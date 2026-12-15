@@ -2,9 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Field, Notice } from "@/components/ui";
-import { EmbeddedMount } from "@/features/embedded/embedded-mount";
-import { passkeyForSendIfRequired, signOrderWithEmbedded, usesEmbeddedSigner } from "@/features/wallet/embedded-signer";
-import { embeddedErrorMessage } from "@/lib/embedded/errors";
 import { WalletPicker } from "@/features/wallet/wallet-picker";
 import { connectWallet, listRefundWallets, onWalletsChange, signAndSendRefund, type SolanaWallet } from "@/features/wallet/wallet-standard";
 import { assertRefundSigner, detectRefundCapability, mapWalletError, unsupportedRefundMessage } from "@/lib/wallet/refund-capability";
@@ -34,15 +31,6 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
   const [unavailable, setUnavailable] = useState(false);
   const polling = useRef(false);
   const [here, setHere] = useState<string | null>(null);
-  // A merchant whose wallet is a Paydeck wallet signs the refund inside Paydeck. Paydeck's server submits it.
-  const [embedded, setEmbedded] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void usesEmbeddedSigner({ guest: false }).then((v) => live && setEmbedded(v));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const refreshWallets = useCallback(() => setWallets(listRefundWallets()), []);
   useEffect(() => {
@@ -73,35 +61,6 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       polling.current = false;
     }
   }, []);
-
-  async function startEmbedded() {
-    setError("");
-    setBusy(true);
-    try {
-      const created = await postJson("/api/refunds", { paymentReference, ...(mode === "full" ? { full: true } : { amount: amount.trim() }) });
-      if (!created.ok) throw new Error(created.data.message ?? "Could not start the refund.");
-      setRefund(created.data.refund);
-      // The server names the wallet that must sign. The embedded signer refuses any other address. It signs only: the signed
-      // transaction goes to Paydeck's server, which checks it against the refund it built and submits it. There is no
-      // browser broadcast and no public RPC.
-      const passkey = await passkeyForSendIfRequired(created.data.refund.reference);
-      let signed: string;
-      try {
-        signed = await signOrderWithEmbedded(created.data.signerWallet, created.data.transaction);
-      } catch (e) {
-        throw new Error(embeddedErrorMessage(e, "The refund was not signed."));
-      }
-      const verified = await postJson(`/api/refunds/${created.data.refund.reference}/submit-signed`, { signedTransaction: signed, ...(passkey ? { passkey } : {}) });
-      if (!verified.ok) throw new Error(verified.data.message ?? "The refund could not be submitted.");
-      setRefund(verified.data.refund);
-      setUnavailable(Boolean(verified.data.verificationUnavailable));
-      void poll(verified.data.refund.reference);
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "The refund was not sent.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function start(wallet: SolanaWallet) {
     setError("");
@@ -151,7 +110,6 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
 
   return (
     <div className="space-y-4">
-      <EmbeddedMount />
       <p className="text-sm text-muted">
         A refund is a separate payment. You sign a new USDC transfer from your wallet to the wallet that paid ({short(payerWallet)}). It does not reverse the original payment.
       </p>
@@ -174,11 +132,7 @@ export function RefundPanel({ paymentReference, refundableUsdcBaseUnits, payerWa
       )}
       {refund?.status === "failed" && <Notice tone="error">{refund.failure ?? "The refund did not go through."}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
-      {embedded ? (
-        <Button loading={busy} disabled={mode === "partial" && amount.trim() === ""} onClick={startEmbedded}>
-          Refund from your Paydeck wallet
-        </Button>
-      ) : wallets.length === 0 ? (
+      {wallets.length === 0 ? (
         <WalletPicker
           detected={wallets}
           purpose="refund"

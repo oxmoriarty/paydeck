@@ -21,7 +21,7 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 type Currency = "NGN" | "USD" | "EUR";
 type Action = { key: string; label: string; icon: ReactNode; href?: string; primary?: boolean };
 
-function actionsFor({ merchant, deposit }: { merchant: boolean; deposit: boolean }): Action[] {
+function actionsFor({ merchant }: { merchant: boolean }): Action[] {
   const icon = (c: LucideIcon) => {
     const I = c;
     return <I className="size-5" aria-hidden strokeWidth={1.75} />;
@@ -30,12 +30,10 @@ function actionsFor({ merchant, deposit }: { merchant: boolean; deposit: boolean
     { key: "pay", label: "Pay", href: "/app/pay", icon: <NavIcon name="pay" />, primary: true },
     { key: "receive", label: "Receive", href: "/app/receive", icon: <NavIcon name="receive" /> },
     { key: "scan", label: "Scan", icon: icon(ScanLine) },
-    // Always a fourth action: Deposit when it is shown today, otherwise Invoice for merchants and Activity for personal accounts.
-    deposit
-      ? { key: "deposit", label: "Deposit", href: "/app/deposit", icon: <NavIcon name="deposit" /> }
-      : merchant
-        ? { key: "invoice", label: "Invoice", href: "/app/invoices", icon: icon(FilePlus2) }
-        : { key: "activity", label: "Activity", href: "/app/activity", icon: <NavIcon name="activity" /> },
+    // Always a fourth action: Invoice for merchants and Activity for personal accounts.
+    merchant
+      ? { key: "invoice", label: "Invoice", href: "/app/invoices", icon: icon(FilePlus2) }
+      : { key: "activity", label: "Activity", href: "/app/activity", icon: <NavIcon name="activity" /> },
   ];
 }
 
@@ -78,7 +76,6 @@ export function HomeTop({
   username,
   address,
   merchant,
-  deposit,
   receivedText,
   children,
 }: {
@@ -86,7 +83,6 @@ export function HomeTop({
   username: string;
   address: string;
   merchant: boolean;
-  deposit: boolean;
   /** Server computed line, for example "Received 12.00 USDC". */
   receivedText: string;
   /** Rendered between the balance card and the Tokens card (the merchant link cards). */
@@ -94,7 +90,7 @@ export function HomeTop({
 }) {
   const portfolio = usePortfolio(currency);
   const [hidden, setHidden] = useLocalFlag(BALANCE_HIDDEN_KEY);
-  const actions = actionsFor({ merchant, deposit });
+  const actions = actionsFor({ merchant });
   const rows = portfolio.data?.tokens ?? [];
   const total = portfolio.data ? portfolioTotal(rows, currency) : null;
   const loading = !portfolio.data && !portfolio.failed;

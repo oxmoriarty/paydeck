@@ -142,7 +142,7 @@ export interface CreateOrderInput {
   /** Server resolved links. Never taken from the client as ids. */
   invoiceId?: string;
   requirement?: Requirement;
-  /** Wallet the payer says it will sign with (catalog id or "embedded"). Untrusted. Only narrows the Jupiter route set (D-48). */
+  /** Wallet the payer says it will sign with (catalog id). Untrusted. Only narrows the Jupiter route set (D-48). */
   signingWallet?: string;
 }
 
@@ -674,7 +674,7 @@ function sanitizeEvidence(outcome: ExecuteOutcome, path?: SubmissionPath): Recor
 }
 
 /** Where the wallet runs. Client supplied and untrusted: used only for diagnostics in logs, never for a decision. */
-export const WALLET_PLATFORMS = ["extension", "in-app", "deeplink", "embedded"] as const;
+export const WALLET_PLATFORMS = ["extension", "in-app", "deeplink"] as const;
 export type WalletPlatform = (typeof WALLET_PLATFORMS)[number];
 
 /** Flow label for logs: aggregator swap, direct transfer or JupiterZ, with guest and invoice markers. */

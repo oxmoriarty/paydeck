@@ -47,10 +47,10 @@ export function CopyAddress({ address }: { address: string }) {
  * Frame for every signed in page. From 768px: a left sidebar (collapsible to an icon rail) and a top bar with the page
  * title and the account chip. Below 768px: a fixed bottom tab bar with four tabs. The page content is the `children`.
  */
-export function AppShell({ username, address, merchant, deposit, children }: { username: string; address: string; merchant: boolean; deposit: boolean; children: ReactNode }) {
+export function AppShell({ username, address, merchant, children }: { username: string; address: string; merchant: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useLocalFlag(SIDEBAR_COLLAPSED_KEY);
-  const items = sidebarItems({ merchant, deposit });
+  const items = sidebarItems({ merchant });
 
   return (
     <div className="min-h-dvh md:flex">
