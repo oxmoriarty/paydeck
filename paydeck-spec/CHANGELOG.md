@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Token logo in the receipt PNG and PDF
+
+- The downloaded receipt PNG and PDF now show the token logo (for example USDC) instead of the letter badge. The file routes resolve the logo URL the same way the receipt page does (`resolveReceiptTokens` with the logo on), then `src/server/receipt/logo.ts` fetches the bytes on the server and passes them to `ImageResponse` as a data URL. The PDF embeds that PNG, so it gets the logo too.
+- Limits: https only, hosts from `TOKEN_IMAGE_HOSTS` (CoinGecko), redirects followed by hand (up to 3) with every hop checked again against the allowlist, 2 second timeout, 256 KB cap, only PNG or JPEG (content type and file signature must agree; WebP and SVG are skipped). The request asks for PNG or JPEG. Results are cached in process, 6 hours for a logo and 1 minute for a miss (200 entries at most). On any failure the file keeps the letter badge, so it always renders.
+- No change to access rules, rate limits, `Cache-Control` headers or data. No new dependency. Tests added in `tests/unit/receipt-logo.test.ts` and `tests/unit/receipt-files.test.ts`. Not checked against live CoinGecko images, only with a stubbed fetch.
+
 ## Unreleased - Receipt redesign: transaction details, paper receipt, image and PDF
 
 - `/receipt/<reference>` is now "Transaction details": back arrow (to Activity when signed in, otherwise browser back or home) and a centered title, a dark hero card with a lime to cyan strip, a type pill (Payment, Invoice payment, Send as is), the main amount, the date and time in the viewer's time zone and a status pill (Successful, Pending, Failed, Expired, Needs review, Underpaid). A rows card shows only what applies: From, To, Paid with, Received, Invoice, Invoice number, Invoice amount, Extra received, Date, Reference and Transaction (copy buttons, middle truncation, Solscan link). Short notices for underpaid invoices and Send as is replace the old long text. A Refunds card appears only when refunds exist. Buttons: View receipt, and Refund (the unchanged RefundPanel in a bottom sheet on phones, a dialog on desktop) or View on Solscan.

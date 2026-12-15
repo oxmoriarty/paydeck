@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReceiptView } from "@/lib/invoices/types";
 
 vi.mock("server-only", () => ({}));
@@ -9,6 +9,7 @@ const state = {
   receipt: null as ReceiptView | null,
   allow: true,
   hits: [] as string[],
+  logoUrl: null as string | null,
 };
 vi.mock("@/server/services/session", () => ({ currentUser: async () => state.user }));
 vi.mock("@/server/invoices", () => ({ invoiceStore: () => ({ receipt: async () => state.receipt }) }));
@@ -16,7 +17,7 @@ vi.mock("@/server/payments", () => ({ usdcMint: () => "EPjFWdd5AufqSSqeM2qN1xzyb
 vi.mock("@/server/market", () => ({
   tokenIdentities: async () => new Map(),
   mintDecimals: async () => new Map(),
-  usdcLogoUrl: async () => null,
+  usdcLogoUrl: async () => state.logoUrl,
 }));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({ RATE_LIMIT_SECRET: "x".repeat(32) }) }));
 vi.mock("@/server/services/rate-limit-store", () => ({
@@ -30,6 +31,7 @@ vi.mock("@/server/services/rate-limit-store", () => ({
 
 import { GET as getImage } from "@/app/receipt/[reference]/image/route";
 import { GET as getPdf } from "@/app/receipt/[reference]/pdf/route";
+import { clearReceiptLogoCache } from "@/server/receipt/logo";
 import { fontHasGlyph } from "@/lib/receipt/font-glyphs";
 import { zigzagPoints } from "@/lib/receipt/zigzag";
 
@@ -71,6 +73,38 @@ beforeEach(() => {
   state.receipt = receipt();
   state.allow = true;
   state.hits = [];
+  state.logoUrl = null;
+  clearReceiptLogoCache();
+});
+
+describe("receipt PNG logo", () => {
+  const RED = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeUlEQVR4nO3PQQkAMAzAwCqpf1ETMxF7HINABFzm7H7dcEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFj13PLIEAOXyUUwAAAABJRU5ErkJggg==";
+  afterEach(() => vi.unstubAllGlobals());
+  const render = async () => {
+    state.user = { id: "merchant" };
+    return Buffer.from(await (await call(getImage)).arrayBuffer());
+  };
+  it("draws the fetched logo instead of the letter badge and falls back when the fetch fails", async () => {
+    state.logoUrl = "https://coin-images.coingecko.com/coins/images/6319/large/usdc.png";
+    // ImageResponse loads its own wasm through global fetch, so only the logo host is stubbed.
+    const real = globalThis.fetch;
+    const f = vi.fn(async () => new Response(Buffer.from(RED, "base64"), { headers: { "content-type": "image/png" } }));
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes("coingecko") ? f() : real(input, init)));
+    const withLogo = await render();
+    expect(f).toHaveBeenCalledTimes(1);
+    clearReceiptLogoCache();
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("coingecko")) throw new Error("down");
+      return real(input, init);
+    });
+    const letter = await render();
+    expect(letter.length).toBeGreaterThan(1000);
+    expect(withLogo.equals(letter)).toBe(false);
+    if (process.env.RECEIPT_DUMP) {
+      writeFileSync(path.join(process.env.RECEIPT_DUMP, "logo.png"), withLogo);
+      writeFileSync(path.join(process.env.RECEIPT_DUMP, "letter.png"), letter);
+    }
+  });
 });
 
 describe.each([

@@ -43,7 +43,7 @@ function heightFor(model: ReceiptModel): number {
 }
 
 /** The receipt as a PNG. Light paper with a lime and cyan strip and a torn bottom edge on the Paydeck charcoal page. Times are UTC. */
-export async function renderReceiptPng(model: ReceiptModel): Promise<Uint8Array> {
+export async function renderReceiptPng(model: ReceiptModel, logoDataUrl: string | null = null): Promise<Uint8Array> {
   const height = heightFor(model);
   const paperWidth = WIDTH - OUTER * 2;
   const tone = TONE[model.status.tone];
@@ -59,7 +59,12 @@ export async function renderReceiptPng(model: ReceiptModel): Promise<Uint8Array>
               <div style={{ display: "flex", fontSize: 34, fontWeight: 700, color: COLORS.ink }}>Paydeck</div>
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, background: COLORS.ink, color: COLORS.lime, fontSize: 22, fontWeight: 700, marginRight: 10 }}>{letter}</div>
+              {logoDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements
+                <img src={logoDataUrl} width={40} height={40} alt="" style={{ width: 40, height: 40, borderRadius: 20, marginRight: 10 }} />
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 20, background: COLORS.ink, color: COLORS.lime, fontSize: 22, fontWeight: 700, marginRight: 10 }}>{letter}</div>
+              )}
               <div style={{ display: "flex", fontSize: 26, fontWeight: 700, color: COLORS.ink }}>{model.token.symbol}</div>
             </div>
           </div>

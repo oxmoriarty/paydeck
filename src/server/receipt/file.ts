@@ -9,6 +9,7 @@ import { invoiceStore } from "@/server/invoices";
 import { usdcMint } from "@/server/payments";
 import { rateLimitStore } from "@/server/services/rate-limit-store";
 import { currentUser } from "@/server/services/session";
+import { receiptLogoDataUrl } from "./logo";
 import { resolveReceiptTokens } from "./tokens";
 import { renderReceiptPdf, renderReceiptPng } from "./render";
 
@@ -31,9 +32,9 @@ export async function receiptFileResponse(request: Request, rawReference: string
   if (!view) return notFound();
   try {
     const mint = usdcMint();
-    const tokens = await resolveReceiptTokens(view, mint, false);
+    const tokens = await resolveReceiptTokens(view, mint, true);
     const model = buildReceipt({ view, usdcMint: mint, outputToken: tokens.output, inputToken: tokens.input });
-    const png = await renderReceiptPng(model);
+    const png = await renderReceiptPng(model, await receiptLogoDataUrl(tokens.logoUrl));
     const body = format === "png" ? png : await renderReceiptPdf(png, model.reference);
     return new Response(body as BodyInit, {
       headers: {

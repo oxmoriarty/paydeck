@@ -7,7 +7,7 @@ import { mintDecimals, tokenIdentities, usdcLogoUrl } from "@/server/market";
 export interface ReceiptTokens {
   input: TokenInfo | null;
   output: TokenInfo;
-  /** CoinGecko logo of the received token for the page. Files draw a letter badge instead, so they never fetch images. */
+  /** CoinGecko logo of the received token for the page. Files fetch it server side through `receiptLogoDataUrl` and fall back to a letter badge. */
   logoUrl: string | null;
 }
 
