@@ -64,7 +64,7 @@ Each outside service has one job and one place in the code. Nothing crosses thes
 | Provider | Used for | Never used for |
 |---|---|---|
 | Jupiter | Swap routing and execution (`src/lib/jupiter`) | Prices, liquidity, token metadata |
-| CoinGecko | Prices, token metadata, fiat rates (`src/lib/market`) | Routing, verification |
+| CoinGecko | Prices (USD, plus direct NGN and EUR token prices for display), token metadata, fiat rates (`src/lib/market`) | Routing, verification |
 | Solana RPC | Reading and checking transactions, sending direct transfers (`src/lib/solana`) | Prices |
 | Supabase | Accounts, payments, invoices, refunds. The payment and refund rules live in SQL functions with RLS | Holding keys |
 | Wallet | Signing | Reporting that a payment succeeded |

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Direct NGN and EUR token prices from CoinGecko
+
+- Token prices in NGN and EUR now come straight from CoinGecko's `/simple/token_price/solana` instead of being converted from USD, where CoinGecko has the token. The portfolio, token search and mint search use them for the value of a holding and the price text. The USD price, payments, quotes, invoices and eligibility are unchanged.
+- Fallback per token: USD price times the `/exchange_rates` rate (also CoinGecko). A failed direct call never hides a token or fails a load. If `/exchange_rates` is down, tokens with a direct price still load.
+- New client method `fiatTokenPrices` and `tokenPriceIn` in `src/lib/market/fx.ts`. Decision D-51. Tests in `tests/unit/coingecko-fiat-prices.test.ts`.
+- Not verified with the project's key: plan limits, credit cost and cache cadence of this endpoint. The keyless tier accepts one address per call, so there it falls back.
+
 ## Unreleased - Press effect on every button
 
 - One shared press effect in `src/app/globals.css`: every `button` and `[role="button"]` scales to 0.98 while pressed, with a 150 ms ease-out transition. Disabled buttons (and `aria-disabled="true"`) do not move. With `prefers-reduced-motion` there is no scale, only a small opacity change.

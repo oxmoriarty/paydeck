@@ -120,6 +120,37 @@ export interface TokenPrices {
   changes?: Record<string, string>;
 }
 
+/** Documented limit is 515 addresses per request (https://docs.coingecko.com/reference/simple-token-price). We stay at 100, the same as the onchain price call, to keep the URL short. */
+export const FIAT_PRICE_BATCH_MAX = 100;
+
+/** Plain decimal text for a JSON number (never exponent form), or null when it is not a positive finite number. */
+function plainDecimalText(n: unknown): string | null {
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n >= 1e21) return null;
+  const text = String(n);
+  return text.includes("e") ? n.toFixed(20) : text;
+}
+
+/**
+ * /simple/token_price response: { [mint]: { [currency]: number, last_updated_at: number } }. CoinGecko omits
+ * unknown addresses and may omit a currency. Anything that is not a positive number is dropped, never fatal.
+ */
+const fiatPriceSchema = z.record(z.string(), z.unknown()).transform((m) => {
+  const out: Record<string, Record<string, string>> = {};
+  for (const [mint, entry] of Object.entries(m)) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const prices: Record<string, string> = {};
+    for (const [cur, v] of Object.entries(entry)) {
+      if (cur === "last_updated_at" || cur.includes("_")) continue;
+      const text = plainDecimalText(v);
+      if (text) prices[cur.toLowerCase()] = text;
+    }
+    if (Object.keys(prices).length > 0) out[mint] = prices;
+  }
+  return out;
+});
+/** Direct token prices in fiat currencies, keyed by mint then lowercase currency code. Values are plain decimal text. */
+export type FiatTokenPrices = Record<string, Record<string, string>>;
+
 const tokensMultiSchema = z.object({
   data: z.array(z.object({ id: z.string(), type: z.string().optional(), attributes: z.record(z.string(), z.unknown()).nullish() })).nullish(),
 });
@@ -230,6 +261,23 @@ export class CoinGeckoClient {
     }
     const attrs = res.data?.attributes;
     return { prices: attrs?.token_prices ?? {}, reserves: attrs?.total_reserve_in_usd ?? {}, changes: attrs?.h24_price_change_percentage ?? {} };
+  }
+
+  /**
+   * GET /simple/token_price/solana: the CoinGecko price of up to FIAT_PRICE_BATCH_MAX mints directly in the
+   * requested fiat currencies (D-51). Only tokens CoinGecko lists as a coin are answered, the rest are absent.
+   * The keyless tier accepts one address per call and answers 400 for more, which callers treat as "no direct price".
+   */
+  async fiatTokenPrices(mints: string[], currencies: readonly string[]): Promise<FiatTokenPrices> {
+    if (mints.length === 0 || currencies.length === 0) return {};
+    if (mints.length > FIAT_PRICE_BATCH_MAX) throw new RangeError("batch_too_large");
+    return this.get(
+      "/simple/token_price/solana",
+      { contract_addresses: mints.join(","), vs_currencies: currencies.map((c) => c.toLowerCase()).join(","), include_last_updated_at: "true", precision: "full" },
+      fiatPriceSchema,
+      "/simple/token_price/{platform_id}",
+      mints.length,
+    );
   }
 
   /** GET /onchain/networks/solana/tokens/multi/{addresses}: identity for up to TOKENS_MULTI_BATCH_MAX mints. */

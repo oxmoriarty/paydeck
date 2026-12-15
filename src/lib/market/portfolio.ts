@@ -10,7 +10,7 @@ import { FRESH_MAX_MS } from "./config";
 import { formatDecimal, fromBaseUnits, mul, type Decimal } from "./decimal";
 import { REASON_TEXT } from "./eligibility";
 import { classifyAge } from "./freshness";
-import { FxUnavailableError, usdToFiat, type Fiat, type UsdRates } from "./fx";
+import { FxUnavailableError, tokenPriceIn, type Fiat, type UsdRates } from "./fx";
 import type { MarketService } from "./service";
 import { candidatesFromPools, marketIneligibility, normalizeSearchQuery, rankResults, SEARCH_RESULT_CAP, type SearchCandidate } from "./token-search";
 import type { MarketSnapshot } from "./snapshot";
@@ -138,10 +138,10 @@ export function valueHolding(
   if (market.decimals !== null && market.decimals !== mintInfo.decimals) return { ok: false, reason: "decimals_mismatch" };
   if (market.priceUsd === null || market.priceUsd === 0n) return { ok: false, reason: "no_price" };
   if (classifyAge(now - market.fetchedAt) === "stale") return { ok: false, reason: "stale_price" };
-  if (!rates) return { ok: false, reason: "rates_unavailable" };
   let fiat: Decimal;
   try {
-    fiat = usdToFiat(mul(fromBaseUnits(holding.spendable, mintInfo.decimals), market.priceUsd), currency, rates, now);
+    // D-51: CoinGecko's direct price in the currency when it has one, else the USD price converted with /exchange_rates.
+    fiat = mul(fromBaseUnits(holding.spendable, mintInfo.decimals), tokenPriceIn(market, currency, rates, now).price);
   } catch (e) {
     if (e instanceof FxUnavailableError) return { ok: false, reason: "rates_unavailable" };
     throw e;
@@ -222,7 +222,7 @@ export class ProviderUnavailableError extends Error {
 }
 
 export interface PortfolioDeps {
-  market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates"> & Partial<Pick<MarketService, "searchPools">>;
+  market: Pick<MarketService, "snapshot" | "batchSnapshots" | "inspectMints" | "usdRates"> & Partial<Pick<MarketService, "searchPools" | "attachFiatPrices">>;
   fetchTokenAccounts: (owner: string) => Promise<WalletTokenAccount[]>;
   /** Native SOL balance in lamports (RPC getBalance). When absent native SOL is not listed. */
   fetchLamports?: (owner: string) => Promise<bigint>;
@@ -340,10 +340,18 @@ export class PortfolioService {
     }
   }
 
-  /** One token's price in the account's currency, or null when it cannot be computed. The price text must never hide a token. */
-  private priceFiat(priceUsd: Decimal, currency: Fiat, rates: UsdRates): Decimal | null {
+  private hasDirectPrice(market: MarketSnapshot, currency: Fiat): boolean {
     try {
-      return usdToFiat(priceUsd, currency, rates, this.now());
+      return tokenPriceIn(market, currency, null, this.now()).source === "direct";
+    } catch {
+      return false;
+    }
+  }
+
+  /** One token's price in the account's currency, or null when it cannot be computed. The price text must never hide a token. */
+  private priceFiat(market: MarketSnapshot, currency: Fiat, rates: UsdRates | null): Decimal | null {
+    try {
+      return tokenPriceIn(market, currency, rates, this.now()).price;
     } catch {
       return null;
     }
@@ -402,7 +410,6 @@ export class PortfolioService {
 
     // Price first (batched, no RPC), then inspect only mints CoinGecko prices. Cutting happens after ranking.
     const rates = await this.ratesOrNull();
-    if (!rates) throw new ProviderUnavailableError("coingecko", "rates");
     const snapshots = await this.deps.market.batchSnapshots([...new Set(batch.map((h) => h.mint))]);
     const failures = batch.filter((h) => !snapshots.get(h.mint)).length;
     if (failures === batch.length) throw new ProviderUnavailableError("coingecko", "prices", (snapshots as { failure?: CoinGeckoError }).failure);
@@ -412,6 +419,8 @@ export class PortfolioService {
       const m = snapshots.get(h.mint);
       return m && m.hasPool && m.priceUsd !== null && m.priceUsd > 0n;
     });
+    // Without /exchange_rates only tokens with a direct CoinGecko price in this currency can be valued (D-51). None: fail as before.
+    if (!rates && !candidates.some((h) => this.hasDirectPrice(snapshots.get(h.mint)!, currency))) throw new ProviderUnavailableError("coingecko", "rates");
     const inspections = await this.deps.market.inspectMints([...new Set(candidates.map((h) => h.mint))]);
     if (candidates.length > 0 && candidates.every((h) => !inspections.get(h.mint))) throw new ProviderUnavailableError("rpc", "mints");
 
@@ -427,7 +436,7 @@ export class PortfolioService {
       const market = snapshots.get(h.mint)!;
       // Native SOL is valued on its full balance, not only the spendable part.
       const v = valueHolding(h.native ? { spendable: h.total ?? h.spendable, decimals: h.decimals } : h, info, market, rates, currency, this.now());
-      if (v.ok) valued.push({ row: this.row(h, info, market, v, currency, this.priceFiat(v.priceUsd, currency, rates)), fiat: v.fiat });
+      if (v.ok) valued.push({ row: this.row(h, info, market, v, currency, this.priceFiat(market, currency, rates)), fiat: v.fiat });
     }
 
     valued.sort((a, b) =>
@@ -462,7 +471,7 @@ export class PortfolioService {
     if (!info.ok || info.decimals === null) return { ...base, outcome: "unsupported", program: info.program, reasons: rej(info.rejections) };
 
     // 2. Identity and market from CoinGecko only.
-    const market = await this.deps.market.snapshot(mint, FRESH_MAX_MS);
+    let market = await this.deps.market.snapshot(mint, FRESH_MAX_MS);
     if (!market) throw new ProviderUnavailableError("coingecko");
     const identity = { symbol: market.symbol, name: market.name, imageUrl: market.imageUrl, decimals: market.decimals };
     if (!market.hasPool || !market.coingeckoId || market.mappingAmbiguous) {
@@ -483,13 +492,16 @@ export class PortfolioService {
       return { ...common, outcome: "frozen_only", frozenText, reasons: [{ code: "ACCOUNT_FROZEN", message: REASON_TEXT.ACCOUNT_FROZEN }] };
     }
 
-    // 4. Valuation reliability.
+    // 4. Valuation reliability. Direct NGN/EUR price from CoinGecko when it has one (D-51).
+    const priced = new Map<string, MarketSnapshot | null>([[mint, market]]);
+    await this.deps.market.attachFiatPrices?.(priced);
+    market = priced.get(mint) ?? market;
     const rates = await this.ratesOrNull();
     const v = valueHolding(holding.native ? { spendable: holding.total ?? holding.spendable, decimals: holding.decimals } : holding, info, market, rates, currency, this.now());
     if (!v.ok) {
       return { ...common, outcome: "valuation_unavailable", frozenText, reasons: [{ code: v.reason.toUpperCase(), message: "No reliable value is available for this token right now." }] };
     }
-    return { ...common, outcome: "held", selectable: true, inPortfolio: true, frozenText, token: this.row(holding, info, market, v, currency, this.priceFiat(v.priceUsd, currency, rates!)) };
+    return { ...common, outcome: "held", selectable: true, inPortfolio: true, frozenText, token: this.row(holding, info, market, v, currency, this.priceFiat(market, currency, rates)) };
   }
 
   /**
@@ -523,7 +535,6 @@ export class PortfolioService {
     }
 
     const rates = await this.ratesOrNull();
-    if (!rates) throw new ProviderUnavailableError("coingecko");
     const mints = candidates.map((c) => c.mint);
     const holdings = new Map(aggregateHoldings(await this.accounts(owner)).map((h) => [h.mint, h]));
     const lamports = mints.includes(WRAPPED_SOL_MINT) ? await this.lamports(owner) : null;
@@ -535,6 +546,9 @@ export class PortfolioService {
     if (kind === "address") snaps.set(trimmed, await this.deps.market.snapshot(trimmed, FRESH_MAX_MS));
     else for (const [m, v] of await this.deps.market.batchSnapshots(mints)) snaps.set(m, v);
     if (mints.every((m) => !snaps.get(m))) throw new ProviderUnavailableError("coingecko");
+    if (kind === "address") await this.deps.market.attachFiatPrices?.(snaps);
+    // Without /exchange_rates only tokens with a direct CoinGecko price in this currency can be shown (D-51). None: fail as before.
+    if (!rates && ![...snaps.values()].some((s) => s && this.hasDirectPrice(s, currency))) throw new ProviderUnavailableError("coingecko");
 
     let notice: string | null = null;
     const rows: SearchRow[] = [];
@@ -557,7 +571,14 @@ export class PortfolioService {
       if (snap.decimals !== null && snap.decimals !== info.decimals) continue;
       const decimals = info.decimals;
       const now = this.now();
-      const priceFiat = usdToFiat(snap.priceUsd, currency, rates, now);
+      let price: { price: Decimal };
+      try {
+        price = tokenPriceIn(snap, currency, rates, now);
+      } catch (e) {
+        if (e instanceof FxUnavailableError) continue;
+        throw e;
+      }
+      const priceFiat = price.price;
       const emit = (h: Holding | undefined, serverReasonCode: string | null, serverReason: string | null) => {
         const spendable = h && h.decimals === decimals ? h.spendable : 0n;
         const frozen = h && h.decimals === decimals ? h.frozen : 0n;
@@ -578,7 +599,7 @@ export class PortfolioService {
           spendableText: formatTokenAmount(shown, decimals),
           frozenText: frozen > 0n ? formatTokenAmount(frozen, decimals) : null,
           currency,
-          fiatText: formatFiat(usdToFiat(mul(fromBaseUnits(shown, decimals), snap.priceUsd!), currency, rates, now), currency),
+          fiatText: formatFiat(mul(fromBaseUnits(shown, decimals), priceFiat), currency),
           priceUsd: formatDecimal(snap.priceUsd!, 12),
           priceText: formatFiat(priceFiat, currency),
           serverReason,

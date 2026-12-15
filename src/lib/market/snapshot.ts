@@ -1,6 +1,7 @@
 import { includedTokens, type PoolItem, type PoolsResponse } from "./coingecko-client";
 import { safeTokenImageUrl } from "./token-image";
 import { parseDecimal, type Decimal } from "./decimal";
+import type { Fiat } from "./fx";
 
 export const SOLANA_NETWORK = "solana";
 
@@ -20,6 +21,13 @@ export interface MarketSnapshot {
   poolAddress: string | null;
   liquidityUsd: Decimal | null;
   volume24hUsd: Decimal | null;
+  /**
+   * D-51: CoinGecko's own price of one token in a fiat currency (NGN, EUR), from /simple/token_price. Absent when
+   * CoinGecko does not list the token as a coin or the call failed. Display only, never a payment input.
+   */
+  fiatPrices?: Partial<Record<Fiat, Decimal>>;
+  /** When fiatPrices was fetched (ms). Its own clock, so a late or failed direct call never ages the USD price. */
+  fiatFetchedAt?: number;
   hasPool: boolean;
   malformed: boolean;
   fetchedAt: number;

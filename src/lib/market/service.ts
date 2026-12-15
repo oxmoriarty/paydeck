@@ -1,6 +1,6 @@
-import { CoinGeckoClient, CoinGeckoError, PRICE_BATCH_MAX, TOKENS_MULTI_BATCH_MAX } from "./coingecko-client";
+import { CoinGeckoClient, CoinGeckoError, FIAT_PRICE_BATCH_MAX, PRICE_BATCH_MAX, TOKENS_MULTI_BATCH_MAX } from "./coingecko-client";
 import { evaluateEligibility, type EligibilityInput, type RouteCheck } from "./eligibility";
-import { FxUnavailableError, usdRatesFrom, type UsdRates } from "./fx";
+import { DIRECT_FIAT, FxUnavailableError, usdRatesFrom, type Fiat, type UsdRates } from "./fx";
 import { TtlCache, USABLE_MAX_MS, FRESH_MAX_MS } from "./freshness";
 import { safeTokenImageUrl } from "./token-image";
 import { parseChangePct } from "./change";
@@ -11,7 +11,7 @@ import { applyTransferFeePolicy, inspectMint, type MintInspection, type ParsedAc
 export const MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export interface MarketServiceDeps {
-  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti" | "searchPools">>;
+  client: Pick<CoinGeckoClient, "tokenPools" | "exchangeRates"> & Partial<Pick<CoinGeckoClient, "tokenPrices" | "tokensMulti" | "searchPools" | "fiatTokenPrices">>;
   fetchMints: (mints: string[]) => Promise<(ParsedAccountInfo | null)[]>;
   now?: () => number;
   /** TOKEN_2022_TRANSFER_FEE_SUPPORT. Default off: tokens with a transfer fee are rejected as unsupported. */
@@ -169,7 +169,43 @@ export class MarketService {
         endpoint: `/onchain/simple/networks/${SOLANA_NETWORK}/token_price/{addresses}`,
       });
     }
+    await this.attachFiatPrices(out);
     return out;
+  }
+
+  /**
+   * D-51: asks CoinGecko for each priced mint's price directly in NGN and EUR (/simple/token_price/solana) and
+   * stores it on the snapshot as fiatPrices. Best effort: a failed or refused call, or a mint CoinGecko does not
+   * list as a coin, leaves the snapshot without a direct price and the caller converts the USD price instead.
+   * A refused request is not split (the keyless tier refuses more than one address), so it costs one call.
+   * Never throws on a CoinGecko failure and never changes priceUsd.
+   */
+  async attachFiatPrices(snaps: Map<string, MarketSnapshot | null>): Promise<void> {
+    const { fiatTokenPrices } = this.deps.client;
+    if (!fiatTokenPrices) return;
+    const mints = [...snaps].filter(([, s]) => s && s.hasPool && s.priceUsd !== null && s.priceUsd > 0n).map(([m]) => m);
+    for (let i = 0; i < mints.length; i += FIAT_PRICE_BATCH_MAX) {
+      const chunk = mints.slice(i, i + FIAT_PRICE_BATCH_MAX);
+      let res: Awaited<ReturnType<CoinGeckoClient["fiatTokenPrices"]>>;
+      try {
+        res = await fiatTokenPrices.call(this.deps.client, chunk, DIRECT_FIAT);
+      } catch (e) {
+        if (e instanceof CoinGeckoError) continue;
+        throw e;
+      }
+      const at = this.now();
+      for (const m of chunk) {
+        const snap = snaps.get(m);
+        const row = res[m];
+        if (!snap || !row) continue;
+        const fiatPrices: Partial<Record<Fiat, bigint>> = {};
+        for (const cur of DIRECT_FIAT) {
+          const v = parseDecimal(row[cur.toLowerCase()]);
+          if (v !== null && v > 0n) fiatPrices[cur] = v;
+        }
+        if (Object.keys(fiatPrices).length > 0) snaps.set(m, { ...snap, fiatPrices, fiatFetchedAt: at });
+      }
+    }
   }
 
   /** CoinGecko logo URL of one mint from the token info endpoint (tokens/multi), or null when unknown or unavailable. */
