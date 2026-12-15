@@ -126,6 +126,7 @@ Avoid redundant navigation and excessive dashboard cards.
 
 ### Merchant dashboard
 - Sales summary based only on verified payments.
+- Sales page (`/app/sales`, Merchant only): stat cards (Received with the preferred currency estimate, Paid, Awaiting Payment, Needs review only above zero), status tabs with counts (All, Paid, Awaiting Payment, Underpaid, Draft, Expired, Cancelled), a date range select (Last 7 days, Last 30 days, All time, by created date) and a search field (description or invoice number), all client side on the loaded invoices. Desktop shows a table (Invoice, Total, Date, Status pill, Open and Receipt icon links); phones show cards with a back arrow header and a full width New invoice button. Refresh icon button and New invoice link (to `/app/invoices`) in the header. No customer, payment method, store, export or print features.
 - Invoice list and status filters.
 - Create invoice CTA.
 - Recent activity.

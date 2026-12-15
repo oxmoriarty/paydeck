@@ -56,5 +56,6 @@ export function pageTitle(pathname: string): string {
   if (pathname === "/app/activity") return "Activity";
   if (pathname === "/app/receive") return "Receive";
   if (pathname === "/app/settings") return "Settings";
+  if (pathname === "/app/sales") return "Sales";
   return "";
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Sales page redesign (branch redesign-sales)
+
+- `/app/sales` is redesigned: stat cards (Received with estimate and "+N paid in other tokens", Paid, Awaiting Payment, Needs review when above zero), status tabs with counts, a date range select and a search field, a desktop table with status pills and Open and Receipt icon links, and phone cards. Refresh button and New invoice link in the header; phones get a back arrow header. The long note and the definition list are removed. The desktop top bar shows "Sales". Filtering is client side on the 100 loaded invoices. No change to the data query, invoices, payments, auth or APIs. Not checked in a browser.
+
 ## Unreleased - Receive page redesign
 
 - `/app/receive` is redesigned: QR card with a center Paydeck badge (QR now error correction level H, still the `/u/<username>` link only), "@username", one short line, a link pill with a copy button, a Share button (Web Share API, copy fallback) and a Download QR link. The long paragraph is removed. Phones get a back arrow header, desktop gets the title "Receive" in the top bar and a centered card. `qrDataUrl` takes an optional error correction level (default M, unchanged for invoices). No payment, auth or API change.
