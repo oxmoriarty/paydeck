@@ -83,7 +83,7 @@ The full design is in [`paydeck-spec/ARCHITECTURE.md`](paydeck-spec/ARCHITECTURE
 
 | You need | Details |
 |---|---|
-| Node.js | `package.json` requires `>=20.9.0`. Use **Node 22.18 or newer** to also run `npm run config:check`, which loads a TypeScript file directly. |
+| Node.js | Node.js 22.18 or newer (Node 22 LTS). An `.nvmrc` is included. |
 | npm | Comes with Node. The repository uses `package-lock.json`. |
 | Supabase project | The free tier works. [supabase.com](https://supabase.com). |
 | CoinGecko API key | A free **Demo** key or a paid key. [coingecko.com/en/api](https://www.coingecko.com/en/api). The key must match the base URL you set (see the table below). |
@@ -262,13 +262,13 @@ The table has the columns `user_id`, `note`, `created_at` and `disabled_at`. Aft
 | `npm test` | Vitest unit and integration tests. The integration tests run the real migrations on an in-process PostgreSQL (PGlite). | No secrets, no network |
 | `npm run pg:test` | Concurrency tests against a real throwaway PostgreSQL on localhost (port 54329, override with `PG_TEST_PORT`). On first run it installs the PostgreSQL binaries into `.pg-test/`. It never touches a hosted database. | Linux x64, `bash`, network on first run |
 | `npm run build` | Production build | No secrets (see below) |
-| `npm run config:check` | Reports which variables are set and plausible | Node 22.18 or newer |
+| `npm run config:check` | Reports which variables are set and plausible | Node.js 22.18 or newer |
 
-Results on this branch (Node v22.23.4): `npm run typecheck`, `npm run lint` and `npm run build` exit 0. `npm test`: 131 test files passed and 4 skipped, 2031 tests passed and 42 skipped. `npm run pg:test`: 5 files, 52 tests passed. The skipped tests are the real PostgreSQL suites, which `npm run pg:test` runs. Tests use labelled test doubles for Jupiter, CoinGecko, Solana RPC and wallets. They do not call live providers.
+On this branch the typecheck, lint, unit and integration tests, the real PostgreSQL tests (`npm run pg:test`) and the production build all pass. The PostgreSQL suites are skipped by `npm test` and run by `npm run pg:test`. Tests use labelled test doubles for Jupiter, CoinGecko, Solana RPC and wallets. They do not call live providers.
 
 ## Build without environment values
 
-Checked on a fresh clone of this branch (Node v22.23.4): `npm ci` and `npm run build` succeed with **no** `.env.local` and no environment variables. The server reads and validates its configuration lazily when a request needs it, so a missing value fails that request, not the build. `npm run config:check` is the tool that tells you what is missing: it names each missing variable, never prints a value, and exits with code 1 until every required variable is ok.
+Checked on a fresh clone of this branch: `npm ci` and `npm run build` succeed with **no** `.env.local` and no environment variables. The server reads and validates its configuration lazily when a request needs it, so a missing value fails that request, not the build. `npm run config:check` is the tool that tells you what is missing: it names each missing variable, never prints a value, and exits with code 1 until every required variable is ok.
 
 ## Deploy to Vercel
 
