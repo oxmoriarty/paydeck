@@ -99,6 +99,7 @@ Avoid redundant navigation and excessive dashboard cards.
 ### Login
 - Same plain layout as sign up (wordmark at top, narrow centered column, dark theme, cyber-lime primary button). Contents, top to bottom: heading "Log in to Paydeck", "Email or username" (autocomplete username), "Password" (current-password), "Forgot password?" aligned right under the password, one primary "Log in" button, a small "OR" divider, one outlined "Continue with <wallet>" button per supported wallet in the order Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet, and "New to Paydeck? Create an account". No other text. The Terms and Privacy line is omitted because Paydeck has no terms or privacy pages.
 - Wallet buttons show the wallet's own icon (the Wallet Standard icon when the wallet is detected, otherwise the official file in `public/brand/wallets/`, or a neutral wallet icon for Trust Wallet) and a small "Last used" badge on the wallet remembered on this device. Behavior per platform is unchanged: an installed wallet starts wallet sign in, a missing wallet on desktop opens its install link, on a phone Phantom, Solflare and Backpack start the deeplink login and Jupiter Wallet and Trust Wallet use the open-in-app or install link.
+- Wallet picker (`WalletPicker`, used by the guest invoice checkout, Pay checkout fallback at Send, refund, Change wallet and recovery in Settings): shows the wallets not found in the browser with the exact log in button style, order, logos and "Last used" badge, via the shared `src/features/wallet/wallet-buttons.tsx`. Labels: "Continue with <Wallet>" starts the deeplink flow (Phantom, Solflare, Backpack on a phone), "Open in <Wallet> app" opens the wallet in-app browser, "Get <Wallet>" is the desktop install link. The explanation paragraphs and per wallet notes were removed. The only line is "Return to this browser after approving." after a deeplink starts. Not checked in a browser.
 - Wallet sign-in option for already-linked wallets.
 - Password reset.
 - Generic credential errors to avoid enumeration.
@@ -207,7 +208,7 @@ Use confirmation for irreversible or financially significant actions. Never hide
 - Wallet connection and signing flows must be usable on mobile, including tested deep-link behavior where supported.
 
 ## Guest invoice checkout (checkpoint 2)
-- Guest step 1: one "Review payment" button (the wallet picker with mobile wallet app buttons shows only if no wallet is found). Copy states that no account is created and the wallet is not saved.
+- Guest step 1: one "Review payment" button (the wallet picker shows only if no wallet is found, as the same wallet buttons as the log in page). Copy states that no account is created and the wallet is not saved.
 - Guest step 2, before signing: merchant name, recipient wallet (full address), amount in USDC, payer wallet, and a line that this is a direct USDC transfer with no swap plus the Solana network fee. Buttons: Back (to the invoice page), Send.
 - After payment: status messages, a link to the receipt, and an optional "Create a Paydeck account" link shown only after confirmation. It never interrupts the payment.
 

@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, Wallet } from "lucide-react";
-import { Button, Notice } from "@/components/ui";
+import { Notice } from "@/components/ui";
+import { loginWallets } from "@/features/auth/login-wallet-list";
+import { REMEMBERED_WALLET_KEY, parseRememberedWallet } from "./remembered-wallet";
 import { isMobileUserAgent, undetectedWallets } from "./supported-wallets";
+import { WALLET_ROW, WalletButtonLabel } from "./wallet-buttons";
 import { pickerActions, type PickerPage } from "./deeplink/picker-actions";
-import { browserFlowStore, startDeeplinkFlow } from "./deeplink/start-flow";
+import { browserFlowStore, browserStorage, startDeeplinkFlow } from "./deeplink/start-flow";
 import type { FlowPurpose } from "./deeplink/flow-store";
 
-/** What a caller needs to offer "Connect with <wallet> app" (connect, then sign, then return to this browser). */
+/** What a caller needs to offer a wallet button (connect, then sign, then return to this browser). */
 export interface DeeplinkOption {
   purpose: FlowPurpose;
   /** Relative path to open when the flow finishes. */
@@ -20,10 +22,11 @@ export interface DeeplinkOption {
 }
 
 /**
- * Lists approved wallets that were not detected in this browser. On mobile, Phantom, Solflare and Backpack get
- * "Connect with <wallet> app" (when the caller passes `deeplink`), which returns the user to this browser, plus
- * "Open Paydeck inside <wallet> app instead". Other wallets get the open-in-app or install link and a note that
- * they cannot return the user to their browser. The detected wallets are rendered by the caller as connect buttons.
+ * Lists approved wallets that were not detected in this browser, as the same outlined buttons and order as the log in
+ * page (Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet). On mobile, Phantom, Solflare and Backpack start the
+ * deeplink flow when the caller passes `deeplink` ("Continue with <wallet>"), which returns the user to this browser.
+ * Other wallets get the open-in-app link ("Open in <wallet> app") or, on desktop, the install link ("Get <wallet>").
+ * The detected wallets are rendered by the caller as connect buttons.
  */
 export function WalletPicker({
   detected,
@@ -35,24 +38,25 @@ export function WalletPicker({
   deeplink?: DeeplinkOption;
 }) {
   const [page, setPage] = useState<PickerPage | null>(null);
-  const [started, setStarted] = useState<string | null>(null);
+  const [lastUsed, setLastUsed] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     // Read after mount to avoid a server/client hydration mismatch.
-    const t = setTimeout(
-      () =>
-        setPage({
-          mobile: isMobileUserAgent(navigator.userAgent),
-          location: { origin: window.location.origin, pathname: window.location.pathname, search: window.location.search },
-        }),
-      0,
-    );
+    const t = setTimeout(() => {
+      setPage({
+        mobile: isMobileUserAgent(navigator.userAgent),
+        location: { origin: window.location.origin, pathname: window.location.pathname, search: window.location.search },
+      });
+      setLastUsed(parseRememberedWallet(browserStorage()?.getItem(REMEMBERED_WALLET_KEY) ?? null)?.walletId ?? null);
+    }, 0);
     return () => clearTimeout(t);
   }, []);
 
   const missing = undetectedWallets(detected);
   if (!page || missing.length === 0) return null;
+  const missingIds = new Set(missing.map((w) => w.id));
 
   function start(walletId: string) {
     if (!deeplink) return;
@@ -61,67 +65,50 @@ export function WalletPicker({
     if (!store) return setError("This browser blocks storage that wallet sign in needs. Allow site data and try again.");
     try {
       const url = startDeeplinkFlow({ store, walletId, purpose: deeplink.purpose, returnPath: deeplink.returnPath, context: deeplink.context, origin: window.location.origin });
-      setStarted(walletId);
+      setStarted(true);
       // Inside the click handler: Android does not reliably open app links from non-gesture navigation.
       window.location.assign(url);
     } catch {
-      setError("Could not start the wallet app. Open Paydeck inside the wallet app instead.");
+      setError("Could not open the wallet app.");
     }
   }
 
   const list = (
-    <ul className="space-y-2">
-      {missing.map((w) => {
-        const a = pickerActions(w, page, !!deeplink, !!deeplink?.needsSignAndSend);
-        return (
-          <li key={w.id} className="space-y-2">
-            {a.deeplink && (
-              <Button variant="secondary" className="w-full justify-start" onClick={() => start(w.id)}>
-                <Wallet className="size-4" aria-hidden />
-                {a.deeplink.label}
-              </Button>
-            )}
-            <a
-              href={a.link.href}
-              target={a.link.external ? "_blank" : undefined}
-              rel="noopener noreferrer"
-              className="flex min-h-11 w-full items-center gap-2 rounded-md border border-border px-3 text-sm text-accent underline"
-            >
-              <ExternalLink className="size-4" aria-hidden />
-              {a.link.label}
+    <div className="space-y-2">
+      {loginWallets()
+        .filter((w) => missingIds.has(w.id))
+        .map((w) => {
+          const a = pickerActions(w, page, !!deeplink, !!deeplink?.needsSignAndSend);
+          const badge = lastUsed === w.id;
+          if (a.deeplink) {
+            return (
+              <button type="button" key={w.id} className={WALLET_ROW} onClick={() => start(w.id)}>
+                <WalletButtonLabel wallet={w} lastUsed={badge} />
+              </button>
+            );
+          }
+          const text = a.link.external ? a.link.label : `Open in ${w.displayName} app`;
+          return (
+            <a key={w.id} href={a.link.href} target={a.link.external ? "_blank" : undefined} rel="noopener noreferrer" className={WALLET_ROW}>
+              <WalletButtonLabel wallet={w} lastUsed={badge} text={text} />
             </a>
-            {a.note && <p className="text-xs text-muted">{a.note}</p>}
-          </li>
-        );
-      })}
-    </ul>
-  );
-
-  const anyDeeplink = !!deeplink && page.mobile && missing.some((w) => w.deeplink);
-  const hint = page.mobile
-    ? anyDeeplink
-      ? "No wallet was found in this browser. Connect with a wallet app and you come back to this browser signed in. The wallet app may stay open if it cannot send you back."
-      : "No wallet was found in this browser. Open this page inside your wallet app instead. The wallet app uses its own browser, so you may need to log in to Paydeck again there."
-    : "No wallet was found in this browser. Install one of the supported wallets, then reload this page.";
-  const verb = purpose === "pay" ? "pay" : purpose === "refund" ? "refund" : "connect";
-
-  const extras = (
-    <>
+          );
+        })}
       {started && (
-        <p className="text-sm text-muted" role="status">
-          If you stay in the wallet app, switch back to your browser and tap Try again.
+        <p className="text-center text-sm text-muted" role="status">
+          Return to this browser after approving.
         </p>
       )}
       {error && <Notice tone="error">{error}</Notice>}
-    </>
+    </div>
   );
+
+  const verb = purpose === "pay" ? "pay" : purpose === "refund" ? "refund" : "connect";
 
   if (detected.length === 0) {
     return (
-      <div className="space-y-2" data-testid="wallet-picker">
-        <p className="text-sm text-muted">{hint}</p>
+      <div data-testid="wallet-picker">
         {list}
-        {extras}
       </div>
     );
   }
@@ -129,7 +116,6 @@ export function WalletPicker({
     <details className="text-sm" data-testid="wallet-picker">
       <summary className="min-h-11 cursor-pointer py-2 text-muted">Use a different wallet to {verb}</summary>
       {list}
-      {extras}
     </details>
   );
 }

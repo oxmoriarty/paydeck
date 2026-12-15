@@ -7,7 +7,7 @@ import { SUPPORTED_WALLETS } from "@/features/wallet/supported-wallets";
 const root = path.resolve(__dirname, "../..");
 const read = (f: string) => readFileSync(path.join(root, f), "utf8");
 const login = read("src/features/auth/login-form.tsx");
-const wallets = read("src/features/auth/login-wallets.tsx");
+const wallets = read("src/features/auth/login-wallets.tsx") + read("src/features/wallet/wallet-buttons.tsx");
 const onboarding = read("src/features/onboarding/onboarding.tsx");
 const accountStep = onboarding.slice(onboarding.indexOf("function AccountStep"), onboarding.indexOf("function VerifyStep"));
 const shell = read("src/components/auth-shell.tsx");

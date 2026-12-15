@@ -1,33 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Wallet } from "lucide-react";
-import { AUTH_CONTROL } from "@/components/auth-shell";
 import { pickerActions, type PickerPage } from "@/features/wallet/deeplink/picker-actions";
 import { browserFlowStore, browserStorage, startDeeplinkFlow } from "@/features/wallet/deeplink/start-flow";
 import { parseRememberedWallet, REMEMBERED_WALLET_KEY } from "@/features/wallet/remembered-wallet";
-import { findSupportedWallet, isMobileUserAgent, type SupportedWallet } from "@/features/wallet/supported-wallets";
+import { findSupportedWallet, isMobileUserAgent } from "@/features/wallet/supported-wallets";
 import type { SolanaWallet } from "@/features/wallet/wallet-standard";
-import { loginWallets, WALLET_LOGO } from "./login-wallet-list";
-
-const ROW = `${AUTH_CONTROL} relative flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:bg-[#222226] disabled:cursor-not-allowed disabled:opacity-50`;
-
-function Logo({ wallet, detected }: { wallet: SupportedWallet; detected?: SolanaWallet }) {
-  // The wallet's own icon (a data URI it provides through Wallet Standard) wins over the file in public/brand/wallets.
-  const src = detected?.icon ?? WALLET_LOGO[wallet.id];
-  /* eslint-disable-next-line @next/next/no-img-element */
-  return src ? <img src={src} alt="" className="size-5 shrink-0 rounded-[4px] object-contain" /> : <Wallet className="size-5 shrink-0 text-muted" aria-hidden />;
-}
-
-function Label({ wallet, detected, lastUsed }: { wallet: SupportedWallet; detected?: SolanaWallet; lastUsed: boolean }) {
-  return (
-    <>
-      <Logo wallet={wallet} detected={detected} />
-      <span className="flex-1 truncate text-center">Continue with {wallet.displayName}</span>
-      {lastUsed ? <span className="shrink-0 rounded-full bg-border px-2 py-0.5 text-[11px] font-medium text-muted">Last used</span> : <span className="size-5 shrink-0" aria-hidden />}
-    </>
-  );
-}
+import { WALLET_ROW as ROW, WalletButtonLabel as Label } from "@/features/wallet/wallet-buttons";
+import { loginWallets } from "./login-wallet-list";
 
 /**
  * One outlined button per supported wallet, always in the same order. Per wallet and platform:

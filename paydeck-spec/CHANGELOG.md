@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Wallet picker matches log in buttons
+
+- The guest invoice checkout (`/i/<reference>`, no wallet found) and every other `WalletPicker` use (Pay checkout fallback at Send, refund, Change wallet and recovery in Settings) now show the log in page wallet buttons: full width outlined, order Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet, official logo, "Last used" badge, 48px on phones and 44px from 768px.
+- Extracted the shared button, logo and label into `src/features/wallet/wallet-buttons.tsx`, used by `LoginWallets` and `WalletPicker`.
+- Labels: "Continue with <Wallet>" (deeplink), "Open in <Wallet> app", "Get <Wallet>" (desktop install). Each wallet is one button. Removed the secondary "Open Paydeck inside <Wallet> app instead" link, the per wallet notes and the explanation paragraph. Deeplink, install, catalog and return logic are unchanged.
+- Tests in `tests/unit/wallet-picker-style.test.ts`. Not checked in a browser.
+
 ## Unreleased - Landing invoice copy
 
 - Invoices section point now reads "Share a link or a QR code. Paydeck users pay with any eligible token. Guests pay in USDC." (was "Payers check out as a guest, with no account."). Assertion added in `tests/unit/landing-page.test.ts`.
