@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Sales stat cards fill the row
+
+- On `/app/sales` the stat cards (Received, Paid, Awaiting Payment, Needs review when shown) now divide the full row equally (`md:grid-flow-col md:auto-cols-fr`), so with the gaps they span exactly the same width as the items card below. The desktop grid was fixed at 4 columns, which left an empty fourth column when only 3 cards showed. On phones the grid stays 2 columns and a lone last card spans both, matching the width of the invoice cards. CSS only, no data or behavior change. Not checked in a browser.
+
 ## Unreleased - Sales page redesign (branch redesign-sales)
 
 - `/app/sales` is redesigned: stat cards (Received with estimate and "+N paid in other tokens", Paid, Awaiting Payment, Needs review when above zero), status tabs with counts, a date range select and a search field, a desktop table with status pills and Open and Receipt icon links, and phone cards. Refresh button and New invoice link in the header; phones get a back arrow header. The long note and the definition list are removed. The desktop top bar shows "Sales". Filtering is client side on the 100 loaded invoices. No change to the data query, invoices, payments, auth or APIs. Not checked in a browser.

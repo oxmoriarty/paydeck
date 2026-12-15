@@ -73,9 +73,9 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
         </div>
       </div>
 
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <ul className="grid w-full grid-cols-2 gap-3 md:auto-cols-fr md:grid-flow-col md:grid-cols-none">
         {cards.map((c) => (
-          <li key={c.id} className="rounded-2xl border border-border bg-surface p-4">
+          <li key={c.id} className="min-w-0 rounded-2xl border border-border bg-surface p-4 [&:last-child:nth-child(odd)]:col-span-2 md:[&:last-child:nth-child(odd)]:col-span-1">
             <p className="text-xs uppercase tracking-wide text-muted">{c.label}</p>
             <p className="mt-1 text-xl font-semibold tabular-nums">{c.value}</p>
             {c.note && <p className="mt-0.5 text-xs text-muted">{c.note}</p>}

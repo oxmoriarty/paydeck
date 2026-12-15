@@ -86,6 +86,12 @@ describe("Sales page source", () => {
   });
 
   it("has the empty states and no features Paydeck lacks", () => {
+    // stat cards fill the same width as the items card: equal fraction columns, no max width, no fixed column count
+    const statGrid = list.match(/<ul className="([^"]*grid-cols-2[^"]*)"/)?.[1] ?? "";
+    expect(statGrid).toContain("md:grid-flow-col");
+    expect(statGrid).toContain("md:auto-cols-fr");
+    expect(statGrid).toContain("w-full");
+    expect(statGrid).not.toMatch(/max-w|md:grid-cols-[1-9]|\bw-\[|\bw-\d/);
     expect(list).toContain("No sales yet.");
     expect(list).toContain("No invoices match.");
     expect(list).toContain("Clear filters");
