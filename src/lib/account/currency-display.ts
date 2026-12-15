@@ -1,7 +1,8 @@
 import { CURRENCY_EXPONENT, formatMinor } from "../invoices/currency";
-import { fromBaseUnits, parseDecimal, type Decimal } from "../market/decimal";
+import { formatDecimal, fromBaseUnits, parseDecimal, type Decimal } from "../market/decimal";
 import { FxUnavailableError, fiatToUsd, usdToFiat, type Fiat, type UsdRates } from "../market/fx";
-import { formatFiat } from "../market/portfolio";
+import { groupWhole, usdcTwoDecimals } from "../format/usdc";
+import { CURRENCY_SYMBOL, formatFiat } from "../market/portfolio";
 
 /**
  * Framework free display rules for the account's preferred currency (Decision 1).
@@ -84,3 +85,28 @@ export function sumUsdcUnits(values: (string | null | undefined)[]): string {
   return total.toString();
 }
 
+
+export interface ReceivedDisplay {
+  /** Main value: the preferred currency with its symbol and two decimals, or USDC when rates are unusable. */
+  value: string;
+  /** Muted second line: the settlement token amount, or "Rates unavailable". */
+  sub: string;
+}
+
+/**
+ * Sales page Received card. Rounds to the nearest cent, half up (12.345 shows 12.35, 12.344 shows 12.34),
+ * so a merchant is never shown more than was received. USDC is treated as 1 USD, an estimate.
+ */
+export function receivedDisplay(units: string, currency: Fiat, rates: UsdRates | null, now: number): ReceivedDisplay {
+  const usdcText = usdcTwoDecimals(units) ?? "0.00 USDC";
+  if (rates && /^\d{1,30}$/.test(units)) {
+    try {
+      const fiat = usdToFiat(fromBaseUnits(BigInt(units), USDC_DECIMALS), currency, rates, now);
+      const rounded = formatDecimal(fiat + 5n * 10n ** 15n, 2);
+      return { value: `${CURRENCY_SYMBOL[currency]}${groupWhole(rounded)}`, sub: usdcText };
+    } catch (e) {
+      if (!(e instanceof FxUnavailableError)) throw e;
+    }
+  }
+  return { value: usdcText, sub: "Rates unavailable" };
+}

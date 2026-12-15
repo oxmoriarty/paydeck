@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { ExternalLink, FileText, Plus, Search } from "lucide-react";
 import { RefreshButton } from "./refresh-button";
 import { formatMinor } from "@/lib/invoices/currency";
-import { usdc } from "@/lib/format/usdc";
+import { usdcTwoDecimals } from "@/lib/format/usdc";
 import {
   DATE_RANGES,
   SALES_TABS,
@@ -24,7 +24,7 @@ export interface SalesListProps {
   invoices: SalesInvoice[];
   nowMs: number;
   /** Stat cards, already formatted on the server. */
-  cards: { id: string; label: string; value: string; note?: string }[];
+  cards: { id: string; label: string; value: string; sub?: string; note?: string }[];
 }
 
 const primaryBtn =
@@ -77,7 +77,8 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
         {cards.map((c) => (
           <li key={c.id} className="min-w-0 rounded-2xl border border-border bg-surface p-4 [&:last-child:nth-child(odd)]:col-span-2 md:[&:last-child:nth-child(odd)]:col-span-1">
             <p className="text-xs uppercase tracking-wide text-muted">{c.label}</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums">{c.value}</p>
+            <p className="mt-1 whitespace-nowrap text-base font-semibold tabular-nums min-[400px]:text-lg md:text-base lg:text-xl">{c.value}</p>
+            {c.sub && <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-muted">{c.sub}</p>}
             {c.note && <p className="mt-0.5 text-xs text-muted">{c.note}</p>}
           </li>
         ))}
@@ -163,7 +164,7 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
                         </td>
                         <td className="px-5 py-3 tabular-nums">
                           <p className="font-semibold">{formatMinor(i.amount_minor, i.currency_code)}</p>
-                          {i.status === "paid" && i.received_usdc_base_units && <p className="text-xs text-muted">{usdc(i.received_usdc_base_units)}</p>}
+                          {i.status === "paid" && i.received_usdc_base_units && <p className="text-xs text-muted">{usdcTwoDecimals(i.received_usdc_base_units)}</p>}
                         </td>
                         <td className="whitespace-nowrap px-5 py-3 text-muted">{formatDate(i.created_at)}</td>
                         <td className="px-5 py-3">

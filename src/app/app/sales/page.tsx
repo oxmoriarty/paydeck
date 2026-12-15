@@ -4,8 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { SalesList } from "@/features/sales/sales-list";
 import { summaryCards } from "@/features/sales/sales-view";
 import { RefreshButton } from "@/features/sales/refresh-button";
-import { usdc } from "@/lib/format/usdc";
-import { usdcToPreferred } from "@/lib/account/currency-display";
+import { receivedDisplay } from "@/lib/account/currency-display";
 import { nowMs } from "@/lib/format/now";
 import { preferredCurrency } from "@/server/account";
 import { usdRatesOrNull } from "@/server/market/rates";
@@ -19,12 +18,13 @@ export default async function SalesPage() {
   const { user } = await requireMerchant();
   const [{ summary: s, invoices }, currency, rates] = await Promise.all([invoiceStore().sales(user.id, 100), preferredCurrency(user.id), usdRatesOrNull()]);
   const now = nowMs();
-  const estimate = s.received_usdc_base_units ? usdcToPreferred(s.received_usdc_base_units, currency, rates, now) : null;
-  const cards = summaryCards(s, usdc(s.received_usdc_base_units)).map((c) =>
+  const received = receivedDisplay(s.received_usdc_base_units, currency, rates, now);
+  const cards = summaryCards(s, received.value).map((c) =>
     c.id === "received"
       ? {
           ...c,
-          note: [estimate ? `About ${estimate}` : null, s.sent_as_is_payments ? `+${s.sent_as_is_payments} paid in other tokens` : null].filter(Boolean).join(". ") || undefined,
+          sub: received.sub,
+          note: s.sent_as_is_payments ? `+${s.sent_as_is_payments} paid in other tokens` : undefined,
         }
       : c,
   );

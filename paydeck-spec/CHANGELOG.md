@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Sales Received card in the preferred currency
+
+- On `/app/sales` the Received card now shows the received total in the account's preferred currency as the main value (symbol, comma grouping, exactly two decimals, for example "₦1,415.11" or "$12.40"), using the same CoinGecko rates as before. A muted second line shows the USDC amount with two decimals ("12.40 USDC"); "+N paid in other tokens" stays. The value never wraps (`whitespace-nowrap`, tabular numbers) and the font size steps down on narrow cards. If rates are missing or stale the main value is the USDC amount with two decimals and the second line says "Rates unavailable".
+- Rounding is to the nearest cent, half up (12.345 shows 12.35, 12.344 shows 12.34), not always up, so a merchant is never shown more than was received. The old "About ..." estimate line (which truncated) is replaced. The received USDC under paid invoices in the desktop table also shows two decimals. No change to data, rates logic, invoice totals or other pages. Not checked in a browser.
+
 ## Unreleased - Sales stat cards fill the row
 
 - On `/app/sales` the stat cards (Received, Paid, Awaiting Payment, Needs review when shown) now divide the full row equally (`md:grid-flow-col md:auto-cols-fr`), so with the gaps they span exactly the same width as the items card below. The desktop grid was fixed at 4 columns, which left an empty fourth column when only 3 cards showed. On phones the grid stays 2 columns and a lone last card spans both, matching the width of the invoice cards. CSS only, no data or behavior change. Not checked in a browser.
