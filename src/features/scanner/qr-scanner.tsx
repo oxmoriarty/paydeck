@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, SwitchCamera, X } from "lucide-react";
+import { ScanLine, SwitchCamera, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Field, Notice } from "@/components/ui";
@@ -33,7 +33,7 @@ export function QrScanner({
   authenticated: boolean;
   /** Opens as a sheet over the page (a bottom sheet on phones, a centered card from 768px) instead of an inline panel. */
   sheet?: boolean;
-  /** Replaces the default "Scan QR code" button. Call `open` to start scanning. */
+  /** Replaces the default scan icon button. Call `open` to start scanning. */
   renderTrigger?: (open: () => void) => ReactNode;
 }) {
   const router = useRouter();
@@ -100,17 +100,15 @@ export function QrScanner({
   if (!open) {
     if (renderTrigger) return <>{renderTrigger(start)}</>;
     return (
-      <Button
+      <button
         type="button"
-        variant="secondary"
-        onClick={() => {
-          setMessage("");
-          setState(null);
-          setOpen(true);
-        }}
+        aria-label="Scan QR code"
+        title="Scan QR code"
+        onClick={start}
+        className="inline-flex size-11 items-center justify-center rounded-full text-muted transition-colors hover:bg-white/10 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
-        <Camera className="size-4" aria-hidden /> Scan QR code
-      </Button>
+        <ScanLine className="size-6" aria-hidden strokeWidth={1.75} />
+      </button>
     );
   }
 

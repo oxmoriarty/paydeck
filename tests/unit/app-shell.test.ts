@@ -93,9 +93,10 @@ describe("account home source", () => {
     expect(top).toContain("Couldn&apos;t load balance");
     expect(top).toContain("portfolio.retry");
   });
-  it("always has four actions with Scan opening the scanner sheet", () => {
-    expect(top).toContain("sheet");
-    for (const l of ["Pay", "Receive", "Scan", "Invoice", "Activity"]) expect(top).toContain(`label: "${l}"`);
+  it("has Pay, Receive, Activity and Invoice actions, with the scanner icon in the balance card corner", () => {
+    for (const l of ["Pay", "Receive", "Invoice", "Activity"]) expect(top).toContain(`label: "${l}"`);
+    expect(top).not.toContain('label: "Scan"');
+    expect(top).toMatch(/absolute right-5 top-5[^>]*>\s*<QrScanner authenticated sheet \/>/);
   });
   it("has empty states for tokens and activity", () => {
     expect(top).toContain("No tokens yet.");

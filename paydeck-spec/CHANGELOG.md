@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Scanner is an icon
+
+- The "Scan QR code" button is now a scan icon button (`aria-label="Scan QR code"`, 44px tap target) wherever the scanner appears: the Pay page and Home. On Home it sits in the top right corner of the balance card and opens the same scanner sheet.
+- The Scan quick action is removed from the Home action row. Merchants see Pay, Receive, Invoice and Activity (four columns), personal accounts see Pay, Receive and Activity (three columns).
+- Scanner behavior (camera, sheet, parsing, paste fallback) is unchanged.
+
 ## Unreleased - Remove Openfort, Paydeck wallets and the passkey check (D-50)
 
 - Openfort embedded wallets and the Paydeck passkey check are removed from the app. Openfort live mode requires payment, it was off in production and nobody has a Paydeck wallet. Wallets are connected wallets only.

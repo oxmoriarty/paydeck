@@ -1,7 +1,7 @@
 "use client";
 
 import { DataAttribution } from "@/components/data-attribution";
-import { ChevronRight, Eye, EyeOff, FilePlus2, ScanLine, type LucideIcon } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, FilePlus2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Avatar, CopyAddress } from "@/features/shell/app-shell";
@@ -19,7 +19,7 @@ const MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 type Currency = "NGN" | "USD" | "EUR";
-type Action = { key: string; label: string; icon: ReactNode; href?: string; primary?: boolean };
+type Action = { key: string; label: string; icon: ReactNode; href: string; primary?: boolean };
 
 function actionsFor({ merchant }: { merchant: boolean }): Action[] {
   const icon = (c: LucideIcon) => {
@@ -29,11 +29,9 @@ function actionsFor({ merchant }: { merchant: boolean }): Action[] {
   return [
     { key: "pay", label: "Pay", href: "/app/pay", icon: <NavIcon name="pay" />, primary: true },
     { key: "receive", label: "Receive", href: "/app/receive", icon: <NavIcon name="receive" /> },
-    { key: "scan", label: "Scan", icon: icon(ScanLine) },
-    // Always a fourth action: Invoice for merchants and Activity for personal accounts.
-    merchant
-      ? { key: "invoice", label: "Invoice", href: "/app/invoices", icon: icon(FilePlus2) }
-      : { key: "activity", label: "Activity", href: "/app/activity", icon: <NavIcon name="activity" /> },
+    // Merchants also get Invoice. Scanning is the icon in the top right corner of the balance card.
+    ...(merchant ? [{ key: "invoice", label: "Invoice", href: "/app/invoices", icon: icon(FilePlus2) }] : []),
+    { key: "activity", label: "Activity", href: "/app/activity", icon: <NavIcon name="activity" /> },
   ];
 }
 
@@ -43,28 +41,6 @@ function pillClass(primary?: boolean) {
 
 function circleClass() {
   return `flex size-14 items-center justify-center rounded-full border border-border bg-surface text-fg transition-colors hover:bg-[#222226] ${FOCUS}`;
-}
-
-function ScanTrigger({ variant, label, icon }: { variant: "pill" | "circle"; label: string; icon: ReactNode }) {
-  return (
-    <QrScanner
-      authenticated
-      sheet
-      renderTrigger={(open) =>
-        variant === "pill" ? (
-          <button type="button" onClick={open} className={`${pillClass()} w-full`}>
-            {icon}
-            {label}
-          </button>
-        ) : (
-          <button type="button" onClick={open} className="flex min-h-11 flex-col items-center gap-2 text-xs font-medium">
-            <span className={circleClass()}>{icon}</span>
-            {label}
-          </button>
-        )
-      }
-    />
-  );
 }
 
 /**
@@ -91,6 +67,7 @@ export function HomeTop({
   const portfolio = usePortfolio(currency);
   const [hidden, setHidden] = useLocalFlag(BALANCE_HIDDEN_KEY);
   const actions = actionsFor({ merchant });
+  const cols = actions.length === 4 ? "grid-cols-4" : "grid-cols-3";
   const rows = portfolio.data?.tokens ?? [];
   const total = portfolio.data ? portfolioTotal(rows, currency) : null;
   const loading = !portfolio.data && !portfolio.failed;
@@ -100,14 +77,17 @@ export function HomeTop({
 
   return (
     <>
-      <section aria-label="Balance" className="balance-hero rounded-2xl border border-border p-5 md:p-6">
-        <div className="mb-5 flex items-center gap-3 md:hidden">
+      <section aria-label="Balance" className="balance-hero relative rounded-2xl border border-border p-5 md:p-6">
+        <div className="mb-5 flex items-center gap-3 pr-14 md:hidden">
           <Avatar username={username} />
           <Link href="/app/settings" className={`min-h-11 flex-1 content-center rounded-lg text-sm leading-tight ${FOCUS}`}>
             <span className="block font-medium">@{username}</span>
             <span className="block text-xs tabular-nums text-muted">{shortAddress(address)}</span>
           </Link>
           <CopyAddress address={address} />
+        </div>
+        <div className="absolute right-5 top-5 md:right-6 md:top-6">
+          <QrScanner authenticated sheet />
         </div>
         <p className="text-xs font-medium uppercase tracking-widest text-muted">Balance</p>
         <div className="mt-2 flex min-h-12 items-center gap-2">
@@ -140,31 +120,23 @@ export function HomeTop({
         ) : (
           <p className="mt-1 text-sm text-muted">{show(receivedText)}</p>
         )}
-        <div className="mt-6 hidden grid-cols-4 gap-3 md:grid">
-          {actions.map((a) =>
-            a.href ? (
-              <Link key={a.key} href={a.href} className={pillClass(a.primary)}>
-                {a.icon}
-                {a.label}
-              </Link>
-            ) : (
-              <ScanTrigger key={a.key} variant="pill" label={a.label} icon={a.icon} />
-            ),
-          )}
+        <div className={`mt-6 hidden gap-3 md:grid ${cols}`}>
+          {actions.map((a) => (
+            <Link key={a.key} href={a.href} className={pillClass(a.primary)}>
+              {a.icon}
+              {a.label}
+            </Link>
+          ))}
         </div>
       </section>
 
-      <div className="grid grid-cols-4 gap-2 md:hidden" aria-label="Actions" role="group">
-        {actions.map((a) =>
-          a.href ? (
-            <Link key={a.key} href={a.href} className="flex min-h-11 flex-col items-center gap-2 text-xs font-medium">
-              <span className={circleClass()}>{a.icon}</span>
-              {a.label}
-            </Link>
-          ) : (
-            <ScanTrigger key={a.key} variant="circle" label={a.label} icon={a.icon} />
-          ),
-        )}
+      <div className={`grid gap-2 md:hidden ${cols}`} aria-label="Actions" role="group">
+        {actions.map((a) => (
+          <Link key={a.key} href={a.href} className="flex min-h-11 flex-col items-center gap-2 text-xs font-medium">
+            <span className={circleClass()}>{a.icon}</span>
+            {a.label}
+          </Link>
+        ))}
       </div>
 
       {children}
