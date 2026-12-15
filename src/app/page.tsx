@@ -1,143 +1,210 @@
-import { ArrowRightLeft, Link2, QrCode, Receipt, ShieldCheck, UserRound, Wallet } from "lucide-react";
+import { ArrowRight, Link2, Network, ShieldCheck, UserRound, Wallet, Receipt, Eye } from "lucide-react";
 import Link from "next/link";
-import { InvoiceMockup, PaymentReviewMockup } from "@/features/landing/mockups";
+import { BrandLogo } from "@/components/brand-logo";
+import { HeroMockup, InvoiceMockup } from "@/features/landing/mockups";
 
-const primaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c]";
-const secondaryCta = "inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-surface px-5 text-sm font-semibold hover:bg-[#222226]";
+const gradientCta =
+  "lp-gradient-bg inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-primary-text shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 hover:shadow-primary/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0";
+const outlineCta =
+  "inline-flex h-14 items-center justify-center rounded-2xl border border-border bg-surface/60 px-8 text-base font-semibold hover:bg-surface";
 
-const STEPS = [
-  { title: "Choose who to pay", text: "Enter a Paydeck username, scan a QR code in the app, or open an invoice link." },
-  { title: "Choose a token", text: "Pick from the eligible tokens in your wallet. Paydeck shows the estimate and the fees before you sign." },
-  { title: "Review and pay", text: "Approve in your own wallet. The recipient gets USDC once Solana finalizes the payment." },
+const FEATURES = [
+  { icon: UserRound, title: "Pay by username", text: "Type a name. There are no wallet addresses to copy." },
+  { icon: Network, title: "Pay with the token you hold", text: "Eligible tokens are converted to USDC through Jupiter. Fees are shown before you sign." },
+  { icon: ShieldCheck, title: "You stay in control", text: "You approve every payment in your own wallet. Paydeck never holds your funds or keys." },
 ];
 
-const CAPABILITIES = [
-  { icon: UserRound, title: "Pay by username", text: "Send to a name instead of a wallet address." },
-  { icon: ArrowRightLeft, title: "Pay with eligible tokens", text: "Tokens are checked for liquidity and safety before they can be used." },
-  { icon: Wallet, title: "Receive USDC", text: "Funds land in the wallet you verified, not in a Paydeck balance." },
-  { icon: Receipt, title: "Merchant invoices", text: "Invoice in NGN, USD or EUR and settle in USDC." },
-  { icon: Link2, title: "Payment links", text: "Share a link. Payers can check out without an account." },
-  { icon: QrCode, title: "QR checkout", text: "Show a QR code for in person payments." },
+const STEPS = [
+  { n: "01", title: "Create your account", text: "Sign up with your email and a password." },
+  { n: "02", title: "Pick a username", text: "This is the name people use to pay you." },
+  { n: "03", title: "Connect your wallet", text: "Use Phantom, Solflare and other supported wallets." },
+  { n: "04", title: "Pay or get paid", text: "Enter an amount, pick a token and approve in your wallet." },
+];
+
+const INVOICE_POINTS = [
+  { icon: Receipt, text: "Invoice in NGN, USD or EUR. You are paid in USDC." },
+  { icon: Link2, text: "Share a link or a QR code. Payers check out as a guest, with no account." },
+  { icon: ShieldCheck, text: "An invoice is marked Paid only after Paydeck checks the payment on Solana." },
+];
+
+const TRUST = [
+  { icon: Wallet, title: "Non custodial", text: "You sign every payment in your own wallet. Paydeck never stores your private keys." },
+  { icon: ShieldCheck, title: "Verified on Solana", text: "A payment counts only after Paydeck checks the finalized transaction itself." },
+  { icon: Eye, title: "Clear fees", text: "Swap fees, network fees and price impact are shown before you approve." },
 ];
 
 export default function Home() {
+  const year = new Date().getFullYear();
   return (
     <>
-      <header className="border-b border-border">
-        <nav aria-label="Main" className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
-          <Link href="/" className="inline-flex min-h-11 items-center text-lg font-semibold">
-            Paydeck
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link href="/login" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold">
-              Sign in
+      <header className="sticky top-0 z-40 border-b border-border bg-bg/80 backdrop-blur">
+        <nav aria-label="Main" className="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-4 px-4 md:px-8">
+          <BrandLogo />
+          <div className="flex items-center gap-1 sm:gap-3">
+            <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:text-fg">
+              Log in
             </Link>
-            <Link href="/signup" className={primaryCta}>
+            <Link href="/signup" className={`${gradientCta} min-h-11 px-4 text-sm`}>
               Get started
             </Link>
           </div>
         </nav>
       </header>
 
-      <main>
-        <section className="mx-auto grid max-w-5xl gap-10 px-4 py-14 lg:grid-cols-2 lg:items-center lg:py-20">
-          <div className="space-y-6">
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Get paid in USDC. Let people pay with the token they hold.</h1>
-            <p className="max-w-md text-muted">Paydeck turns a payment from an eligible token into USDC in your own wallet. Share a username, a link or a QR code.</p>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/signup" className={primaryCta}>
-                Create account
-              </Link>
-              <a href="#how-it-works" className={secondaryCta}>
-                See how it works
-              </a>
+      <main className="overflow-x-clip">
+        <section className="lp-mesh">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-14 md:grid-cols-2 md:px-8 md:pb-24 md:pt-24">
+            <div className="space-y-6">
+              <h1 className="text-[2.75rem] font-semibold leading-[1.05] tracking-tight lg:text-[4.25rem]">
+                Pay anyone by username.
+                <span className="lp-gradient-text block">They get USDC.</span>
+              </h1>
+              <p className="max-w-md text-lg text-muted">
+                Pay with SOL or another eligible token. The recipient gets USDC, or the exact token if you choose Send as is, straight to their own wallet.
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Link href="/signup" className={`${gradientCta} h-14 px-8 text-base`}>
+                  Get started
+                  <ArrowRight className="size-5" aria-hidden />
+                </Link>
+                <a href="#how-it-works" className={outlineCta}>
+                  See how it works
+                </a>
+              </div>
+              <p className="max-w-md text-sm text-muted">Paying an invoice? Open the link or scan its QR code with your camera.</p>
             </div>
-            <p className="text-sm text-muted">
-              Paying an invoice? Scan its QR code with your phone camera or open the link you were sent. You can pay as a guest or log in.
-            </p>
+            <HeroMockup />
           </div>
-          <PaymentReviewMockup />
         </section>
 
-        <section id="how-it-works" className="border-t border-border">
-          <div className="mx-auto max-w-5xl space-y-8 px-4 py-14">
-            <h2 className="text-2xl font-semibold">How it works</h2>
-            <ol className="grid gap-4 sm:grid-cols-3">
+        <section className="mx-auto max-w-6xl px-4 py-20 md:px-8">
+          <h2 className="lp-reveal text-center text-3xl font-semibold tracking-tight md:text-4xl">Simple by design.</h2>
+          <ul className="mt-12 grid gap-6 md:grid-cols-3">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="lp-reveal lp-lift rounded-3xl border border-border bg-surface p-7 shadow-lg shadow-black/20">
+                <span className="lp-icon flex size-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <Icon className="size-6" aria-hidden />
+                </span>
+                <h3 className="mt-5 text-lg font-semibold">{title}</h3>
+                <p className="mt-2 text-sm text-muted">{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="how-it-works" className="scroll-mt-20 border-y border-border bg-black/40">
+          <div className="mx-auto max-w-6xl px-4 py-20 md:px-8">
+            <h2 className="lp-reveal text-center text-3xl font-semibold tracking-tight md:text-4xl">Four steps. That&apos;s it.</h2>
+            <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-0">
               {STEPS.map((s, i) => (
-                <li key={s.title} className="space-y-2 rounded-2xl border border-border bg-surface p-5">
-                  <span className="text-sm font-semibold text-accent tabular-nums">Step {i + 1}</span>
-                  <h3 className="font-semibold">{s.title}</h3>
-                  <p className="text-sm text-muted">{s.text}</p>
+                <li key={s.n} className="lp-reveal lp-step relative lg:px-6 lg:first:pl-0 lg:last:pr-0">
+                  {i < STEPS.length - 1 ? <span aria-hidden className="absolute right-0 top-8 hidden h-px w-6 bg-border lg:block" /> : null}
+                  <span aria-hidden className="lp-num lp-gradient-text block text-6xl font-semibold">
+                    {s.n}
+                  </span>
+                  <h3 className="mt-3 text-lg font-semibold">
+                    <span className="sr-only">Step {i + 1}: </span>
+                    {s.title}
+                  </h3>
+                  <p className="mt-2 text-sm text-muted">{s.text}</p>
                 </li>
               ))}
             </ol>
           </div>
         </section>
 
-        <section className="border-t border-border">
-          <div className="mx-auto max-w-5xl space-y-8 px-4 py-14">
-            <h2 className="text-2xl font-semibold">What you can do</h2>
-            <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
-              {CAPABILITIES.map(({ icon: Icon, title, text }) => (
-                <li key={title} className="flex gap-3">
-                  <Icon className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
-                  <div>
-                    <h3 className="font-semibold">{title}</h3>
-                    <p className="text-sm text-muted">{text}</p>
-                  </div>
+        <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-20 md:px-8 lg:grid-cols-2">
+          <div className="lp-reveal space-y-6">
+            <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">Selling something? Send an invoice.</h2>
+            <ul className="space-y-4">
+              {INVOICE_POINTS.map(({ icon: Icon, text }) => (
+                <li key={text} className="flex gap-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                    <Icon className="size-5" aria-hidden />
+                  </span>
+                  <span className="pt-2 text-muted">{text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="lp-reveal">
+            <InvoiceMockup />
+          </div>
+        </section>
+
+        <section id="security" className="lp-gradient-bg relative scroll-mt-20 overflow-hidden text-primary-text">
+          <div aria-hidden className="absolute -left-20 -top-20 size-72 rounded-full bg-white/25 blur-3xl" />
+          <div aria-hidden className="absolute -bottom-24 right-0 size-80 rounded-full bg-white/20 blur-3xl" />
+          <div className="relative mx-auto max-w-6xl px-4 py-20 md:px-8">
+            <h2 className="lp-reveal text-center text-3xl font-semibold tracking-tight md:text-4xl">Built to be trusted with your money.</h2>
+            <ul className="mt-12 grid gap-8 md:grid-cols-3">
+              {TRUST.map(({ icon: Icon, title, text }) => (
+                <li key={title} className="lp-reveal text-center md:text-left">
+                  <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-black/15 md:mx-0">
+                    <Icon className="size-6" aria-hidden />
+                  </span>
+                  <h3 className="mt-5 text-lg font-semibold">{title}</h3>
+                  <p className="mt-2 text-sm font-medium text-primary-text/85">{text}</p>
                 </li>
               ))}
             </ul>
           </div>
         </section>
 
-        <section className="border-t border-border">
-          <div className="mx-auto grid max-w-5xl gap-10 px-4 py-14 lg:grid-cols-2 lg:items-center">
-            <div className="space-y-4">
-              <h2 className="text-2xl font-semibold">Invoices that show where they stand</h2>
-              <p className="text-muted">
-                Create an invoice in the currency you quote in. Paydeck works out the USDC amount, tracks the payment, and marks an invoice Paid only after it checks the transfer on Solana.
-              </p>
-              <p className="text-muted">If a payment arrives below the minimum, the invoice shows as Underpaid. A refund is a separate payment that you start and sign.</p>
-              <Link href="/signup" className={`${secondaryCta} w-fit`}>
-                Start as a merchant
-              </Link>
-            </div>
-            <InvoiceMockup />
-          </div>
-        </section>
-
-        <section className="border-t border-border">
-          <div className="mx-auto flex max-w-5xl gap-4 px-4 py-14">
-            <ShieldCheck className="mt-1 size-6 shrink-0 text-accent" aria-hidden />
-            <div className="space-y-2">
-              <h2 className="text-2xl font-semibold">You stay in control</h2>
-              <p className="max-w-2xl text-muted">
-                You connect your own wallet and approve every transaction yourself. Paydeck never holds your funds or your keys. Not every token or wallet is supported, and Paydeck tells you before you pay when a token is not available.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <section className="border-t border-border">
-          <div className="mx-auto max-w-5xl space-y-5 px-4 py-14">
-            <h2 className="text-3xl font-semibold">Ready to get paid in USDC?</h2>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/signup" className={primaryCta}>
-                Create account
-              </Link>
-              <Link href="/login" className={secondaryCta}>
-                Sign in
-              </Link>
-            </div>
+        <section className="bg-black/40 px-4 py-20 md:px-8">
+          <div className="lp-reveal mx-auto max-w-4xl rounded-3xl border border-border bg-surface px-6 py-14 text-center shadow-lg shadow-black/20">
+            <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">Your first payment is a minute away.</h2>
+            <p className="mx-auto mt-3 max-w-md text-muted">Create an account, pick a username and connect your wallet.</p>
+            <Link href="/signup" className={`${gradientCta} mt-8 h-14 px-8 text-base`}>
+              Get started
+              <ArrowRight className="size-5" aria-hidden />
+            </Link>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-muted">
-          <span>Paydeck</span>
-          <span>Payments run on Solana. Paydeck does not hold funds.</span>
+        <div className="mx-auto max-w-6xl px-4 py-12 md:px-8">
+          <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2 lg:col-span-2">
+              <BrandLogo className="-ml-2" />
+              <p className="max-w-xs text-sm text-muted">Payments on Solana, settled in USDC.</p>
+            </div>
+            <nav aria-label="Product">
+              <h2 className="text-sm font-semibold">Product</h2>
+              <ul className="mt-2 space-y-1 text-sm text-muted">
+                <li>
+                  <a href="#how-it-works" className="inline-flex min-h-11 items-center hover:text-fg">
+                    How it works
+                  </a>
+                </li>
+                <li>
+                  <a href="#security" className="inline-flex min-h-11 items-center hover:text-fg">
+                    Security
+                  </a>
+                </li>
+              </ul>
+            </nav>
+            <nav aria-label="Account">
+              <h2 className="text-sm font-semibold">Account</h2>
+              <ul className="mt-2 space-y-1 text-sm text-muted">
+                <li>
+                  <Link href="/login" className="inline-flex min-h-11 items-center hover:text-fg">
+                    Log in
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/signup" className="inline-flex min-h-11 items-center hover:text-fg">
+                    Get started
+                  </Link>
+                </li>
+              </ul>
+            </nav>
+          </div>
+          <div className="mt-10 flex flex-col gap-2 border-t border-border pt-6 text-sm text-muted sm:flex-row sm:justify-between">
+            <span>© {year} Paydeck</span>
+            <span>Built on Solana.</span>
+          </div>
         </div>
       </footer>
     </>

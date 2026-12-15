@@ -77,3 +77,87 @@ body {
     radial-gradient(50% 80% at 0% 100%, rgb(56 189 248 / 0.1), transparent 70%),
     repeating-linear-gradient(135deg, rgb(250 250 250 / 0.035) 0 1px, transparent 1px 14px);
 }
+
+/* Landing page. CSS only motion; every rule is switched off under prefers-reduced-motion. */
+.lp-gradient-text {
+  background-image: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lp-gradient-bg {
+  background-image: linear-gradient(135deg, var(--color-primary), var(--color-accent));
+}
+.lp-mesh {
+  background-image:
+    radial-gradient(45% 60% at 20% 0%, rgb(182 255 46 / 0.13), transparent 70%),
+    radial-gradient(40% 55% at 85% 10%, rgb(56 189 248 / 0.12), transparent 70%);
+}
+@keyframes lp-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+@keyframes lp-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.lp-float {
+  animation: lp-float 6s ease-in-out infinite;
+}
+.lp-tilt {
+  transition: transform 0.3s ease-out;
+}
+.lp-tilt:hover {
+  transform: perspective(900px) rotateY(-6deg) rotateX(4deg);
+}
+.lp-lift {
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out;
+}
+.lp-lift:hover {
+  transform: translateY(-4px);
+}
+.lp-lift:hover .lp-icon {
+  transform: scale(1.1);
+}
+.lp-icon {
+  transition: transform 0.2s ease-out;
+}
+.lp-step:hover .lp-num {
+  opacity: 1;
+}
+.lp-num {
+  opacity: 0.35;
+  transition: opacity 0.2s ease-out;
+}
+/* Fade and slide in as an element enters the viewport. Browsers without scroll timelines show it at rest. */
+@supports (animation-timeline: view()) {
+  .lp-reveal {
+    animation: lp-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-float,
+  .lp-reveal {
+    animation: none !important;
+  }
+  .lp-tilt:hover,
+  .lp-lift:hover,
+  .lp-lift:hover .lp-icon {
+    transform: none;
+  }
+}

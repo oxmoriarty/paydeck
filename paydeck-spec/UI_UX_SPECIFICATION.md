@@ -17,6 +17,9 @@ Signed out visitors scan an invoice QR code with their phone camera app. That op
 
 The landing page is the first page visitors see and is a critical product surface.
 
+### Current layout (2027 redesign)
+Sticky translucent header (Paydeck logo, Log in, Get started). Hero with a two line headline ("Pay anyone by username." and a lime to cyan gradient "They get USDC."), lead, Get started and See how it works, one muted line for invoice payers, and an illustrative balance card mockup with two floating pieces. Then: "Simple by design." (three cards), "Four steps. That's it." (`#how-it-works`), an invoices section with the invoice mockup, "Built to be trusted with your money." (`#security`, lime to cyan band with dark text), a final Get started card, and a footer (Product and Account links only, no Terms or Privacy because those pages do not exist). Motion is CSS only (`lp-*` classes in `globals.css`): float, hover lift and tilt, and scroll reveal where `animation-timeline: view()` exists. All of it is off under `prefers-reduced-motion`. Source level tests: `tests/unit/landing-page.test.ts`.
+
 ### Objectives
 - Explain what the product does immediately.
 - Establish trust in the non-custodial payment model without overloading visitors with technical detail.

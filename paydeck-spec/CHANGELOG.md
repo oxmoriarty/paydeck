@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Landing page redesign
+
+- New landing page layout in `src/app/page.tsx`: sticky blurred header, hero with gradient headline and example balance card (`HeroMockup`), "Simple by design." cards, "Four steps. That's it." (`#how-it-works`), invoices section, "Built to be trusted with your money." band (`#security`), final call to action and a footer. Brand colors only (lime to sky cyan). Layout follows a reference page the owner supplied; no text, logo or claims were taken from it.
+- CSS only motion (`lp-*` in `globals.css`), disabled by `prefers-reduced-motion`. No new dependency, no external fonts or images, still server rendered, still no scanner or camera code.
+- Removed the old capabilities and "You stay in control" sections and the Review payment mockup from the page (`PaymentReviewMockup` stays exported but unused). No Terms or Privacy links.
+- Tests in `tests/unit/landing-page.test.ts`. Not checked in a browser.
+
 ## Unreleased - Home: merchant cards above Tokens, simpler Received line
 
 - For merchant accounts, the Invoices and Sales cards now sit between the balance card (with its action buttons) and the Tokens card, on desktop and phones. Order: balance, Invoices and Sales, Tokens, Recent activity. `HomeTop` takes them as `children`, rendered just before the Tokens card. Personal accounts are unchanged.

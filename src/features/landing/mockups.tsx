@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { ArrowUpRight, Check } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 
 /**
@@ -110,5 +110,40 @@ export function CheckoutMockup() {
         ))}
       </ol>
     </Frame>
+  );
+}
+
+/** Hero picture: example balance card with two floating pieces. Placeholder values only, no live data. */
+export function HeroMockup() {
+  return (
+    <div aria-hidden className="relative mx-auto w-full max-w-sm select-none py-10 md:max-w-md">
+      <div className="absolute -left-6 top-6 size-40 rounded-full bg-primary/25 blur-3xl" />
+      <div className="absolute -right-4 bottom-4 size-44 rounded-full bg-accent/25 blur-3xl" />
+      <div className="lp-float relative">
+        <div className="lp-tilt lp-gradient-bg rounded-3xl p-6 text-primary-text shadow-2xl shadow-primary/20">
+          <p className="text-sm font-medium opacity-80">Balance</p>
+          <p className="mt-1 text-4xl font-semibold tracking-tight">$2,480.00</p>
+          <div className="mt-6 grid grid-cols-3 gap-2 text-center text-xs font-semibold">
+            {["Pay", "Receive", "Activity"].map((a) => (
+              <span key={a} className="rounded-xl bg-black/15 py-2">
+                {a}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="absolute -bottom-1 -left-2 flex items-center gap-3 rounded-2xl border border-border bg-surface/95 p-3 pr-4 shadow-xl sm:-left-6">
+        <span className="flex size-9 items-center justify-center rounded-full bg-accent/20 text-xs font-semibold text-accent">SA</span>
+        <span className="text-sm leading-tight">
+          <span className="block font-semibold">$42.00 paid</span>
+          <span className="block text-xs text-muted">to @sarah</span>
+        </span>
+        <Check className="size-4 text-primary" />
+      </div>
+      <div className="absolute -top-1 right-0 flex items-center gap-1.5 rounded-full border border-border bg-surface/95 px-3 py-1.5 text-xs font-semibold shadow-xl sm:-right-4">
+        Confirmed
+        <ArrowUpRight className="size-3.5 text-primary" />
+      </div>
+    </div>
   );
 }
