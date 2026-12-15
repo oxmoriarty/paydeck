@@ -19,6 +19,11 @@ html {
   color-scheme: dark;
 }
 
+a,
+button {
+  touch-action: manipulation;
+}
+
 body {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;

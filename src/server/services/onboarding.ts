@@ -13,13 +13,11 @@ export type OnboardingState =
 export async function onboardingState(user: User): Promise<OnboardingState> {
   if (!isEmailVerified(user)) return { stage: "verify_email" };
   const db = adminClient();
-  const { data: profile } = await db
-    .from("profiles")
-    .select("username, account_type")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profile }, { data: wallet }] = await Promise.all([
+    db.from("profiles").select("username, account_type").eq("id", user.id).maybeSingle(),
+    db.from("wallets").select("address").eq("user_id", user.id).maybeSingle(),
+  ]);
   if (!profile) return { stage: "profile" };
-  const { data: wallet } = await db.from("wallets").select("address").eq("user_id", user.id).maybeSingle();
   const base = { username: profile.username as string, accountType: profile.account_type as "personal" | "merchant" };
   if (!wallet) return { stage: "wallet", ...base };
   return { stage: "complete", ...base, walletAddress: wallet.address as string };

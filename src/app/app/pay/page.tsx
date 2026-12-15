@@ -25,12 +25,20 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const sp = typeof q.sp === "string" && q.sp.length <= 512 && parseTransferRequest(q.sp).ok ? q.sp : "";
   // The Pay button on the Tokens page links here with ?token=<mint>. Only a strict base58 32 byte address is used, anything else is ignored.
   const token = parsePreferredToken(q.token);
+  const [defaultCurrency, defaultRecipientGets, sendAsIs, linkedWalletName, verifiedWallet, usdcImageUrl] = await Promise.all([
+    preferredCurrency(user.id),
+    recipientGetsDefault(user.id),
+    sendAsIsAvailable(user.id),
+    verifiedWalletName(user.id),
+    walletForUser(user.id),
+    usdcLogoUrl(usdcMint()),
+  ]);
   return (
     <PageContainer className="space-y-6">
       <Card>
         <div className="mx-auto w-full max-w-xl space-y-4">
           <h1 className="text-2xl font-semibold">Pay a username or address</h1>
-          <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} initialToken={token} defaultCurrency={await preferredCurrency(user.id)} defaultRecipientGets={await recipientGetsDefault(user.id)} sendAsIsAvailable={await sendAsIsAvailable(user.id)} accountId={user.id} linkedWalletName={await verifiedWalletName(user.id)} verifiedWallet={(await walletForUser(user.id))?.wallet} usdcMint={usdcMint()} usdcImageUrl={await usdcLogoUrl(usdcMint())} />
+          <PayForm key={`${to}|${sp}`} initialUsername={to} initialTransferUri={sp} initialToken={token} defaultCurrency={defaultCurrency} defaultRecipientGets={defaultRecipientGets} sendAsIsAvailable={sendAsIs} accountId={user.id} linkedWalletName={linkedWalletName} verifiedWallet={verifiedWallet?.wallet} usdcMint={usdcMint()} usdcImageUrl={usdcImageUrl} />
           <QrScanner authenticated />
         </div>
       </Card>

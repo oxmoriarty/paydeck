@@ -106,7 +106,8 @@ describe("the choice control", () => {
     expect(src).toContain("const choiceBody = choiceApplies ? { recipientGets } : {};");
     expect(src).toContain("Send as is isn't available right now. Choose Convert to USDC or try again later.");
     const pay = readFileSync(path.resolve(__dirname, "../../src/app/app/pay/page.tsx"), "utf8");
-    expect(pay).toContain("sendAsIsAvailable={await sendAsIsAvailable(user.id)}");
+    expect(pay).toContain("sendAsIsAvailable(user.id)");
+    expect(pay).toContain("sendAsIsAvailable={sendAsIs}");
   });
 
   it("the Send as is review shows the exact token and none of the swap rows", () => {

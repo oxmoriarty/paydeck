@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
@@ -14,6 +14,12 @@ import { useLocalFlag } from "./use-local-flag";
 export const SIDEBAR_COLLAPSED_KEY = "paydeck.sidebar.collapsed";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+/** Shows at once inside a Link while its page is loading, so a tap never looks ignored. Must be a child of the Link. */
+function LinkPending() {
+  const { pending } = useLinkStatus();
+  return pending ? <span className="absolute right-2 top-2 size-1.5 animate-pulse rounded-full bg-primary" aria-hidden /> : null;
+}
 
 /** Avatar with the first letters of the username. */
 export function Avatar({ username }: { username: string }) {
@@ -81,10 +87,11 @@ export function AppShell({ username, address, merchant, children }: { username: 
                     aria-current={active ? "page" : undefined}
                     aria-label={collapsed ? item.label : undefined}
                     title={collapsed ? item.label : undefined}
-                    className={`flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors ${FOCUS} ${collapsed ? "justify-center" : "gap-3 px-3"} ${active ? "bg-surface text-fg" : "text-muted hover:bg-surface/60 hover:text-fg"}`}
+                    className={`relative flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors active:bg-surface ${FOCUS} ${collapsed ? "justify-center" : "gap-3 px-3"} ${active ? "bg-surface text-fg" : "text-muted hover:bg-surface/60 hover:text-fg"}`}
                   >
                     <NavIcon name={item.icon} className={`size-5 ${active ? "text-primary" : ""}`} />
                     {!collapsed && item.label}
+                    <LinkPending />
                   </Link>
                 </li>
               );
@@ -122,10 +129,11 @@ export function AppShell({ username, address, merchant, children }: { username: 
                 <Link
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium ${FOCUS} ${active ? "text-fg" : "text-muted"}`}
+                  className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium active:bg-surface/60 ${FOCUS} ${active ? "text-fg" : "text-muted"}`}
                 >
                   <NavIcon name={item.icon} className={`size-6 ${active ? "text-primary" : ""}`} />
                   {item.label}
+                  <LinkPending />
                 </Link>
               </li>
             );

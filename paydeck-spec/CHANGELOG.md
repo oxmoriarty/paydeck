@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - Faster taps and page changes
+
+- The `/app` layout and each page both called `requireAccount()`, so one navigation made two Supabase Auth `getUser` calls and two rounds of onboarding queries (plus the proxy's own check). `currentUser()` and the onboarding lookup are now wrapped in React `cache`, so they run once per request. Redirects and checks are unchanged.
+- The profile and wallet queries in `onboardingState` run in parallel. The result is the same.
+- `src/app/app/loading.tsx` shows a skeleton inside the shell right after a tap, instead of nothing until the server render finishes.
+- Nav links show a pressed state and a small pulsing dot while the next page loads (`useLinkStatus`). Buttons get a pressed state, and links and buttons use `touch-action: manipulation` to avoid the mobile tap delay.
+- The Pay page loads its independent account lookups in parallel.
+- Tests in `tests/unit/onboarding-parallel.test.ts`.
+
 ## Unreleased - Paydeck logo
 - The generic lime square and "Paydeck" text are replaced by the real logo. `public/brand/paydeck-logo.svg` (wallet and word, background removed) and `paydeck-mark.svg` (wallet only) are traced from the uploaded `PaydeckLogo.png`, which stays as the source. Colors are the logo's own (green `#6EA30F`, white letters).
 - `src/components/brand-logo.tsx` now exports `BrandImage`, `BrandMarkImage` and `BrandLogo` (`BrandGlyph` and `BrandMark` are gone). Used on the landing page, auth pages, app sidebar (wallet only when collapsed) and the QR badge on Receive. The link keeps `aria-label="Paydeck"` and the 44px tap target.
