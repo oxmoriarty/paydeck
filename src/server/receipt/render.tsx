@@ -1,4 +1,6 @@
 import "server-only";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { ImageResponse } from "next/og";
 import { PDFDocument } from "pdf-lib";
 import { formatWhen, type ReceiptModel, type StatusTone } from "@/lib/receipt/model";
@@ -37,6 +39,15 @@ const wrapLines = (text: string): string[] => {
   return out;
 };
 
+const LOGO_WIDTH = 180;
+const LOGO_HEIGHT = 30;
+let brandLogoCache: Promise<string> | undefined;
+/** The Paydeck logo as a data URL, read from disk once. */
+function loadBrandLogo(): Promise<string> {
+  brandLogoCache ??= readFile(path.join(process.cwd(), "public", "brand", "paydeck-logo.svg")).then((b) => `data:image/svg+xml;base64,${b.toString("base64")}`);
+  return brandLogoCache;
+}
+
 /** Small print under the rows, only when a token logo from CoinGecko is drawn. Text only, no logo fetch. */
 export const RECEIPT_ATTRIBUTION = "Powered by CoinGecko API";
 const ATTRIBUTION_HEIGHT = 40;
@@ -52,15 +63,17 @@ export async function renderReceiptPng(model: ReceiptModel, logoDataUrl: string 
   const paperWidth = WIDTH - OUTER * 2;
   const tone = TONE[model.status.tone];
   const letter = model.token.symbol.slice(0, 1).toUpperCase();
+  const brandLogo = await loadBrandLogo();
   const jsx = (
     <div style={{ display: "flex", flexDirection: "column", width: WIDTH, height, background: COLORS.page, padding: OUTER, fontFamily: "Inter" }}>
       <div style={{ display: "flex", flexDirection: "column", width: paperWidth, flexGrow: 1, background: COLORS.paper, borderTopLeftRadius: 18, borderTopRightRadius: 18 }}>
         <div style={{ display: "flex", height: 14, width: "100%", borderTopLeftRadius: 18, borderTopRightRadius: 18, backgroundImage: `linear-gradient(90deg, ${COLORS.lime}, ${COLORS.cyan})` }} />
         <div style={{ display: "flex", flexDirection: "column", padding: PAPER_PAD, flexGrow: 1 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: 70 }}>
-            <div style={{ display: "flex", alignItems: "center" }}>
-              <div style={{ display: "flex", width: 26, height: 26, borderRadius: 6, background: COLORS.lime, marginRight: 12 }} />
-              <div style={{ display: "flex", fontSize: 34, fontWeight: 700, color: COLORS.ink }}>Paydeck</div>
+            {/* The logo has white letters, so it sits on a charcoal chip on the light paper. */}
+            <div style={{ display: "flex", alignItems: "center", background: COLORS.ink, borderRadius: 12, padding: "12px 16px" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements */}
+              <img src={brandLogo} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Paydeck" style={{ width: LOGO_WIDTH, height: LOGO_HEIGHT }} />
             </div>
             <div style={{ display: "flex", alignItems: "center" }}>
               {logoDataUrl ? (

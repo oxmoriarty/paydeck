@@ -1,27 +1,26 @@
 import Link from "next/link";
 
 /**
- * The Paydeck logo. This is the only place the mark is drawn, so a real logo file replaces it by editing
- * `BrandMark` (the picture) and nothing else. For now the mark is a small lime square next to the name.
+ * The Paydeck logo. This is the only place it is drawn. The artwork is `public/brand/paydeck-logo.svg` (wallet and
+ * the word PAYDECK, 7668 x 1268) and `public/brand/paydeck-mark.svg` (the wallet only, 1600 x 1248). The letters are
+ * white, so use them on a dark background.
  */
-export function BrandGlyph({ className = "size-3" }: { className?: string }) {
-  return <span className={`${className} shrink-0 rounded-sm bg-primary`} aria-hidden />;
+export function BrandImage({ className = "h-7" }: { className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimize
+  return <img src="/brand/paydeck-logo.svg" alt="Paydeck" width={7668} height={1268} className={`${className} w-auto shrink-0`} />;
 }
 
-export function BrandMark() {
-  return (
-    <>
-      <BrandGlyph />
-      <span className="truncate">Paydeck</span>
-    </>
-  );
+/** The wallet only, for small spots and the collapsed sidebar. Decorative unless the parent names it. */
+export function BrandMarkImage({ className = "h-6" }: { className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimize
+  return <img src="/brand/paydeck-mark.svg" alt="" width={1600} height={1248} className={`${className} w-auto shrink-0`} aria-hidden />;
 }
 
-/** The logo as a link. `collapsed` shows only the picture part (the sidebar icon rail). */
+/** The logo as a link. `collapsed` shows only the wallet (the sidebar icon rail). */
 export function BrandLogo({ href = "/", collapsed = false, className = "" }: { href?: string; collapsed?: boolean; className?: string }) {
   return (
-    <Link href={href} aria-label="Paydeck" className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-lg font-semibold ${className}`}>
-      {collapsed ? <BrandGlyph /> : <BrandMark />}
+    <Link href={href} aria-label="Paydeck" className={`inline-flex min-h-11 items-center rounded-lg px-2 ${className}`}>
+      {collapsed ? <BrandMarkImage className="h-6" /> : <BrandImage className="h-5 md:h-6" />}
     </Link>
   );
 }

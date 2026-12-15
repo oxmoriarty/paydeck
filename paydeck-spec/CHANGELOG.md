@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Paydeck logo
+- The generic lime square and "Paydeck" text are replaced by the real logo. `public/brand/paydeck-logo.svg` (wallet and word, background removed) and `paydeck-mark.svg` (wallet only) are traced from the uploaded `PaydeckLogo.png`, which stays as the source. Colors are the logo's own (green `#6EA30F`, white letters).
+- `src/components/brand-logo.tsx` now exports `BrandImage`, `BrandMarkImage` and `BrandLogo` (`BrandGlyph` and `BrandMark` are gone). Used on the landing page, auth pages, app sidebar (wallet only when collapsed) and the QR badge on Receive. The link keeps `aria-label="Paydeck"` and the 44px tap target.
+- Receipt page, PNG and PDF show the logo on a charcoal chip, since the letters are white and the paper is light.
+
 ## Unreleased - Scanner is an icon
 
 - The "Scan QR code" button is now a scan icon button (`aria-label="Scan QR code"`, 44px tap target) wherever the scanner appears: the Pay page and Home. On Home it sits in the top right corner of the balance card and opens the same scanner sheet.

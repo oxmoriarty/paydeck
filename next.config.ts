@@ -3,10 +3,10 @@ import type { NextConfig } from "next";
 // The Content Security Policy carries a per request nonce, so it is set in src/proxy.ts.
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // The receipt image and PDF read the bundled Inter font files from disk, so they must be part of the traced output.
+  // The receipt image and PDF read the bundled Inter font files and the Paydeck logo from disk, so they must be part of the traced output.
   outputFileTracingIncludes: {
-    "/receipt/[reference]/image": ["./src/assets/fonts/**"],
-    "/receipt/[reference]/pdf": ["./src/assets/fonts/**"],
+    "/receipt/[reference]/image": ["./src/assets/fonts/**", "./public/brand/paydeck-logo.svg"],
+    "/receipt/[reference]/pdf": ["./src/assets/fonts/**", "./public/brand/paydeck-logo.svg"],
   },
   async headers() {
     return [

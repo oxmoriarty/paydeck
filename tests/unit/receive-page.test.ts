@@ -23,7 +23,7 @@ describe("Receive page", () => {
 
   it("has a small center badge with the Paydeck mark and a descriptive alt", () => {
     expect(card).toContain('data-testid="qr-badge"');
-    expect(card).toContain("BrandGlyph");
+    expect(card).toContain("BrandMarkImage");
     expect(card).toContain("size-11");
     expect(card).toContain("QR code that opens a payment page for @${username}");
   });

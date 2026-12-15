@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Check, Copy, Download, Share2 } from "lucide-react";
-import { BrandGlyph } from "@/components/brand-logo";
+import { BrandMarkImage } from "@/components/brand-logo";
 import { Button } from "@/components/ui";
 import { COPY_MANUAL_MESSAGE, copyText } from "./copy-text";
 
@@ -46,7 +46,7 @@ export function ReceiveCard({ username, link, qr }: { username: string; link: st
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={qr} alt={`QR code that opens a payment page for @${username}`} width={240} height={240} className="size-60" />
         <span className="absolute left-1/2 top-1/2 flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-xl bg-bg ring-4 ring-white" data-testid="qr-badge">
-          <BrandGlyph className="size-4" />
+          <BrandMarkImage className="h-5" />
         </span>
       </div>
       <div className="space-y-1 text-center">

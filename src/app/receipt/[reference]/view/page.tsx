@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { BrandGlyph } from "@/components/brand-logo";
+import { BrandImage } from "@/components/brand-logo";
 import { LocalTime, ShareButtons } from "@/features/receipt/receipt-client";
 import { TokenLogo } from "@/features/tokens/token-logo";
 import { viewableReceipt } from "@/lib/receipt/access";
@@ -45,9 +45,9 @@ export default async function ReceiptViewPage({ params }: { params: Promise<{ re
           <div className="h-2 bg-[linear-gradient(90deg,#b6ff2e,#38bdf8)]" aria-hidden />
           <div className="px-6 pb-4 pt-6">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-2 text-lg font-bold">
-                <BrandGlyph className="size-4" />
-                Paydeck
+              {/* The logo has white letters, so it sits on a charcoal chip on the light paper. */}
+              <span className="inline-flex items-center rounded-lg bg-bg px-3 py-2">
+                <BrandImage className="h-5" />
               </span>
               <span className="inline-flex items-center gap-2 text-sm font-bold">
                 <TokenLogo symbol={model.token.symbol} imageUrl={tokens.logoUrl} size={24} className="bg-zinc-200" />
