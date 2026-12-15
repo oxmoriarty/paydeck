@@ -191,14 +191,22 @@ The 26 files in `supabase/migrations/` must be applied **in filename order, olde
 
 **Method 2: Supabase CLI.**
 
+Use a current CLI through `npx supabase@latest` (version 3.6.0 when this was written). The steps:
+
 ```bash
-npx supabase init          # creates supabase/config.toml, keeps the existing migrations
-npx supabase login
-npx supabase link --project-ref <project-ref>
-npx supabase db push
+npx supabase@latest init          # creates supabase/config.jsonc, keeps the existing migrations
+npx supabase@latest login
+npx supabase@latest link <project-ref>
+npx supabase@latest db push --remote --dry-run   # preview, changes nothing
+npx supabase@latest db push --remote             # lists the migrations, answer yes to apply
 ```
 
-`<project-ref>` is the part of your project URL before `.supabase.co`. `db push` applies every migration in order. `supabase init` may ask optional questions. Answer no. The generated `supabase/config.toml` is not needed in the repository.
+- `<project-ref>` is the part of your project URL before `.supabase.co`. `link` asks for the database password. You can also set it with the `SUPABASE_DB_PASSWORD` environment variable.
+- `init` may ask optional questions. Answer no. The generated `supabase/config.jsonc` is local and not needed in the repository (it is in `.gitignore`).
+- `db push` applies every migration in order, asks once for confirmation (the default is No), and records them in `supabase_migrations.schema_migrations`. Later pushes skip migrations already applied.
+- In CLI v3, `db push` targets the local database unless you pass `--remote`.
+- Older CLI (v2): use `npx supabase@2 db push` (v2 targets the linked project) or add `--linked`. If `--remote` is rejected as an unknown flag, you are on v2. `init` then creates `supabase/config.toml`, which is also ignored by git.
+- If you already applied migrations by hand in the SQL editor, do not run `db push` against that database. The CLI has no history of them and would try to apply them again. Use the SQL editor for new migrations, or, as an advanced option, mark them as applied with `supabase migration repair` (see the [CLI reference](https://supabase.com/docs/reference/cli/supabase-migration-repair)).
 
 On a fresh project, run it on an empty database and apply everything once. The data deleting steps in `paydeck-spec/SUPABASE_RUNBOOK.md` only matter for a database that already held data from an earlier version.
 

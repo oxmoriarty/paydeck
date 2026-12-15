@@ -107,7 +107,7 @@ Nothing below has been run on Vercel or a hosted Supabase project. The deploy st
 - `supabase/migrations/*.sql`: apply in filename order. The newest is `20261214000000_phase5_refunds.sql`.
 
 ### Deploy order
-1. Create the Supabase project. In SQL editor (or `supabase db push` with the CLI), apply every migration in order.
+1. Create the Supabase project. In SQL editor (or the Supabase CLI, see README, Database migrations, Method 2), apply every migration in order.
 2. Verify RLS on the hosted project: sign in as two test users and confirm each sees only its own rows, that a client cannot insert into `invoices` or `refunds`, and that `select public.create_refund(...)` fails for a signed in user.
 3. Configure Gmail SMTP in Supabase Auth, send a verification and a reset email (D-09).
 4. Set Supabase Auth site URL and redirect URLs to the production origin (`/auth/confirm`, `/auth/callback`) and update the email templates (SUPABASE_RUNBOOK.md section 4).

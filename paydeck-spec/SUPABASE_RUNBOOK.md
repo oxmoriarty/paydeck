@@ -12,7 +12,7 @@ Run `npm run config:check` first. It reports which variables are present and pla
 
 ## 2. Apply migrations in filename order
 
-Apply every file in `supabase/migrations/`, oldest first, through the SQL editor or `supabase db push`. Stop at the first error and do not continue.
+Apply every file in `supabase/migrations/`, oldest first, through the SQL editor or the Supabase CLI (`npx supabase@latest db push --remote`, see README Method 2 for the steps and the v2 and hand-applied caveats). Stop at the first error and do not continue.
 
 | Order | File |
 |---|---|
