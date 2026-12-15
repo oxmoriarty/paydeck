@@ -35,6 +35,12 @@ describe("invoice page /i/<reference>", () => {
     expect(invoice).toContain('href="/app"');
     expect(invoice).toContain("md:hidden");
   });
+  it("the invoice card is full width with the form centered at the Pay width", () => {
+    expect(invoice).not.toContain('<div className="max-w-xl space-y-4">{children}</div>');
+    expect(invoice).toContain("<PageContainer");
+    expect(invoice).toContain('<Card>\n        <div className="mx-auto w-full max-w-xl space-y-4">');
+    expect(read("src/app/app/pay/page.tsx")).toContain("mx-auto w-full max-w-xl space-y-4");
+  });
   it("unavailable invoices use the same frame", () => {
     expect(invoice).toContain("<Unavailable account={account} />");
   });

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Invoice card full width in the app shell
+
+- For signed in completed accounts, the invoice card on `/i/<reference>` now spans the full shared page width like Home, Tokens, Activity, Sales and Settings. The invoice details and checkout stay centered inside the card at the same `max-w-xl` width as the Pay page. Transaction details was already full width. The guest standalone page is unchanged.
+- Test in `tests/unit/public-pages-shell.test.ts`. Not checked in a browser.
+
 ## Unreleased - App shell on the invoice page and Transaction details
 
 - The invoice payment page (`/i/<reference>`) and Transaction details (`/receipt/<reference>`) now render inside the app shell (sidebar, top bar with title and account chip, bottom tab bar, shared page width) when the visitor is signed in with a completed account. Guests and unfinished accounts keep the standalone pages. URLs, checkout, refund and access logic are unchanged. The paper receipt view is not wrapped.

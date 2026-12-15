@@ -41,7 +41,7 @@ function Frame({ account, children }: { account: CompletedAccount | null; childr
           <p className="flex-1 text-center text-base font-semibold">Pay invoice</p>
           <div className="w-11" />
         </div>
-        <div className="max-w-xl space-y-4">{children}</div>
+        {children}
       </PageContainer>
     </AccountShell>
   );
@@ -84,7 +84,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
   const view = invoiceAmountView(inv, preferred, preferred && preferred !== inv.currency ? await usdRatesOrNull() : null, nowMs());
   return (
     <Frame account={account}>
-      <Card className="space-y-4">
+      <Card>
+        <div className="mx-auto w-full max-w-xl space-y-4">
         <p className="text-sm text-muted">Invoice from</p>
         <h1 className="text-2xl font-semibold">{inv.merchantName}</h1>
         <dl className="grid grid-cols-2 gap-2 text-sm">
@@ -130,6 +131,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ refere
             loginHref={loginUrlFor(`/i/${inv.reference}`, "")}
           />
         )}
+        </div>
       </Card>
     </Frame>
   );
