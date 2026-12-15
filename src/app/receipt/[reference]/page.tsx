@@ -21,10 +21,12 @@ import { usdcMint } from "@/server/payments";
 import { resolveReceiptTokens } from "@/server/receipt/tokens";
 import { refundStore } from "@/server/refunds";
 import { PageContainer } from "@/components/page-container";
+import { AccountShell, completedAccount, SHELL_VIEWPORT } from "@/features/shell/account-shell";
 import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Transaction details", robots: { index: false } };
+export const viewport = SHELL_VIEWPORT;
 export const dynamic = "force-dynamic";
 
 const BUTTON = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors";
@@ -33,6 +35,8 @@ const BUTTON = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 ro
 export default async function ReceiptPage({ params }: { params: Promise<{ reference: string }> }) {
   const reference = (await params).reference;
   const user = await currentUser();
+  // A signed in account with a finished onboarding gets the app shell. Guests keep the standalone page.
+  const account = await completedAccount(user);
   const view = await viewableReceipt(reference, user?.id ?? null, (ref) => invoiceStore().receipt(ref));
   if (!view) notFound();
   const mint = usdcMint();
@@ -55,9 +59,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
     if (value) about = `About ${value}`;
   }
   const refunds = refundSummary?.refunds ?? [];
-  return (
+  const page = (
     <PageContainer className="space-y-4">
-      <div className="flex items-center">
+      <div className={`flex items-center ${account ? "md:hidden" : ""}`}>
         <div className="w-11">
           {user ? (
             <Link href="/app/activity" aria-label="Back to Activity" className="-ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
@@ -132,4 +136,5 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
       </div>
     </PageContainer>
   );
+  return account ? <AccountShell account={account}>{page}</AccountShell> : page;
 }

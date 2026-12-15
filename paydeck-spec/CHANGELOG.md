@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - App shell on the invoice page and Transaction details
+
+- The invoice payment page (`/i/<reference>`) and Transaction details (`/receipt/<reference>`) now render inside the app shell (sidebar, top bar with title and account chip, bottom tab bar, shared page width) when the visitor is signed in with a completed account. Guests and unfinished accounts keep the standalone pages. URLs, checkout, refund and access logic are unchanged. The paper receipt view is not wrapped.
+- Extracted the shell data loading into `src/features/shell/account-shell.tsx` (`AccountShell`, `completedAccount`, `SHELL_VIEWPORT`), used by the /app layout and both pages. `pageTitle` returns "Pay invoice" and "Transaction details" for them.
+- Tests in `tests/unit/public-pages-shell.test.ts`. Not checked in a browser.
+
 ## Unreleased - Refunds for invoice payments only
 
 - Refunds exist only for merchant invoice payments. The Refund button and dialog on Transaction details show only for the recipient, with a merchant account, on a payment that has an invoice, is confirmed and verified, and has a refundable amount (`canOfferRefund` in `src/lib/refunds/eligibility.ts`). Personal accounts never see them. A Normal Pay payment is never refundable, even for a merchant. The Refunds history list still shows for any payment that already has refund records.

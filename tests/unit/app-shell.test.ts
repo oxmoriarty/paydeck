@@ -70,7 +70,8 @@ describe("shell source", () => {
     expect(read("src/components/auth-shell.tsx")).toContain("<BrandLogo");
   });
   it("wraps every /app page through the layout", () => {
-    expect(read("src/app/app/layout.tsx")).toContain("<AppShell");
+    expect(read("src/app/app/layout.tsx")).toContain("<AccountShell");
+    expect(read("src/features/shell/account-shell.tsx")).toContain("<AppShell");
   });
   it("has no search, bell, swap, stake or other features Paydeck lacks", () => {
     const all = [shell, read("src/features/home/home-top.tsx"), read("src/app/app/page.tsx"), read("src/features/shell/nav.ts")]

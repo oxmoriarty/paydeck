@@ -57,5 +57,8 @@ export function pageTitle(pathname: string): string {
   if (pathname === "/app/receive") return "Receive";
   if (pathname === "/app/settings") return "Settings";
   if (pathname === "/app/sales") return "Sales";
+  // Public pages that also render inside the shell for a signed in account. The paper receipt (/view) is not wrapped.
+  if (/^\/i\/[^/]+$/.test(pathname)) return "Pay invoice";
+  if (/^\/receipt\/[^/]+$/.test(pathname)) return "Transaction details";
   return "";
 }
