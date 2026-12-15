@@ -12,6 +12,7 @@ import { usdc } from "@/lib/format/usdc";
 import { signupUrlFor } from "@/lib/auth/return-to";
 import { isRecipientOf, viewableReceipt } from "@/lib/receipt/access";
 import { buildReceipt, solscanTxUrl, truncateMiddle } from "@/lib/receipt/model";
+import { canOfferRefund } from "@/lib/refunds/eligibility";
 import { refundFailureText, REFUND_STATUS_LABEL } from "@/lib/refunds/types";
 import { preferredCurrency } from "@/server/account";
 import { invoiceStore } from "@/server/invoices";
@@ -20,6 +21,7 @@ import { usdcMint } from "@/server/payments";
 import { resolveReceiptTokens } from "@/server/receipt/tokens";
 import { refundStore } from "@/server/refunds";
 import { PageContainer } from "@/components/page-container";
+import { onboardingState } from "@/server/services/onboarding";
 import { currentUser } from "@/server/services/session";
 
 export const metadata: Metadata = { title: "Transaction details", robots: { index: false } };
@@ -40,7 +42,11 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
   const sentAsIs = model.kind === "sent_as_is";
   const refundSummary = model.confirmed && !sentAsIs ? await refundStore().forPayment(p.reference).catch(() => null) : null;
   const refundable = refundSummary?.refundable_usdc_base_units ?? "0";
-  const canRefund = isRecipientOf(view, user?.id ?? null) && model.confirmed && BigInt(refundable) > 0n;
+  // Refunds are for merchant invoice payments only. Personal accounts and Normal Pay payments never get a Refund button.
+  const isRecipient = isRecipientOf(view, user?.id ?? null);
+  const onboarding = user && isRecipient ? await onboardingState(user) : null;
+  const accountType = onboarding && onboarding.stage === "complete" ? onboarding.accountType : null;
+  const canRefund = canOfferRefund({ isRecipient, accountType, hasInvoice: view.invoice !== null, confirmed: model.confirmed, verified: p.verification_status === "verified", refundableBaseUnits: refundable });
   // An estimate in the viewer's preferred currency, on this page only and only for a plain USDC payment.
   let about: string | null = null;
   if (user && model.confirmed && !sentAsIs && !view.invoice && p.output_usdc_value) {

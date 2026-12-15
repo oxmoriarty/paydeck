@@ -15,7 +15,7 @@ A universal, non-custodial Solana payment application for personal and merchant 
 
 One account supports one of two account types:
 - **Personal:** send, receive, scan QR, generate a permanent receive QR, view payment activity.
-- **Merchant:** all personal capabilities plus business profile, invoice creation, invoice links/QRs, sales dashboard, payment records, and merchant-initiated refunds.
+- **Merchant:** all personal capabilities plus business profile, invoice creation, invoice links/QRs, sales dashboard, payment records, and merchant-initiated refunds of invoice payments.
 
 A Personal account can upgrade to Merchant without creating a second account. The upgrade is one way and is offered only in Settings (Account type, "Switch to Merchant", with a "Switch to Merchant? This can't be undone." confirmation). A Merchant cannot go back to Personal, and the database refuses it. All accounts have a unique username and one connected wallet. That wallet is also the USDC settlement wallet; there is no separate settlement wallet.
 
@@ -78,7 +78,8 @@ Invoices:
 - If received output meets the invoice's configured minimum acceptable settlement amount, status becomes Paid.
 - If transaction succeeds but output is below the minimum, status becomes Underpaid. Funds remain with the merchant. The invoice cannot be topped up.
 - Overpayment is accepted; full output goes to merchant.
-- Merchant can separately initiate a full or partial refund as a new USDC transaction.
+- Refunds exist only for merchant invoice payments. A Personal account never sees a Refund button, and a Normal Pay payment (no invoice) cannot be refunded, including one a merchant received.
+- Merchant can separately initiate a full or partial refund of an invoice payment as a new USDC transaction.
 - No automatic refunds.
 - No manual invoice settlement and no bank-transfer support.
 

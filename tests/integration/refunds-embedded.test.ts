@@ -9,7 +9,7 @@ import { RpcError } from "@/lib/solana/rpc";
 import { attachEmbeddedSignature, planEmbeddedSigning } from "@/lib/wallet/embedded-tx";
 import { PAYER, OTHER, RECIPIENT, sigOf, TOKEN_PROGRAM, USDC } from "../fixtures/solana";
 import { createDb } from "./db-harness";
-import { FakeRpc, IDS, newPayment, pgliteRpc, seedUsers } from "./payments-harness";
+import { FakeRpc, IDS, newPayment, pgliteRpc, seedInvoice, seedUsers } from "./payments-harness";
 
 /**
  * Embedded wallets sign without sending. The server checks the signed refund against the refund it built and submits it.
@@ -23,6 +23,13 @@ let deps: RefundDeps;
 let n = 0;
 const merchant = nacl.sign.keyPair();
 const MERCHANT = bs58.encode(merchant.publicKey);
+
+/** Links a plain fixture payment to an invoice. The order field guard is switched off for this one update only. */
+async function linkInvoice([reference, invoiceId]: [string, string]) {
+  await db.exec("alter table payments disable trigger payments_guard");
+  await db.query("update payments set invoice_id = $2 where reference = $1", [reference, invoiceId]);
+  await db.exec("alter table payments enable trigger payments_guard");
+}
 
 beforeAll(async () => {
   db = await createDb();
@@ -43,6 +50,8 @@ async function pending(amountOverride?: bigint) {
   const amount = amountOverride ?? 1_000_000n + BigInt(n) * 1_000n;
   const reference = `pay_embedded_refund_${n}`;
   await payments.createPayment(newPayment({ reference, payer_wallet_address: PAYER, recipient_wallet_address: MERCHANT }));
+  // Refunds exist only for invoice payments. Link the plain fixture payment to an invoice without going through invoice settlement.
+  await linkInvoice([reference, await seedInvoice(db, `inv_embedded_refund_${n}`)]);
   await payments.recordSubmission(reference, sigOf(300 + n));
   expect((await payments.settle(reference, 5_000_000n))?.outcome).toBe("settled");
   const r = await createRefund(deps, { merchantUserId: IDS.recipient, paymentReference: reference, amountBaseUnits: amount });

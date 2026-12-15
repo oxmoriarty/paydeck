@@ -7,7 +7,7 @@ import { parseTransaction } from "@/lib/solana/transaction";
 import { deriveAta } from "@/lib/solana/ata";
 import { BLOCKHASH, OTHER, PAYER, RECIPIENT, refundTx, sigOf, TOKEN_PROGRAM, USDC } from "../fixtures/solana";
 import { as, createDb, expectDenied } from "./db-harness";
-import { FakeRpc, IDS, newPayment, pgliteRpc, seedUsers } from "./payments-harness";
+import { FakeRpc, IDS, newPayment, pgliteRpc, seedInvoice, seedUsers } from "./payments-harness";
 
 /** PGlite with the real migrations. The RPC is a labelled double. No chain, no funds. */
 const svc = { role: "service_role" } as const;
@@ -17,6 +17,13 @@ let refunds: RefundStore;
 let rpc: FakeRpc;
 let deps: RefundDeps;
 let n = 0;
+
+/** Links a plain fixture payment to an invoice. The order field guard is switched off for this one update only. */
+async function linkInvoice([reference, invoiceId]: [string, string]) {
+  await db.exec("alter table payments disable trigger payments_guard");
+  await db.query("update payments set invoice_id = $2 where reference = $1", [reference, invoiceId]);
+  await db.exec("alter table payments enable trigger payments_guard");
+}
 
 beforeAll(async () => {
   db = await createDb();
@@ -35,7 +42,9 @@ function fresh() {
 async function confirmedPayment(amount = 5_000_000n, over: Partial<Parameters<typeof newPayment>[0]> = {}) {
   const k = ++n;
   const reference = `pay_refund_${k}`;
+  // Refunds exist only for invoice payments, so the default payment belongs to an invoice. Pass invoice_id: null for a Normal Pay payment.
   await payments.createPayment(newPayment({ reference, payer_wallet_address: PAYER, recipient_wallet_address: RECIPIENT, ...over }));
+  if (!("invoice_id" in over)) await linkInvoice([reference, await seedInvoice(db, `inv_refund_${k}`)]);
   await payments.recordSubmission(reference, sigOf(100 + k));
   const r = await payments.settle(reference, amount);
   expect(r?.outcome).toBe("settled");
@@ -56,6 +65,32 @@ async function sign(reference: string, signatureNo = ++sigN) {
   rpc.finalize(sig, await refundTx({ signature: sig, amount: BigInt(row!.refund.amount_usdc_base_units), blockhash: row!.refund.recent_blockhash! }));
   return sig;
 }
+
+describe("createRefund, invoice payments only", () => {
+  it("refuses a Normal Pay payment (no invoice) with refund_not_allowed, and writes no refund", async () => {
+    fresh();
+    const pay = await confirmedPayment(5_000_000n, { invoice_id: null });
+    const r = await make(pay, 1_000_000n);
+    expect(r).toMatchObject({ ok: false, status: 409, error: "refund_not_allowed", message: "Only invoice payments can be refunded." });
+    expect(await refunds.forPayment(pay)).toMatchObject({ refunds: [] });
+    expect(await make(pay, "full")).toMatchObject({ ok: false, error: "refund_not_allowed" });
+  });
+
+  it("SQL create_refund rejects a payment with no invoice even if the application check is bypassed", async () => {
+    fresh();
+    const pay = await confirmedPayment(5_000_000n, { invoice_id: null });
+    await expect(
+      as(db, svc, "select public.create_refund($1, $2, 1000000, 'ref_noinv_1', $3, 1, now() + interval '1 minute')", [pay, IDS.recipient, BLOCKHASH]),
+    ).rejects.toThrow(/refund_not_allowed/);
+    expect(await refunds.forPayment(pay)).toMatchObject({ refunds: [] });
+  });
+
+  it("still refunds an invoice payment", async () => {
+    fresh();
+    const pay = await confirmedPayment();
+    ok(await make(pay, 1_000_000n));
+  });
+});
 
 describe("createRefund", () => {
   it("builds a transaction that sends USDC from the merchant wallet to the verified payer wallet", async () => {
@@ -116,6 +151,7 @@ describe("createRefund", () => {
     fresh();
     const ref = "pay_refund_unconfirmed";
     await payments.createPayment(newPayment({ reference: ref, payer_wallet_address: PAYER, recipient_wallet_address: RECIPIENT }));
+    await linkInvoice([ref, await seedInvoice(db, "inv_refund_unconfirmed")]);
     expect(await make(ref, 1n)).toMatchObject({ ok: false, status: 409, error: "not_refundable" });
     await payments.recordSubmission(ref, sigOf(150));
     expect(await make(ref, 1n)).toMatchObject({ ok: false, status: 409, error: "not_refundable" });

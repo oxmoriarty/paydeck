@@ -135,7 +135,7 @@ Merchant owner only. Cannot cancel a payment already submitted without reconcili
 ## Refunds
 
 ### `POST /api/refunds`
-Merchant owner initiates a full or partial refund for a verified original payment. Server calculates remaining refundable amount and constructs a new outgoing USDC transaction for merchant signing.
+Merchant owner initiates a full or partial refund for a verified original payment. Server calculates remaining refundable amount and constructs a new outgoing USDC transaction for merchant signing. Personal accounts get 403 `forbidden`. A payment with no invoice (Normal Pay) gets 409 `refund_not_allowed` with the message "Only invoice payments can be refunded.", checked in `createRefund` and again in SQL `create_refund`.
 
 ### `POST /api/refunds/:reference/verify`
 Backend independently verifies the submitted refund signature and finalized transfer.

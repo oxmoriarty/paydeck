@@ -68,6 +68,7 @@ Use database locking/atomic updates to prevent concurrent payment attempts. A su
 ## Refunds
 
 Refund is a new outgoing USDC transfer, not a reversal of the original transaction.
+- Refunds are for merchant invoice payments only (`payments.invoice_id` is not null). Personal accounts never see refund actions. A Normal Pay payment, including one a merchant received, is never refundable. Old refund records on such a payment stay visible read-only.
 - Merchant initiates a full or partial refund.
 - Refund destination is the verified payer wallet from the original payment, including guest payer wallet.
 - Merchant signs a new transaction.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - Refunds for invoice payments only
+
+- Refunds exist only for merchant invoice payments. The Refund button and dialog on Transaction details show only for the recipient, with a merchant account, on a payment that has an invoice, is confirmed and verified, and has a refundable amount (`canOfferRefund` in `src/lib/refunds/eligibility.ts`). Personal accounts never see them. A Normal Pay payment is never refundable, even for a merchant. The Refunds history list still shows for any payment that already has refund records.
+- `createRefund` returns 409 `refund_not_allowed` ("Only invoice payments can be refunded.") for a payment with no invoice, so `POST /api/refunds` refuses it. Personal accounts still get 403 `forbidden`.
+- New migration `20261231050000_refund_invoice_only.sql` (additive, idempotent, apply after `20261231040000`): `create_refund` raises `refund_not_allowed` when `invoice_id` is null. The app works before it is applied because the server check runs first.
+- Tests in `tests/unit/refund-eligibility.test.ts`, `tests/integration/refunds.test.ts` and `tests/integration/refund-invoice-only.test.ts`.
+
 ## Unreleased - Wallet picker matches log in buttons
 
 - The guest invoice checkout (`/i/<reference>`, no wallet found) and every other `WalletPicker` use (Pay checkout fallback at Send, refund, Change wallet and recovery in Settings) now show the log in page wallet buttons: full width outlined, order Phantom, Solflare, Backpack, Jupiter Wallet, Trust Wallet, official logo, "Last used" badge, 48px on phones and 44px from 768px.

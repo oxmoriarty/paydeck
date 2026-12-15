@@ -23,6 +23,8 @@ export interface RefundDeps {
   now?: () => number;
 }
 
+export const REFUND_NOT_ALLOWED = "refund_not_allowed";
+
 type Failure = { ok: false; status: number; error: string; message: string };
 const fail = (status: number, error: string, message: string): Failure => ({ ok: false, status, error, message });
 
@@ -47,6 +49,8 @@ export async function createRefund(
   const payment = await payments.get(input.paymentReference);
   // Same answer for "does not exist" and "belongs to someone else".
   if (!payment || payment.recipient_user_id !== input.merchantUserId) return fail(404, "not_found", "Payment not found.");
+  // Refunds exist only for merchant invoice payments. Normal Pay payments are never refunded, even ones a merchant received.
+  if (!payment.invoice_id) return fail(409, REFUND_NOT_ALLOWED, "Only invoice payments can be refunded.");
   if (payment.payment_status !== "confirmed" || payment.verification_status !== "verified") {
     return fail(409, "not_refundable", "Only a confirmed, verified payment can be refunded.");
   }
