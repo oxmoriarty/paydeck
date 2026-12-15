@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Press effect on every button
+
+- One shared press effect in `src/app/globals.css`: every `button` and `[role="button"]` scales to 0.98 while pressed, with a 150 ms ease-out transition. Disabled buttons (and `aria-disabled="true"`) do not move. With `prefers-reduced-motion` there is no scale, only a small opacity change.
+- Button-styled links opt in with the `press` utility class (same rule): landing page CTAs and nav, Home rows, receipt actions and Solscan icon, back arrows, token list Pay and Receive pills, sales and invoice icon links, wallet rows in login and the picker, nav and tab links, the account link, the logo link, the QR download link, and the sign in links in checkout. Plain inline text links are unchanged.
+- `Button` in `src/components/ui.tsx` no longer carries its own `active:scale`, the global rule covers it. No colours, sizes or behaviour changed.
+
 ## Unreleased - Faster taps and page changes
 
 - The `/app` layout and each page both called `requireAccount()`, so one navigation made two Supabase Auth `getUser` calls and two rounds of onboarding queries (plus the proxy's own check). `currentUser()` and the onboarding lookup are now wrapped in React `cache`, so they run once per request. Redirects and checks are unchanged.

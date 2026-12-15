@@ -19,7 +19,7 @@ export function BrandMarkImage({ className = "h-6" }: { className?: string }) {
 /** The logo as a link. `collapsed` shows only the wallet (the sidebar icon rail). */
 export function BrandLogo({ href = "/", collapsed = false, className = "" }: { href?: string; collapsed?: boolean; className?: string }) {
   return (
-    <Link href={href} aria-label="Paydeck" className={`inline-flex min-h-11 items-center rounded-lg px-2 ${className}`}>
+    <Link href={href} aria-label="Paydeck" className={`press inline-flex min-h-11 items-center rounded-lg px-2 ${className}`}>
       {collapsed ? <BrandMarkImage className="h-6" /> : <BrandImage className="h-5 md:h-6" />}
     </Link>
   );

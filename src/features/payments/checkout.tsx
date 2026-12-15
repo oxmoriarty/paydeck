@@ -852,7 +852,7 @@ export function Checkout({ config }: { config: CheckoutConfig }) {
       )}
       {error && <Notice tone="error">{error}</Notice>}
       {sessionEnded && here && (
-        <a href={loginUrlFor(here, "")} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+        <a href={loginUrlFor(here, "")} className="press inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
           Sign in
         </a>
       )}

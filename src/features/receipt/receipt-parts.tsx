@@ -54,7 +54,7 @@ function RowValue({ row, solscanUrl }: { row: ReceiptRow; solscanUrl: string | n
       </span>
       {row.copy && <CopyValueButton value={row.copy} label={row.label} />}
       {row.id === "transaction" && solscanUrl && (
-        <a href={solscanUrl} target="_blank" rel="noopener noreferrer" aria-label="View on Solscan" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-fg">
+        <a href={solscanUrl} target="_blank" rel="noopener noreferrer" aria-label="View on Solscan" className="press inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-fg">
           <ExternalLink className="size-4" aria-hidden />
         </a>
       )}

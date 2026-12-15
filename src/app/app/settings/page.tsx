@@ -30,7 +30,7 @@ export default async function SettingsPage() {
         <Link
           href="/app"
           aria-label="Back to Home"
-          className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ArrowLeft className="size-5" aria-hidden />
         </Link>

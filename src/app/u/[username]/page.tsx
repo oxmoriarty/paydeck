@@ -20,7 +20,7 @@ export default async function UsernameLanding({ params }: { params: Promise<{ us
         <p className="text-sm text-muted">Log in to pay with a token you hold. The recipient receives USDC directly in their own wallet. Paydeck never holds your funds.</p>
         <Link
           href={`/app/pay?to=${encodeURIComponent(name)}`}
-          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-text"
+          className="press inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-text"
         >
           Continue to payment
         </Link>

@@ -28,9 +28,9 @@ type SearchResponse = { results: OtherRow[]; notice: string | null };
 const MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
 const SEARCH_DEBOUNCE_MS = 350;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const PILL = `inline-flex min-h-11 items-center justify-center rounded-full border px-5 text-sm font-semibold transition-colors ${FOCUS}`;
+const PILL = `press inline-flex min-h-11 items-center justify-center rounded-full border px-5 text-sm font-semibold transition-colors ${FOCUS}`;
 
-const PAY_BUTTON = `inline-flex min-h-11 min-w-16 items-center justify-center rounded-full border border-transparent bg-primary px-4 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c] ${FOCUS}`;
+const PAY_BUTTON = `press inline-flex min-h-11 min-w-16 items-center justify-center rounded-full border border-transparent bg-primary px-4 text-sm font-semibold text-primary-text hover:bg-[#c8ff5c] ${FOCUS}`;
 
 function shortMint(mint: string): string {
   return mint.length > 12 ? `${mint.slice(0, 4)}...${mint.slice(-4)}` : mint;
@@ -158,7 +158,7 @@ export function TokenList({ currency }: { currency: Currency }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center md:hidden">
-        <Link href="/app" aria-label="Back to Home" className={`-ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface ${FOCUS}`}>
+        <Link href="/app" aria-label="Back to Home" className={`press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface ${FOCUS}`}>
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
         <p className="flex-1 text-center text-base font-semibold">Tokens</p>

@@ -45,7 +45,7 @@ export function BackButton({ fallback = "/" }: { fallback?: string }) {
       type="button"
       aria-label="Back"
       onClick={() => (window.history.length > 1 ? router.back() : router.push(fallback))}
-      className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
       <ArrowLeft className="size-5" aria-hidden />
     </button>

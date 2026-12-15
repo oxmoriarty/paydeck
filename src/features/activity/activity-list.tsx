@@ -60,7 +60,7 @@ export function ActivityList({ rows }: { rows: ActivityRowView[] }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center md:hidden">
-        <Link href="/app" aria-label="Back to Home" className={`-ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface ${FOCUS}`}>
+        <Link href="/app" aria-label="Back to Home" className={`press -ml-2 inline-flex size-11 items-center justify-center rounded-full text-fg hover:bg-surface ${FOCUS}`}>
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
         <p className="flex-1 text-center text-base font-semibold">Activity</p>

@@ -50,7 +50,7 @@ export default async function AppHome() {
             ].map(([href, label, Icon]) => {
               const I = Icon as typeof FileText;
               return (
-                <Link key={href as string} href={href as string} className="flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
+                <Link key={href as string} href={href as string} className="press flex min-h-11 items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3 text-sm font-semibold">
                   <span className="flex items-center gap-2">
                     <I className="size-5 text-primary" aria-hidden strokeWidth={1.75} />
                     {label as string}

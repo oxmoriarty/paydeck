@@ -33,7 +33,7 @@ export default async function ReceiptViewPage({ params }: { params: Promise<{ re
     <main className="mx-auto w-full max-w-[480px] space-y-5 px-4 py-4 pb-10">
       <div className="flex items-center">
         <div className="w-11">
-          <Link href={`/receipt/${model.reference}`} aria-label="Back to transaction details" className="-ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+          <Link href={`/receipt/${model.reference}`} aria-label="Back to transaction details" className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
             <ArrowLeft className="size-5" aria-hidden />
           </Link>
         </div>

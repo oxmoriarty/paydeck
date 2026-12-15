@@ -29,7 +29,7 @@ export interface SalesListProps {
 }
 
 const primaryBtn =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-text hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "press inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-text hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const field =
   "min-h-11 rounded-full border border-border bg-surface px-4 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
@@ -178,7 +178,7 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
                               href={`/app/invoices/${i.reference}`}
                               aria-label={`Open invoice ${i.reference}`}
                               title="Open"
-                              className="inline-flex size-11 items-center justify-center rounded-xl text-muted hover:bg-border hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                              className="press inline-flex size-11 items-center justify-center rounded-xl text-muted hover:bg-border hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                             >
                               <ExternalLink className="size-5" aria-hidden />
                             </Link>
@@ -187,7 +187,7 @@ export function SalesList({ invoices, nowMs, cards }: SalesListProps) {
                                 href={`/receipt/${i.payment_reference}`}
                                 aria-label={`Receipt for invoice ${i.reference}`}
                                 title="Receipt"
-                                className="inline-flex size-11 items-center justify-center rounded-xl text-muted hover:bg-border hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                                className="press inline-flex size-11 items-center justify-center rounded-xl text-muted hover:bg-border hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                               >
                                 <FileText className="size-5" aria-hidden />
                               </Link>

@@ -87,7 +87,7 @@ export function AppShell({ username, address, merchant, children }: { username: 
                     aria-current={active ? "page" : undefined}
                     aria-label={collapsed ? item.label : undefined}
                     title={collapsed ? item.label : undefined}
-                    className={`relative flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors active:bg-surface ${FOCUS} ${collapsed ? "justify-center" : "gap-3 px-3"} ${active ? "bg-surface text-fg" : "text-muted hover:bg-surface/60 hover:text-fg"}`}
+                    className={`press relative flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors active:bg-surface ${FOCUS} ${collapsed ? "justify-center" : "gap-3 px-3"} ${active ? "bg-surface text-fg" : "text-muted hover:bg-surface/60 hover:text-fg"}`}
                   >
                     <NavIcon name={item.icon} className={`size-5 ${active ? "text-primary" : ""}`} />
                     {!collapsed && item.label}
@@ -107,7 +107,7 @@ export function AppShell({ username, address, merchant, children }: { username: 
         <header className="hidden h-16 items-center justify-between gap-4 px-8 md:flex">
           <p className="text-xl font-semibold">{pageTitle(pathname)}</p>
           <div className="flex items-center rounded-full border border-border bg-surface pl-1 pr-1">
-            <Link href="/app/settings" aria-label={`Account settings for @${username}`} className={`flex min-h-11 items-center gap-2 rounded-full pl-1 pr-2 ${FOCUS}`}>
+            <Link href="/app/settings" aria-label={`Account settings for @${username}`} className={`press flex min-h-11 items-center gap-2 rounded-full pl-1 pr-2 ${FOCUS}`}>
               <Avatar username={username} />
               <span className="text-left text-sm leading-tight">
                 <span className="block font-medium">@{username}</span>
@@ -129,7 +129,7 @@ export function AppShell({ username, address, merchant, children }: { username: 
                 <Link
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium active:bg-surface/60 ${FOCUS} ${active ? "text-fg" : "text-muted"}`}
+                  className={`press relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium active:bg-surface/60 ${FOCUS} ${active ? "text-fg" : "text-muted"}`}
                 >
                   <NavIcon name={item.icon} className={`size-6 ${active ? "text-primary" : ""}`} />
                   {item.label}

@@ -34,7 +34,7 @@ function Frame({ account, children }: { account: CompletedAccount | null; childr
       <PageContainer className="space-y-4">
         <div className="flex items-center md:hidden">
           <div className="w-11">
-            <Link href="/app" aria-label="Back to Home" className="-ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+            <Link href="/app" aria-label="Back to Home" className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               <ArrowLeft className="size-5" aria-hidden />
             </Link>
           </div>

@@ -111,7 +111,7 @@ export function ChangeWallet({
                   type="button"
                   aria-label="Back"
                   onClick={() => setStep("ask")}
-                  className="-ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-bg focus-visible:outline-2 focus-visible:outline-accent"
+                  className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-bg focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <ArrowLeft className="size-5" aria-hidden />
                 </button>

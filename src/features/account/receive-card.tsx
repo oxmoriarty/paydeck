@@ -75,7 +75,7 @@ export function ReceiveCard({ username, link, qr }: { username: string; link: st
         <a
           href={qr}
           download={`paydeck-${username}.png`}
-          className="mx-auto flex min-h-11 w-fit items-center gap-2 rounded-lg px-3 text-sm text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="press mx-auto flex min-h-11 w-fit items-center gap-2 rounded-lg px-3 text-sm text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <Download className="size-4" aria-hidden />
           Download QR

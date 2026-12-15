@@ -29,7 +29,7 @@ export const metadata: Metadata = { title: "Transaction details", robots: { inde
 export const viewport = SHELL_VIEWPORT;
 export const dynamic = "force-dynamic";
 
-const BUTTON = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors";
+const BUTTON = "press inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors";
 
 /** Transaction details for a participant, or for a guest payment through its unguessable reference. Only verified amounts are shown as received. */
 export default async function ReceiptPage({ params }: { params: Promise<{ reference: string }> }) {
@@ -64,7 +64,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ refere
       <div className={`flex items-center ${account ? "md:hidden" : ""}`}>
         <div className="w-11">
           {user ? (
-            <Link href="/app/activity" aria-label="Back to Activity" className="-ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+            <Link href="/app/activity" aria-label="Back to Activity" className="press -ml-2 inline-flex size-11 items-center justify-center rounded-full hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               <ArrowLeft className="size-5" aria-hidden />
             </Link>
           ) : (

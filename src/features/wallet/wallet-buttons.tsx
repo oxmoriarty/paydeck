@@ -5,7 +5,7 @@ import type { SupportedWallet } from "./supported-wallets";
 import type { SolanaWallet } from "./wallet-standard";
 
 /** One wallet button style for the log in page and the wallet picker: 48px on phones, 44px from 768px. */
-export const WALLET_ROW = `${AUTH_CONTROL} relative flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:bg-[#222226] disabled:cursor-not-allowed disabled:opacity-50`;
+export const WALLET_ROW = `press ${AUTH_CONTROL} relative flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:bg-[#222226] disabled:cursor-not-allowed disabled:opacity-50`;
 
 export function WalletLogo({ wallet, detected }: { wallet: SupportedWallet; detected?: SolanaWallet }) {
   // The wallet's own icon (a data URI it provides through Wallet Standard) wins over the file in public/brand/wallets.

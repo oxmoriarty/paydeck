@@ -53,7 +53,7 @@ export function InvoiceOptions({ reference, usdcMint, usdcImageUrl = null, owedU
         <Button variant={guest ? "primary" : "secondary"} aria-pressed={guest} onClick={() => setGuest(true)}>
           Pay as guest
         </Button>
-        <a href={loginHref} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
+        <a href={loginHref} className="press inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold">
           Login / Sign up
         </a>
       </div>

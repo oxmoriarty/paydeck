@@ -5,9 +5,9 @@ import { BrandLogo } from "@/components/brand-logo";
 import { HeroMockup, InvoiceMockup } from "@/features/landing/mockups";
 
 const gradientCta =
-  "lp-gradient-bg inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-primary-text shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 hover:shadow-primary/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0";
+  "press lp-gradient-bg inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-primary-text shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 hover:shadow-primary/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 const outlineCta =
-  "inline-flex h-14 items-center justify-center rounded-2xl border border-border bg-surface/60 px-8 text-base font-semibold hover:bg-surface";
+  "press inline-flex h-14 items-center justify-center rounded-2xl border border-border bg-surface/60 px-8 text-base font-semibold hover:bg-surface";
 
 const FEATURES = [
   { icon: UserRound, title: "Pay by username", text: "Type a name. There are no wallet addresses to copy." },
@@ -42,7 +42,7 @@ export default function Home() {
         <nav aria-label="Main" className="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-4 px-4 md:px-8">
           <BrandLogo />
           <div className="flex items-center gap-1 sm:gap-3">
-            <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:text-fg">
+            <Link href="/login" className="press inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:text-fg">
               Log in
             </Link>
             <Link href="/signup" className={`${gradientCta} min-h-11 px-4 text-sm`}>
