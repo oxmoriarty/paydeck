@@ -24,7 +24,7 @@ const STEPS = [
 
 const INVOICE_POINTS = [
   { icon: Receipt, text: "Invoice in NGN, USD or EUR. You are paid in USDC." },
-  { icon: Link2, text: "Share a link or a QR code. Payers check out as a guest, with no account." },
+  { icon: Link2, text: "Share a link or a QR code. Paydeck users pay with any eligible token. Guests pay in USDC." },
   { icon: ShieldCheck, text: "An invoice is marked Paid only after Paydeck checks the payment on Solana." },
 ];
 

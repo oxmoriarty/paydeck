@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Landing invoice copy
+
+- Invoices section point now reads "Share a link or a QR code. Paydeck users pay with any eligible token. Guests pay in USDC." (was "Payers check out as a guest, with no account."). Assertion added in `tests/unit/landing-page.test.ts`.
+
 ## Unreleased - Landing hero fixes
 
 - Fixed the clipped descenders of "y" and "g" in "They get USDC.". Cause: `background-clip: text` paints only the element box, and the headline's `leading-[1.05]` made that box shorter than the glyphs. `.lp-gradient-text` now has `padding-bottom: 0.15em` with a matching negative margin, so line spacing is unchanged. The same class on the step numbers gets the fix too.

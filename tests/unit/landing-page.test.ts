@@ -32,6 +32,8 @@ describe("landing page", () => {
   });
   it("drops the invoice hint line and shows the attribution in the hero", () => {
     expect(page).not.toContain("Paying an invoice?");
+    expect(page).toContain("Share a link or a QR code. Paydeck users pay with any eligible token. Guests pay in USDC.");
+    expect(page).not.toContain("Payers check out as a guest");
     const hero = page.slice(page.indexOf("<h1"), page.indexOf("<HeroMockup"));
     expect(hero).toContain("<DataAttribution />");
   });
