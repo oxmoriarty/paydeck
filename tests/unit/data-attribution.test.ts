@@ -39,7 +39,6 @@ describe("CoinGecko attribution component", () => {
 
 describe("where the attribution appears", () => {
   it.each([
-    "src/app/page.tsx",
     "src/features/home/home-top.tsx",
     "src/app/app/tokens/page.tsx",
     "src/app/app/activity/page.tsx",
@@ -48,6 +47,9 @@ describe("where the attribution appears", () => {
     "src/app/receipt/[reference]/view/page.tsx",
   ])("%s renders it once", (file) => {
     expect(uses(read(file))).toBe(1);
+  });
+  it("the landing page renders it twice: in the hero and in the footer", () => {
+    expect(uses(read("src/app/page.tsx"))).toBe(2);
   });
   it("the Pay token selector renders it once per variant", () => {
     expect(uses(read("src/features/tokens/token-selector.tsx"))).toBe(2);

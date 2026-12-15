@@ -72,7 +72,7 @@ export default function Home() {
                   See how it works
                 </a>
               </div>
-              <p className="max-w-md text-sm text-muted">Paying an invoice? Open the link or scan its QR code with your camera.</p>
+              <DataAttribution />
             </div>
             <HeroMockup />
           </div>

@@ -30,6 +30,17 @@ describe("landing page", () => {
   it("has no scanner or camera code", () => {
     expect(page).not.toMatch(/QrScanner|qr-scanner|getUserMedia|mediaDevices|<video/);
   });
+  it("drops the invoice hint line and shows the attribution in the hero", () => {
+    expect(page).not.toContain("Paying an invoice?");
+    const hero = page.slice(page.indexOf("<h1"), page.indexOf("<HeroMockup"));
+    expect(hero).toContain("<DataAttribution />");
+  });
+  it("keeps the descenders of the gradient headline visible", () => {
+    expect(page).toContain('<span className="lp-gradient-text block">They get USDC.</span>');
+    const rule = css.slice(css.indexOf(".lp-gradient-text {"), css.indexOf(".lp-gradient-bg"));
+    expect(rule).toContain("padding-bottom: 0.15em");
+    expect(rule).toContain("margin-bottom: -0.15em");
+  });
   it("switches landing motion off for reduced motion", () => {
     const block = css.slice(css.indexOf("Landing page."));
     expect(block).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.lp-float[\s\S]*animation: none/);

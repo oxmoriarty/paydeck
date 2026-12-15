@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Landing hero fixes
+
+- Fixed the clipped descenders of "y" and "g" in "They get USDC.". Cause: `background-clip: text` paints only the element box, and the headline's `leading-[1.05]` made that box shorter than the glyphs. `.lp-gradient-text` now has `padding-bottom: 0.15em` with a matching negative margin, so line spacing is unchanged. The same class on the step numbers gets the fix too.
+- Replaced the hero line "Paying an invoice? Open the link or scan its QR code with your camera." with the `DataAttribution` line. The landing page now shows it in the hero and in the footer (landing page only; other pages keep one).
+- Tests in `tests/unit/landing-page.test.ts` and `tests/unit/data-attribution.test.ts`. Not checked in a browser.
+
 ## Unreleased - CoinGecko attribution
 
 - One `DataAttribution` component (`src/components/data-attribution.tsx`): official CoinGecko logo plus "Powered by CoinGecko API", linked to coingecko.com/en/api with UTM. The guide lists that wording for price data and for on-chain data, so one line covers both.
